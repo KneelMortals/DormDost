@@ -1,16 +1,18 @@
-// Probe: what does the deployed server answer when the **student** opens
-// the payment sheet for a room with a small rent?
+// Probe: what does the deployed server answer when both sides open the
+// Razorpay payment sheet for a room with a small rent?
 //
 // It creates a throw-away student and owner, a listing with a valid minimum
-// rent, runs the booking up to the payment
-// and prints the **whole** answer of `createUpiPayment` — the UPI intent
-// included. Everything it creates is removed again.
+// rent, runs the booking up to the payment and prints the **whole** answer of
+// `createRazorpayOrder` for both parties — the Checkout session for the payer
+// and the explanation for the other side. Everything it creates is removed
+// again.
 //
 //   node tools/payment_probe.mjs
 
 import { accessToken as cliAccessToken, refreshWithFirebaseCli } from './firebase_cli_token.mjs';
 
 import { appCheckHeaders, assertAppCheckConfigured } from './app_check.mjs';
+import { callableRequestBody } from './callable_envelope.mjs';
 import { prepareVerifiedPhoneIdentity } from './live_test_identity.mjs';
 
 const KEY = 'AIzaSyDXm8VBnXgwKHajc-0GRwVHb5mk95agIUM';
@@ -75,7 +77,7 @@ async function call(fnName, idToken, data) {
       Authorization: `Bearer ${idToken}`,
       'Content-Type': 'application/json',
     }),
-    body: JSON.stringify({ data }),
+    body: JSON.stringify(callableRequestBody(data)),
   });
   const text = await res.text();
   let json;
@@ -138,6 +140,7 @@ let student;
 let owner;
 const roomId = `PROBE-ROOM-${STAMP}`;
 let requestId = null;
+const razorpayOrderIds = new Set();
 
 /**
  * Prepares the server-owned role facts of a throw-away account.
@@ -243,15 +246,27 @@ async function main() {
   const confirmed = await call('confirmJoinAsStudent', student.idToken, { requestId });
   console.log('confirmJoinAsStudent', confirmed.status, JSON.stringify(confirmed.json).slice(0, 200));
 
-  const intent = await call('createUpiPayment', student.idToken, { joinRequestId: requestId });
-  console.log('\n=== createUpiPayment (student) ===');
-  console.log('HTTP', intent.status);
-  console.log(JSON.stringify(intent.json, null, 2));
+  const studentSession = await call('createRazorpayOrder', student.idToken, {
+    joinRequestId: requestId,
+  });
+  console.log('\n=== createRazorpayOrder (student) ===');
+  console.log('HTTP', studentSession.status);
+  console.log(JSON.stringify(studentSession.json, null, 2));
+  const studentOrderId =
+    studentSession.json?.result?.razorpayOrderId ||
+    studentSession.json?.razorpayOrderId;
+  if (studentOrderId) razorpayOrderIds.add(studentOrderId);
 
-  const ownerIntent = await call('createUpiPayment', owner.idToken, { joinRequestId: requestId });
-  console.log('\n=== createUpiPayment (owner) ===');
-  console.log('HTTP', ownerIntent.status);
-  console.log(JSON.stringify(ownerIntent.json, null, 2));
+  const ownerSession = await call('createRazorpayOrder', owner.idToken, {
+    joinRequestId: requestId,
+  });
+  console.log('\n=== createRazorpayOrder (owner) ===');
+  console.log('HTTP', ownerSession.status);
+  console.log(JSON.stringify(ownerSession.json, null, 2));
+  const ownerOrderId =
+    ownerSession.json?.result?.razorpayOrderId ||
+    ownerSession.json?.razorpayOrderId;
+  if (ownerOrderId) razorpayOrderIds.add(ownerOrderId);
 }
 
 async function cleanup() {
@@ -259,6 +274,9 @@ async function cleanup() {
   if (requestId) {
     await fsDelete(oauth, `joinRequests/${requestId}`);
     await fsDelete(oauth, `payments/${requestId}`);
+  }
+  for (const orderId of razorpayOrderIds) {
+    await fsDelete(oauth, `razorpayOrders/${orderId}`);
   }
   await fsDelete(oauth, `rooms/${roomId}`);
   const notifs = await fsList(oauth, 'notifications');

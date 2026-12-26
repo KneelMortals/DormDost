@@ -7,13 +7,11 @@ import 'package:go_router/go_router.dart';
 import 'package:stayserve/core/constants/enums.dart';
 import 'package:stayserve/core/motion/index.dart';
 import 'package:stayserve/core/theme/app_theme.dart';
-import 'package:stayserve/core/widgets/common_widgets.dart';
 import 'package:stayserve/features/admin/presentation/providers/admin_providers.dart';
 import 'package:stayserve/features/admin/presentation/screens/admin_analytics_screen.dart';
 import 'package:stayserve/features/admin/presentation/screens/admin_dashboard_screen.dart';
 import 'package:stayserve/features/admin/presentation/screens/admin_invoices_screen.dart';
 import 'package:stayserve/features/admin/presentation/screens/admin_launch_areas_screen.dart';
-import 'package:stayserve/features/admin/presentation/screens/admin_payments_screen.dart';
 import 'package:stayserve/features/admin/presentation/screens/admin_requests_screen.dart';
 import 'package:stayserve/features/admin/presentation/screens/admin_rooms_screen.dart';
 import 'package:stayserve/features/admin/presentation/screens/admin_settings_screen.dart';
@@ -26,7 +24,6 @@ import 'package:stayserve/firebase/messaging/conversation_repository.dart';
 import 'package:stayserve/models/interaction_model.dart';
 import 'package:stayserve/models/join_request_model.dart';
 import 'package:stayserve/models/launch_pincode_config.dart';
-import 'package:stayserve/models/payment_model.dart';
 import 'package:stayserve/models/room_model.dart';
 import 'package:stayserve/models/user_model.dart';
 
@@ -245,38 +242,6 @@ final List<CommissionInvoiceModel> _invoices = [
   _invoice(invoiceId: 'INV-JRQ-1794513353708', status: InvoiceStatus.overdue),
 ];
 
-PaymentModel _payment({
-  String paymentId = 'PAY-1',
-  String requestId = 'JRQ-1794513452376',
-  PaymentStatus status = PaymentStatus.submitted,
-  String payer = 'owner',
-  String method = 'upi',
-  String reference = '425781234567',
-  double amount = 3600,
-}) {
-  return PaymentModel(
-    paymentId: paymentId,
-    requestId: requestId,
-    studentId: 'student-1',
-    ownerId: 'owner-1',
-    roomId: 'room-1',
-    amount: amount,
-    feePercentage: 30,
-    reference: reference,
-    method: method,
-    payer: payer,
-    payeeVpa: 'shauryaprataprai461-2@oksbi',
-    status: status,
-    submittedAt: _now,
-  );
-}
-
-final List<PaymentModel> _payments = [
-  _payment(),
-  _payment(paymentId: 'PAY-2', status: PaymentStatus.verified),
-  _payment(paymentId: 'PAY-3', status: PaymentStatus.rejected),
-];
-
 AdminStats _stats() {
   return AdminStats(
     totalUsers: 1284,
@@ -316,10 +281,7 @@ const LaunchPincodeConfig _launchConfig = LaunchPincodeConfig(
 ///
 /// The screens are rendered with **data** — the point of the test is the
 /// layout, and a list with long names is what used to break it.
-List<Override> _overrides({
-  List<JoinRequestModel>? requests,
-  List<PaymentModel>? payments,
-}) {
+List<Override> _overrides({List<JoinRequestModel>? requests}) {
   return [
     adminStatsProvider.overrideWith((ref) => Stream.value(_stats())),
     adminRecentRequestsProvider.overrideWith(
@@ -337,13 +299,6 @@ List<Override> _overrides({
     ),
     adminInvoicesProvider.overrideWith(
       (ref, filter) => Stream.value(_invoices),
-    ),
-    adminPaymentsProvider.overrideWith(
-      (ref, filter) => Stream.value(
-        (payments ?? _payments)
-            .where((payment) => filter == null || payment.status == filter)
-            .toList(),
-      ),
     ),
     bookingInteractionDetailsProvider.overrideWith(
       (ref, requestId) async => const BookingInteractionDetails(
@@ -381,7 +336,6 @@ Future<Object?> _render(
   required Widget screen,
   required Size size,
   List<JoinRequestModel>? requests,
-  List<PaymentModel>? payments,
   List<Override> additionalOverrides = const [],
   List<RouteBase> extraRoutes = const [],
 }) async {
@@ -400,7 +354,7 @@ Future<Object?> _render(
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        ..._overrides(requests: requests, payments: payments),
+        ..._overrides(requests: requests),
         ...additionalOverrides,
       ],
       child: MaterialApp.router(
@@ -424,7 +378,6 @@ final List<MapEntry<String, Widget>> _screens = [
   MapEntry('/admin/rooms', const AdminRoomsScreen()),
   MapEntry('/admin/requests', const AdminRequestsScreen()),
   MapEntry('/admin/invoices', const AdminInvoicesScreen()),
-  MapEntry('/admin/payments', const AdminPaymentsScreen()),
   MapEntry('/admin/analytics', const AdminAnalyticsScreen()),
   MapEntry('/admin/settings', const AdminSettingsScreen()),
   MapEntry('/admin/launch-areas', const AdminLaunchAreasScreen()),
@@ -480,25 +433,6 @@ void main() {
         );
       });
     }
-  });
-
-  testWidgets('payments show the resolved listing and participant names', (
-    tester,
-  ) async {
-    final error = await _render(
-      tester,
-      path: '/admin/payments',
-      screen: const AdminPaymentsScreen(),
-      size: const Size(800, 600),
-    );
-
-    expect(error, isNull);
-    expect(find.text('Room: Sunset Studio'), findsWidgets);
-    expect(find.text('Student: Arjun Shah'), findsWidgets);
-    expect(find.text('Owner: Meera Nair'), findsWidgets);
-    expect(find.text('Room: room-1'), findsNothing);
-    expect(find.text('Student: student-1'), findsNothing);
-    expect(find.text('Owner: owner-1'), findsNothing);
   });
 
   group('the room filters of the admin', () {
@@ -1057,143 +991,17 @@ void main() {
         );
         expect(
           find.textContaining(
-            'reject the payment from Payments instead of activating the booking',
+            'Any completed payment for it is refunded automatically.',
           ),
           findsOneWidget,
         );
-        expect(find.text('Payments → Review Payment'), findsOneWidget);
-        expect(find.text('Payments → Verify Payment'), findsNothing);
+        expect(find.textContaining('Payments →'), findsNothing);
         // 9999 * 30% = 2999.7 -> 3000, not 2999.
         expect(find.text('₹9,999'), findsOneWidget);
         expect(find.text('₹3,000'), findsOneWidget);
         expect(find.text('₹2,999'), findsNothing);
       },
     );
-
-    testWidgets(
-      'a payment on an auto-closed request offers Reject, not Verify',
-      (tester) async {
-        final closed = _request(
-          requestId: 'JRQ-AUTO-PAY',
-          status: JoinRequestStatus.autoClosed,
-          autoCloseReason: 'roomTaken',
-          autoClosedAt: _now,
-          advancePaymentStatus: PaymentStatus.submitted,
-        );
-        final payment = _payment(
-          paymentId: 'PAY-AUTO',
-          requestId: 'JRQ-AUTO-PAY',
-          method: 'waived',
-          reference: 'waived',
-          payer: 'none',
-          amount: 0,
-        );
-
-        final error = await _render(
-          tester,
-          path: '/admin/payments',
-          screen: const AdminPaymentsScreen(),
-          size: const Size(800, 1000),
-          payments: [payment],
-          additionalOverrides: [
-            adminJoinRequestProvider.overrideWith(
-              (ref, requestId) async => closed,
-            ),
-          ],
-        );
-        expect(error, isNull);
-
-        expect(find.text('Fee waived'), findsOneWidget);
-        expect(
-          find.text('Reference: Not applicable — fee waived (₹0)'),
-          findsOneWidget,
-        );
-        expect(find.textContaining('Reference: waived'), findsNothing);
-        expect(find.textContaining('was closed automatically'), findsOneWidget);
-        expect(find.widgetWithText(AppButton, 'Verify Payment'), findsNothing);
-        expect(find.widgetWithText(AppButton, 'Reject'), findsOneWidget);
-
-        await tester.tap(find.widgetWithText(AppButton, 'Reject'));
-        await tester.pumpAndSettle();
-        expect(
-          find.text(
-            'This booking request was closed automatically and stays closed. '
-            'Rejecting only marks the submitted payment as rejected.',
-          ),
-          findsOneWidget,
-        );
-        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-        await tester.pumpAndSettle();
-      },
-    );
-
-    testWidgets('the verify dialog explains a waived fee without a reference', (
-      tester,
-    ) async {
-      final payment = _payment(
-        paymentId: 'PAY-WAIVED',
-        requestId: 'JRQ-WAIVED',
-        method: 'waived',
-        reference: 'waived',
-        payer: 'none',
-        amount: 0,
-      );
-      final activeRequest = _request(
-        requestId: 'JRQ-WAIVED',
-        status: JoinRequestStatus.studentConfirmed,
-        advancePaymentStatus: PaymentStatus.submitted,
-      );
-
-      final error = await _render(
-        tester,
-        path: '/admin/payments',
-        screen: const AdminPaymentsScreen(),
-        size: const Size(800, 1000),
-        payments: [payment],
-        additionalOverrides: [
-          adminJoinRequestProvider.overrideWith(
-            (ref, requestId) async => activeRequest,
-          ),
-        ],
-      );
-      expect(error, isNull);
-
-      await tester.tap(find.widgetWithText(AppButton, 'Verify Payment'));
-      await tester.pumpAndSettle();
-
-      expect(
-        find.textContaining('platform fee is waived for this booking'),
-        findsOneWidget,
-      );
-      expect(
-        find.textContaining('actually received for reference waived'),
-        findsNothing,
-      );
-      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-      await tester.pumpAndSettle();
-    });
-
-    testWidgets('a submitted payment shows who pays the platform fee', (
-      tester,
-    ) async {
-      final payment = _payment(
-        paymentId: 'PAY-STUDENT',
-        requestId: 'JRQ-STUDENT-PAYER',
-        payer: 'student',
-      );
-      final error = await _render(
-        tester,
-        path: '/admin/payments',
-        screen: const AdminPaymentsScreen(),
-        size: const Size(800, 1000),
-        payments: [payment],
-      );
-      expect(error, isNull);
-
-      expect(find.text('Paid by'), findsOneWidget);
-      expect(find.text('Student'), findsOneWidget);
-      expect(find.text('Reference: 425781234567'), findsOneWidget);
-    });
   });
 
   group('the admin area fits on every phone', () {

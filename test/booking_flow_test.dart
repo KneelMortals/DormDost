@@ -257,9 +257,12 @@ void main() {
     await tester.tap(requestButton);
     await tester.pumpAndSettle();
 
-    // The dialog explains the terms and offers the platform UPI.
+    // The dialog explains the terms and that the fee is paid later through
+    // Razorpay once the request is confirmed.
     expect(find.text('Request to book'), findsOneWidget);
-    expect(find.textContaining('shauryaprataprai461-2@oksbi'), findsOneWidget);
+    expect(find.textContaining('secured through Razorpay'), findsNothing);
+    expect(find.textContaining('platform fee'), findsWidgets);
+    expect(find.textContaining('UPI ID'), findsNothing);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Send Request'));
     await tester.pumpAndSettle();
@@ -528,55 +531,57 @@ void main() {
     expect(find.widgetWithText(AppButton, 'Cancel booking'), findsOneWidget);
   });
 
-  testWidgets(
-    'the booking dialog names the owner as payer and rounds the fee',
-    (tester) async {
-      final joinRequests = _FakeJoinRequestRepository();
-      final studentRepository = _FakeStudentRepository();
-      final user = MockUser(uid: 'student-1', email: 'student@example.com');
+  testWidgets('the booking dialog names the owner as payer and rounds the fee', (
+    tester,
+  ) async {
+    final joinRequests = _FakeJoinRequestRepository();
+    final studentRepository = _FakeStudentRepository();
+    final user = MockUser(uid: 'student-1', email: 'student@example.com');
 
-      await _pumpRoom(
-        tester,
-        joinRequests: joinRequests,
-        studentRepository: studentRepository,
-        user: user,
-        monthlyRent: 9999,
-        extraOverrides: [
-          platformSettingsProvider.overrideWith(
-            (ref) async =>
-                const PlatformSettings(feePercentage: 30, feePayer: 'owner'),
-          ),
-        ],
-      );
-
-      final requestButton = find.widgetWithText(AppButton, 'Request to Book');
-      await tester.ensureVisible(requestButton);
-      await tester.pumpAndSettle();
-      await tester.tap(requestButton);
-      await tester.pumpAndSettle();
-
-      // 9999 * 30% = 2999.7 -> rounded to 3000, exactly like the server.
-      expect(
-        find.textContaining(
-          'The room owner then pays the 30% platform fee (₹3,000)',
+    await _pumpRoom(
+      tester,
+      joinRequests: joinRequests,
+      studentRepository: studentRepository,
+      user: user,
+      monthlyRent: 9999,
+      extraOverrides: [
+        platformSettingsProvider.overrideWith(
+          (ref) async =>
+              const PlatformSettings(feePercentage: 30, feePayer: 'owner'),
         ),
-        findsOneWidget,
-      );
-      expect(find.textContaining('₹2,999'), findsNothing);
-      expect(
-        find.textContaining('You then pay the 30% platform fee'),
-        findsNothing,
-      );
-      expect(find.text('• You confirm the request to proceed'), findsOneWidget);
-      expect(
-        find.textContaining('shauryaprataprai461-2@oksbi'),
-        findsOneWidget,
-      );
+      ],
+    );
 
-      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-      await tester.pumpAndSettle();
-    },
-  );
+    final requestButton = find.widgetWithText(AppButton, 'Request to Book');
+    await tester.ensureVisible(requestButton);
+    await tester.pumpAndSettle();
+    await tester.tap(requestButton);
+    await tester.pumpAndSettle();
+
+    // 9999 * 30% = 2999.7 -> rounded to 3000, exactly like the server.
+    expect(
+      find.textContaining(
+        'The room owner then pays the 30% platform fee (₹3,000)',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('₹2,999'), findsNothing);
+    expect(
+      find.textContaining('You then pay the 30% platform fee'),
+      findsNothing,
+    );
+    expect(find.text('• You confirm the request to proceed'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'The room owner then pays the 30% platform fee (₹3,000) securely through Razorpay',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('UPI ID'), findsNothing);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+  });
 
   testWidgets('the booking dialog names the student as payer when selected', (
     tester,
@@ -620,7 +625,13 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('₹2,999'), findsNothing);
-    expect(find.textContaining('shauryaprataprai461-2@oksbi'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'You then pay the 30% platform fee (₹3,000) securely through Razorpay',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('UPI ID'), findsNothing);
 
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await tester.pumpAndSettle();

@@ -194,13 +194,13 @@ class _MarkInvoicePaidDialogState extends State<_MarkInvoicePaidDialog> {
               controller: _paymentMethodController,
               decoration: const InputDecoration(
                 labelText: 'Payment Method',
-                hintText: 'e.g., UPI, Bank Transfer',
+                hintText: 'e.g., Razorpay, Bank Transfer',
               ),
             ),
             TextField(
               controller: _upiTxnController,
               decoration: const InputDecoration(
-                labelText: 'UPI Transaction ID',
+                labelText: 'Transaction ID (optional)',
                 hintText: 'Optional',
               ),
             ),

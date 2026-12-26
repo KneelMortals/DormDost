@@ -369,36 +369,34 @@ class FakeNotificationsRepository extends NotificationsRepository {
 
 /// The repository of the payments.
 class FakePaymentRepository extends PaymentRepository {
-  FakePaymentRepository()
-    : super(firestore: FakeFirestore(), functions: FakeFunctionsService());
+  FakePaymentRepository() : super(FakeFunctionsService());
 
   @override
-  Future<UpiPaymentIntent> createPaymentIntent({
+  Future<RazorpayOrderSession> createRazorpayOrder({
     required String requestId,
   }) async {
-    return UpiPaymentIntent(
-      uri: 'upi://pay?pa=stayserve',
-      amount: 300,
-      feePercentage: 30,
-      payeeVpa: 'stayserve@upi',
-      payeeName: 'StayServe',
-      transactionRef: 'TXN-1',
+    return const RazorpayOrderSession(
+      alreadySettled: true,
+      settled: true,
+      bookingConfirmed: true,
+      message: 'The platform fee for this booking has already been paid.',
     );
   }
 
   @override
-  Future<void> submitPayment({
+  Future<RazorpayVerificationResult> verifyRazorpayPayment({
     required String requestId,
-    required String reference,
-    String method = 'upi',
-  }) async {}
-
-  @override
-  Future<void> verifyPayment({
-    required String requestId,
-    required bool approve,
-    String? note,
-  }) async {}
+    required String orderId,
+    required String paymentId,
+    required String signature,
+  }) async {
+    return const RazorpayVerificationResult(
+      success: true,
+      status: 'verified',
+      bookingConfirmed: true,
+      alreadySettled: true,
+    );
+  }
 }
 
 /// The admin repository.

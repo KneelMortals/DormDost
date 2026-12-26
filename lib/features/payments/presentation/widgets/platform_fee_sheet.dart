@@ -1,72 +1,57 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/index.dart';
 import '../../../../firebase/payments/payment_repository.dart';
 import '../../../../models/join_request_model.dart';
 import '../../../../services/payment_service.dart';
+import '../../../../services/razorpay_checkout_models.dart';
 
-/// The instruction below the UPI buttons.
-///
-/// The amount is formatted with [AppFormatters.formatCurrencyWithDecimals],
-/// which **already** carries the rupee sign. Writing a second one in front
-/// of it showed the user "Pay ₹₹500.00".
-String buildPaymentInstruction({
-  required double amount,
-  required String payeeVpa,
-  required bool canOpenUpiApp,
-}) {
-  final where = canOpenUpiApp ? 'in your own UPI app' : 'from your bank app';
-  return 'Pay ${AppFormatters.formatCurrencyWithDecimals(amount)} to '
-      '$payeeVpa $where, '
-      'then enter the transaction reference below.';
+/// How the platform-fee sheet ended.
+enum PlatformFeeOutcome {
+  /// The booking is confirmed — the payment was captured (or the fee was
+  /// waived and the server activated the booking directly).
+  confirmed,
+
+  /// A captured payment could not activate the booking and was refunded, or
+  /// is being refunded automatically.
+  refunded,
+
+  /// The sheet was closed without a confirmed booking.
+  dismissed,
 }
 
-/// Shows the platform-fee sheet.
+/// Shows the Razorpay platform-fee sheet for [request].
 ///
-/// Returns `true` when a payment was submitted for verification. Submission
-/// does not activate the booking; an admin must verify the payment first.
-Future<bool> showPlatformFeeSheet(
+/// The server creates the Razorpay order from the agreed fee terms; the client
+/// opens Razorpay Checkout and reports the signed result back to the server,
+/// which verifies it and confirms the booking. There is no admin verification
+/// step.
+Future<PlatformFeeOutcome> showPlatformFeeSheet(
   BuildContext context,
   JoinRequestModel request, {
   String title = 'Pay Platform Fee',
 }) async {
-  final submitted = await showModalBottomSheet<bool>(
+  final outcome = await showModalBottomSheet<PlatformFeeOutcome>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     builder: (sheetContext) => PlatformFeeSheet(request: request, title: title),
   );
-  return submitted == true;
+  return outcome ?? PlatformFeeOutcome.dismissed;
 }
 
-/// The platform-fee sheet.
+/// The platform-fee sheet backed by Razorpay Checkout.
 ///
-/// The amount and the payee are fetched from the server — the client never
-/// decides how much to pay or where the money goes.
+/// The amount, the currency and the Razorpay order id are always decided by
+/// the server (`createRazorpayOrder`). The sheet handles the states the server
+/// can answer with:
 ///
-/// The sheet handles the three states of the payment model:
-///
-///  * the **student** pays the fee to the platform UPI,
-///  * the **room owner** pays the fee to the platform UPI,
-///  * the cut has **already been taken** — from the second payment on the
-///    rent goes straight from the student to the room owner.
-///
-/// ### The payment option appears on both sides
-///
-/// The sheet is opened from the request list of the student **and** from the
-/// request list of the room owner. The server says whether *this* caller has
-/// to pay (`youPay`); the party that does gets the real UPI button, the
-/// other one gets an explanation of who settles the fee.
-///
-/// ### Submission does not activate the room
-///
-/// Submitting the reference records the payment as `submitted` only. The
-/// request remains `studentConfirmed` until an admin verifies the payment;
-/// verification creates the commission invoice, activates the room and moves
-/// the request to `adminReviewed`.
+///  * the **fee is waived** (0 %) — the booking is confirmed immediately,
+///  * the fee has **already been paid** for this booking,
+///  * the **other party** pays the fee — the payer is shown an explanation,
+///  * **this caller pays** — Razorpay Checkout opens with the server-created
+///    order and the signed result is verified by the server.
 class PlatformFeeSheet extends ConsumerStatefulWidget {
   final JoinRequestModel request;
   final String title;
@@ -82,152 +67,136 @@ class PlatformFeeSheet extends ConsumerStatefulWidget {
 }
 
 class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet> {
-  final _referenceController = TextEditingController();
+  RazorpayOrderSession? _session;
+  bool _loadingSession = true;
+  String? _sessionError;
 
-  UpiPaymentIntent? _intent;
-  bool _loadingIntent = true;
   bool _busy = false;
-  bool _upiLaunched = false;
   String? _error;
+  String? _notice;
+
+  /// Kept when the checkout succeeded but the server verification failed, so
+  /// the payer can retry the confirmation without paying a second time.
+  RazorpayCheckoutResult? _unverifiedResult;
+
+  RazorpayVerificationResult? _verification;
 
   @override
   void initState() {
     super.initState();
-    _loadIntent();
+    _loadSession();
   }
 
-  @override
-  void dispose() {
-    _referenceController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _loadIntent() async {
+  Future<void> _loadSession() async {
+    setState(() {
+      _loadingSession = true;
+      _sessionError = null;
+      _session = null;
+      _error = null;
+      _notice = null;
+      _unverifiedResult = null;
+      _verification = null;
+    });
     try {
-      final intent = await ref
+      final session = await ref
           .read(paymentRepositoryProvider)
-          .createPaymentIntent(requestId: widget.request.requestId);
+          .createRazorpayOrder(requestId: widget.request.requestId);
       if (!mounted) return;
       setState(() {
-        _intent = intent;
-        _loadingIntent = false;
+        _session = session;
+        _loadingSession = false;
       });
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _loadingIntent = false;
-        _error = readableAuthError(e);
+        _loadingSession = false;
+        _sessionError = readableAuthError(e);
       });
     }
   }
 
-  Future<void> _launchUpi() async {
-    final intent = _intent;
-    if (intent == null) return;
+  Future<void> _startCheckout() async {
+    final session = _session;
+    if (session == null || _busy) return;
 
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+      _notice = null;
+      _unverifiedResult = null;
+    });
+
+    RazorpayCheckoutResult result;
     try {
-      final result = await ref
-          .read(paymentServiceProvider)
-          .launchUpiIntent(intent.uri, transactionRef: intent.transactionRef);
+      result = await ref.read(paymentServiceProvider).openCheckout(session);
+    } on RazorpayCheckoutException catch (e) {
       if (!mounted) return;
-
-      if (result.success) {
-        setState(() {
-          _upiLaunched = true;
-          _error = null;
-        });
-      } else {
-        setState(() => _error = result.error ?? 'Could not open the UPI app');
-      }
-    } catch (e) {
+      setState(() {
+        _busy = false;
+        if (e.isCancelled) {
+          _notice =
+              'Payment cancelled. You can try again whenever you are ready.';
+        } else {
+          _error = e.message;
+        }
+      });
+      return;
+    } catch (_) {
       if (!mounted) return;
-      setState(() => _error = PaymentService.readableLaunchFailure(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  Future<void> _submitReference() async {
-    final reference = _referenceController.text.trim();
-    if (reference.length < 4) {
-      setState(
-        () => _error = 'Enter the transaction reference from your UPI app',
-      );
+      setState(() {
+        _busy = false;
+        _error = 'Razorpay Checkout could not be opened. Please try again.';
+      });
       return;
     }
 
+    if (!mounted) return;
+    setState(() => _unverifiedResult = result);
+    await _verifyResult(result);
+  }
+
+  Future<void> _verifyResult(RazorpayCheckoutResult result) async {
     setState(() {
       _busy = true;
       _error = null;
+      _notice = null;
     });
     try {
-      await ref
+      final verification = await ref
           .read(paymentRepositoryProvider)
-          .submitPayment(
+          .verifyRazorpayPayment(
             requestId: widget.request.requestId,
-            reference: reference,
+            orderId: result.orderId,
+            paymentId: result.paymentId,
+            signature: result.signature,
           );
       if (!mounted) return;
-      Navigator.pop(context, true);
+      setState(() {
+        _verification = verification;
+        _busy = false;
+        _unverifiedResult = null;
+      });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error = readableAuthError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
+      setState(() {
+        _busy = false;
+        _error =
+            'We could not confirm your payment yet. ${readableAuthError(e)} '
+            'If money was deducted, do not pay again — tap Retry confirmation '
+            'in a moment. Your booking is also confirmed automatically once '
+            'Razorpay reports the payment to StayServe.';
+      });
     }
   }
 
-  /// Submits a request whose platform fee is **waived** (0 %).
-  ///
-  /// There is no money to pay and no UPI transaction to enter. The request is
-  /// still submitted for admin verification before the room is activated.
-  Future<void> _submitWaivedRequest() async {
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await ref
-          .read(paymentRepositoryProvider)
-          .submitPayment(requestId: widget.request.requestId, reference: '');
-      if (!mounted) return;
-      Navigator.pop(context, true);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _error = readableAuthError(e));
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  /// Puts the UPI address of the platform on the clipboard.
-  ///
-  /// It is the way out for every UPI app that refuses the intent: the user
-  /// opens their own UPI app, pays the address and enters the reference
-  /// here. Without this the payment was impossible for those users — and on
-  /// an iPhone it is the **only** way, because no app there can open a UPI
-  /// intent.
-  Future<void> _copyUpiId(String vpa) async {
-    await ref.read(paymentServiceProvider).copyToClipboard(vpa);
+  void _close(PlatformFeeOutcome outcome) {
     if (!mounted) return;
-    final where = defaultTargetPlatform == TargetPlatform.iOS
-        ? 'your bank app'
-        : 'your UPI app';
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Copied $vpa — pay this amount in $where')),
-    );
+    Navigator.pop(context, outcome);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final intent = _intent;
-
-    // On an iPhone no app can open a UPI intent, so the sheet sends the user
-    // straight to the way out: the UPI address and their bank app.
-    final canOpenUpiApp = defaultTargetPlatform != TargetPlatform.iOS;
-
     return Container(
       decoration: BoxDecoration(
         color: theme.colorScheme.surface,
@@ -259,283 +228,439 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet> {
             const SizedBox(height: 24),
             Text(widget.title, style: theme.textTheme.headlineSmall),
             const SizedBox(height: 8),
-
-            if (_loadingIntent)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (intent == null) ...[
-              Text(
-                _error ?? 'The payment link could not be created.',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              AppButton(
-                label: 'Try again',
-                onPressed: () {
-                  setState(() {
-                    _loadingIntent = true;
-                    _error = null;
-                  });
-                  _loadIntent();
-                },
-                isFullWidth: true,
-              ),
-            ] else if (intent.feeWaived) ...[
-              // ---------------------------------------------------------
-              // The platform fee is waived (0 %) — there is nothing to pay.
-              //
-              // The request still has to be submitted for admin verification:
-              // no UPI app is opened and no transaction reference is asked
-              // for, but submission alone does not activate the room.
-              // ---------------------------------------------------------
-              _buildNotice(
-                theme,
-                Icons.info_outline,
-                'No platform fee is due for this request. Submit it for admin '
-                'verification; the room is activated only after the '
-                'request is verified.',
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              if (_error != null) ...[
-                Text(
-                  _error!,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-              ],
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _busy ? null : _submitWaivedRequest,
-                  child: _busy
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text('Submit for verification'),
-                ),
-              ),
-            ] else if (intent.alreadySettled) ...[
-              // ---------------------------------------------------------
-              // The cut is taken only once, on the first payment.
-              //
-              // When it has already been collected there is nothing to pay
-              // any more — the rent is settled directly with the owner.
-              // ---------------------------------------------------------
-              _buildNotice(
-                theme,
-                Icons.check_circle_outline,
-                intent.message.isNotEmpty
-                    ? intent.message
-                    : 'The platform fee for this booking has already been '
-                          'paid. The rent is settled directly with the room '
-                          'owner.',
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
-                ),
-              ),
-            ] else if (!intent.youPay) ...[
-              // The other party settles the platform fee.
-              _buildNotice(
-                theme,
-                Icons.info_outline,
-                'The StayServe platform fee for this request is the '
-                'responsibility of the '
-                '${intent.payer == 'owner' ? 'room owner' : 'student'}. '
-                'They must submit it for verification before the room is '
-                'activated.',
-              ),
-              const SizedBox(height: AppSpacing.md),
-              Text(
-                'Platform fee: ${AppFormatters.formatCurrency(intent.amount)}'
-                ' (${intent.feePercentage.toStringAsFixed(0)}%)',
-                style: theme.textTheme.bodyMedium,
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('Close'),
-                ),
-              ),
-            ] else ...[
-              Text(
-                'Amount: ${AppFormatters.formatCurrency(intent.amount)}',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  color: theme.colorScheme.primary,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Pay to ${intent.payeeName} · ${intent.payeeVpa}',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-
-              Container(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer,
-                  borderRadius: BorderRadius.circular(AppBorderRadius.md),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('How it works', style: theme.textTheme.labelLarge),
-                    const SizedBox(height: AppSpacing.xs),
-                    Text(
-                      canOpenUpiApp
-                          ? '1. Tap "Open UPI app" and pay ${AppFormatters.formatCurrency(intent.amount)}'
-                          : '1. Copy the UPI ID below and pay ${AppFormatters.formatCurrency(intent.amount)} from your bank app',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    Text(
-                      '2. Come back and enter the transaction reference (UTR)',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    Text(
-                      '3. Submit the reference for verification. The room is '
-                      'activated only after an admin verifies the payment',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-
-              if (canOpenUpiApp) ...[
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _busy ? null : _launchUpi,
-                    icon: _busy
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Icon(Icons.payment),
-                    label: Text(
-                      _upiLaunched
-                          ? 'Open UPI app again'
-                          : 'Open UPI app to pay',
-                    ),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-              ] else ...[
-                SizedBox(
-                  width: double.infinity,
-                  child: FilledButton.icon(
-                    onPressed: _busy ? null : () => _copyUpiId(intent.payeeVpa),
-                    icon: const Icon(Icons.copy, size: 18),
-                    label: const Text('Copy UPI ID to pay'),
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-              ],
-
-              // -----------------------------------------------------------------
-              // The way out for every UPI app that refuses the intent.
-              //
-              // Some apps refuse a payment link that breaks the UPI
-              // specification and only say "the value exceeds the limit" —
-              // which is completely misleading, because the *amount* was
-              // fine. The user can always copy the UPI address and pay it
-              // in their own UPI app.
-              // -----------------------------------------------------------------
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _busy ? null : () => _copyUpiId(intent.payeeVpa),
-                  icon: const Icon(Icons.copy, size: 18),
-                  label: const Text('Copy UPI ID and pay manually'),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                buildPaymentInstruction(
-                  amount: intent.amount,
-                  payeeVpa: intent.payeeVpa,
-                  canOpenUpiApp: canOpenUpiApp,
-                ),
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: AppSpacing.lg),
-
-              TextField(
-                controller: _referenceController,
-                textInputAction: TextInputAction.done,
-                decoration: InputDecoration(
-                  labelText: 'Transaction reference (UTR)',
-                  hintText: 'e.g. 425781234567',
-                  helperText: 'Find this in your UPI app under the transaction',
-                  border: const OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.md),
-
-              if (_error != null) ...[
-                Text(
-                  _error!,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-                const SizedBox(height: AppSpacing.sm),
-              ],
-
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: _busy ? null : _submitReference,
-                  child: _busy
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: Colors.white,
-                          ),
-                        )
-                      : const Text('Submit payment for verification'),
-                ),
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                'The payment will be submitted for verification. The room is '
-                'activated only after an admin verifies the payment.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ],
+            _buildBody(theme),
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildBody(ThemeData theme) {
+    final verification = _verification;
+    if (verification != null) {
+      return _buildVerification(theme, verification);
+    }
+
+    if (_loadingSession) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
+        child: Column(
+          children: [
+            const Center(child: CircularProgressIndicator()),
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'Preparing secure checkout…',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final session = _session;
+    if (session == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _sessionError ?? 'The payment session could not be created.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _loadSession,
+              child: const Text('Try again'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (session.feeWaived) {
+      return _buildConfirmed(theme, session.message);
+    }
+
+    if (session.alreadySettled) {
+      return _buildAlreadySettled(theme, session.message);
+    }
+
+    if (!session.youPay) {
+      return _buildOtherPayer(theme, session);
+    }
+
+    if (!session.requiresCheckout) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'The payment session is incomplete. Please try again.',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.error,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: _loadSession,
+              child: const Text('Reload payment'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    return _buildCheckout(theme, session);
+  }
+
+  Widget _buildConfirmed(ThemeData theme, String message) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildNotice(
+          theme,
+          Icons.verified_outlined,
+          message.isNotEmpty
+              ? message
+              : 'No platform fee is due for this booking. Your booking is '
+                    'confirmed.',
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: () => _close(PlatformFeeOutcome.confirmed),
+            child: const Text('Done'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAlreadySettled(ThemeData theme, String message) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildNotice(
+          theme,
+          Icons.check_circle_outline,
+          message.isNotEmpty
+              ? message
+              : 'The platform fee for this booking has already been paid. The '
+                    'rent is settled directly with the room owner.',
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: () => _close(PlatformFeeOutcome.dismissed),
+            child: const Text('Close'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildOtherPayer(ThemeData theme, RazorpayOrderSession session) {
+    final payerLabel = session.payer == 'owner'
+        ? 'room owner'
+        : session.payer == 'student'
+        ? 'student'
+        : 'other party';
+    final fallback =
+        'The StayServe platform fee for this request is paid by the '
+        '$payerLabel. You only pay the rent directly. The booking is '
+        'confirmed automatically once the payment is received.';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildNotice(
+          theme,
+          Icons.info_outline,
+          session.message.isNotEmpty ? session.message : fallback,
+        ),
+        if (session.amount > 0) ...[
+          const SizedBox(height: AppSpacing.md),
+          Text(
+            'Platform fee: ${AppFormatters.formatCurrency(session.amount)}'
+            '${session.feePercentage > 0 ? ' (${session.feePercentage.toStringAsFixed(0)}%)' : ''}',
+            style: theme.textTheme.bodyMedium,
+          ),
+        ],
+        const SizedBox(height: AppSpacing.lg),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: () => _close(PlatformFeeOutcome.dismissed),
+            child: const Text('Close'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCheckout(ThemeData theme, RazorpayOrderSession session) {
+    final amountLabel = AppFormatters.formatCurrencyWithDecimals(
+      session.amount,
+    );
+    final retryingVerification = _unverifiedResult != null;
+    final hasFailure = _error != null || _notice != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Amount: $amountLabel',
+          style: theme.textTheme.titleLarge?.copyWith(
+            color: theme.colorScheme.primary,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          session.feePercentage > 0
+              ? 'Platform fee (${session.feePercentage.toStringAsFixed(0)}% of '
+                    'monthly rent) · paid securely via Razorpay'
+              : 'Platform fee · paid securely via Razorpay',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        Container(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primaryContainer,
+            borderRadius: BorderRadius.circular(AppBorderRadius.md),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('How it works', style: theme.textTheme.labelLarge),
+              const SizedBox(height: AppSpacing.xs),
+              Text(
+                '1. Tap "Pay $amountLabel securely" and complete the payment in '
+                'Razorpay Checkout (UPI, cards, net banking, wallets).',
+                style: theme.textTheme.bodySmall,
+              ),
+              Text(
+                '2. Your booking is confirmed automatically as soon as the '
+                'payment is received. No admin approval is needed.',
+                style: theme.textTheme.bodySmall,
+              ),
+              Text(
+                '3. The rent is settled directly between you and the other '
+                'party after that.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.lg),
+
+        if (_notice != null) ...[
+          _buildNotice(theme, Icons.info_outline, _notice!),
+          const SizedBox(height: AppSpacing.md),
+        ],
+
+        if (_error != null) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(AppSpacing.sm),
+            decoration: BoxDecoration(
+              color: theme.colorScheme.errorContainer,
+              borderRadius: BorderRadius.circular(AppBorderRadius.md),
+            ),
+            child: Text(
+              _error!,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onErrorContainer,
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
+
+        if (retryingVerification) ...[
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _busy ? null : () => _verifyResult(_unverifiedResult!),
+              icon: _busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.refresh),
+              label: Text(_busy ? 'Confirming payment…' : 'Retry confirmation'),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              onPressed: _busy
+                  ? null
+                  : () => _close(PlatformFeeOutcome.dismissed),
+              child: const Text('Close'),
+            ),
+          ),
+        ] else ...[
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: _busy ? null : _startCheckout,
+              icon: _busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.lock_outline),
+              label: Text(
+                _busy
+                    ? 'Please wait…'
+                    : hasFailure
+                    ? 'Try payment again'
+                    : 'Pay $amountLabel securely',
+              ),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          SizedBox(
+            width: double.infinity,
+            child: TextButton(
+              onPressed: _busy
+                  ? null
+                  : () => _close(PlatformFeeOutcome.dismissed),
+              child: const Text('Cancel'),
+            ),
+          ),
+        ],
+
+        const SizedBox(height: AppSpacing.sm),
+        Text(
+          'Payments are processed securely by Razorpay. StayServe never sees '
+          'or stores your card or UPI details.',
+          textAlign: TextAlign.center,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildVerification(
+    ThemeData theme,
+    RazorpayVerificationResult verification,
+  ) {
+    if (verification.isConfirmed) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildNotice(
+            theme,
+            Icons.verified,
+            verification.message.isNotEmpty
+                ? verification.message
+                : 'Payment received — your booking is confirmed.',
+          ),
+          const SizedBox(height: AppSpacing.md),
+          if (verification.amount > 0)
+            Text(
+              'Amount paid: '
+              '${AppFormatters.formatCurrencyWithDecimals(verification.amount)}',
+              style: theme.textTheme.bodyMedium,
+            ),
+          if (verification.invoiceId != null) ...[
+            const SizedBox(height: AppSpacing.xs),
+            Text(
+              'Invoice: ${verification.invoiceId}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: () => _close(PlatformFeeOutcome.confirmed),
+              child: const Text('Done'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    if (verification.isRefund) {
+      final processed = verification.isRefunded;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildNotice(
+            theme,
+            Icons.assignment_return_outlined,
+            verification.message.isNotEmpty
+                ? verification.message
+                : processed
+                ? 'This booking could not be confirmed, so your payment has '
+                      'been refunded to the original payment method.'
+                : 'This booking could not be confirmed. Your refund is being '
+                      'processed and will reach the original payment method '
+                      'within 5–7 business days.',
+          ),
+          if (verification.refundId != null) ...[
+            const SizedBox(height: AppSpacing.md),
+            Text(
+              'Refund reference: ${verification.refundId}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+          const SizedBox(height: AppSpacing.lg),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton(
+              onPressed: () => _close(PlatformFeeOutcome.refunded),
+              child: const Text('Close'),
+            ),
+          ),
+        ],
+      );
+    }
+
+    // A response the app does not recognise: never claim the booking is
+    // confirmed unless the server said so explicitly.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _buildNotice(
+          theme,
+          Icons.info_outline,
+          verification.message.isNotEmpty
+              ? verification.message
+              : 'The payment status could not be determined. Please check your '
+                    'booking request in a moment.',
+        ),
+        const SizedBox(height: AppSpacing.lg),
+        SizedBox(
+          width: double.infinity,
+          child: FilledButton(
+            onPressed: () => _close(PlatformFeeOutcome.dismissed),
+            child: const Text('Close'),
+          ),
+        ),
+      ],
     );
   }
 

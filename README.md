@@ -2,9 +2,10 @@
 
 A Flutter + Firebase app that connects **students** looking for a room with
 **room owners** who have one. Students search listings, contact owners over
-chat, request a booking and pay through UPI. Owners manage their listings,
-accept requests and settle the platform fee. Admins verify submitted payments,
-manage users and decide where the app is available.
+chat, request a booking and pay the platform fee through Razorpay. Owners
+manage their listings, accept requests and settle the platform fee. Admins
+manage users, listings and the platform fee; payments are confirmed
+automatically by Razorpay.
 
 ---
 
@@ -14,7 +15,7 @@ manage users and decide where the app is available.
 |------|------------|
 | App | Flutter 3.50 (Dart 3.14), Riverpod, go_router |
 | Backend | Firebase Auth, Cloud Firestore, Cloud Storage, Cloud Functions (Node 22, `us-central1`) |
-| Payments | UPI intent built **server side** — the client never chooses the payee or the amount |
+| Payments | Razorpay Checkout on Android, iOS and web — orders, fees and settlement are server-owned |
 | Project | `myfirstapp-fa30f52b` |
 
 ---
@@ -52,9 +53,9 @@ npm run build                    # tsc — also runs automatically on deploy
 
 | Role | What it can do |
 |------|----------------|
-| `student` | search and save rooms, contact owners, request and confirm a booking, submit the platform fee when they are the payer |
-| `owner` | list rooms, accept/reject requests, see invoices, submit the platform fee when they are the payer |
-| `admin` | verify or reject submitted payments, manage users and rooms, configure the platform fee and the launch areas |
+| `student` | search and save rooms, contact owners, request and confirm a booking, pay the platform fee through Razorpay when they are the payer |
+| `owner` | list rooms, accept/reject requests, see invoices, pay the platform fee through Razorpay when they are the payer |
+| `admin` | manage users, rooms and requests, configure the platform fee and the launch areas (no manual payment verification) |
 
 A user picks `student` or `owner` during sign-up. **`admin` can never be
 self-assigned** — the sign-up function only accepts the other two, the
@@ -95,29 +96,40 @@ The platform takes its cut **once**, on the **first payment** of a booking.
 After that the rent is settled directly between the student and the owner.
 
 ```
-student requests room    → joinRequests.status = pending
-owner accepts            → joinRequests.status = ownerConfirmed
-student confirms         → joinRequests.status = studentConfirmed
-payer submits the fee    → payments.status      = submitted
-admin verifies the UTR   → payments.status      = verified
-                          joinRequests.status  = adminReviewed
-                          invoice created and room occupancy incremented
+student requests room     → joinRequests.status = pending
+owner accepts             → joinRequests.status = ownerConfirmed
+student confirms          → joinRequests.status = studentConfirmed
+payer starts checkout     → createRazorpayOrder
+                            payments.status = pending
+Razorpay captures payment → verifyRazorpayPayment and/or razorpayWebhook
+                            payments.status = verified
+                            joinRequests.status = adminReviewed
+                            invoice created and room occupancy incremented
 ```
 
-`adminReviewed` is the **joined-room** state. A submitted payment is not a
-tenancy: it does not create an invoice, change occupancy or make the room
-appear in the student's joined rooms. Only the server's `verifyPayment`
-approval performs that activation, atomically. Rejecting a submitted payment
-returns the request to its payable state.
+`adminReviewed` is the internal name of the **joined-room** state. A pending
+or failed Razorpay checkout is not a tenancy: it does not create an invoice,
+change occupancy or make the room appear in the student's joined rooms. The
+server verifies Razorpay's checkout signature or the signed webhook, checks
+that the captured payment matches the order, amount and currency, and performs
+the activation atomically. A captured payment for a booking that can no longer
+be activated (another student paid first, the request was cancelled or
+declined, the room is gone) is refunded automatically. A fee-waived booking
+(0 % fee) is confirmed immediately without a checkout.
 
-* One UPI only — the platform's. The owner does **not** upload a UPI id.
+* Razorpay Checkout works on **Android, iOS and web** (`razorpay_flutter` on
+  mobile, `window.StayServeRazorpay` on the web). The owner does **not**
+  upload a UPI id.
 * `settings/platform.feePayer` decides **who** pays the platform fee:
   `owner` (default) or `student`. Switch it in **Admin → Settings**.
 * The fee becomes payable only after the student has confirmed the owner's
-  acceptance. The configured payer can then submit it from their own app.
-* `PLATFORM_UPI_VPA`, `PLATFORM_UPI_NAME` and `PLATFORM_FEE_PERCENTAGE` live
-  in `functions/.env`; the same UPI is mirrored in
-  `lib/core/constants/app_constants.dart` so the client can verify it.
+  acceptance. The configured payer starts the checkout from their own app;
+  retries reuse the pending or failed order.
+* `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET` live
+  in `functions/.env` or Secret Manager; `PLATFORM_FEE_PERCENTAGE` is the
+  fallback fee when `settings/platform` has no value. Without Razorpay keys
+  the server refuses checkout instead of falling back to manual UPI, and
+  there is no admin payment verification step.
 
 ### Server-owned booking state
 
@@ -125,7 +137,7 @@ The booking lifecycle is not a client-side transaction. Firestore rules and
 Cloud Functions protect the fields that establish money, occupancy and
 membership:
 
-* clients cannot create or activate join requests, payments or invoices;
+* clients cannot create or activate join requests, payments, Razorpay orders, refund records or invoices;
 * `rooms.currentOccupancy` is changed only by server-side booking activation
   and rollback;
 * a new listing is created as a **draft** (`status: draft`). It is invisible
@@ -139,8 +151,9 @@ membership:
 * admins change the status of any listing through
   `adminSetRoomListingStatus` (live admin role);
 * a listing is removed through `deleteRoomListing` — the server refuses a
-  room with an active booking or a payment waiting for verification, cancels
-  the open requests and keeps their history;
+  room with an active booking or a settled platform-fee payment (pending or
+  failed checkouts do not block deletion), cancels the open requests and keeps
+  their history; a captured payment that arrives later is refunded;
 * notifications are created by the backend, while a client may only mark its
   own notification as read; deleting one goes through `deleteNotification`;
 * administrative access is checked against the **live** Firestore profile,

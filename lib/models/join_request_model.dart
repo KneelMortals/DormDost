@@ -100,8 +100,9 @@ class JoinRequestModel {
 
   /// State of the platform-fee payment for this request.
   ///
-  /// `null` means no payment was submitted yet. Only the server can move
-  /// this to [PaymentStatus.verified].
+  /// `null` means no payment was started yet. Only the server changes this
+  /// state; [PaymentStatus.verified] means a captured payment was received
+  /// (or the fee was waived) and the booking is active.
   final PaymentStatus? advancePaymentStatus;
 
   /// Whether the platform has already taken its cut for this booking.
@@ -330,10 +331,10 @@ class JoinRequestModel {
   /// Whether the **owner has accepted** this request.
   ///
   /// The owner accepts a request by moving it to `ownerConfirmed`; the
-  /// student then confirms it (`studentConfirmed`) and admin payment
-  /// verification activates the booking (`adminReviewed`). All three mean the
-  /// same thing for the
-  /// features that are built on top of the acceptance:
+  /// student then confirms it (`studentConfirmed`) and the captured payment
+  /// activates the booking (`adminReviewed`, kept as the internal name of
+  /// the active state). All three mean the same thing for the features that
+  /// are built on top of the acceptance:
   ///
   ///  - the student may **review** the room, and
   ///  - the student may see **where** the room is.
@@ -362,7 +363,6 @@ class JoinRequestModel {
       !isClosed &&
       !advancePaid &&
       !platformCutTaken &&
-      advancePaymentStatus != PaymentStatus.submitted &&
       advancePaymentStatus != PaymentStatus.verified;
 
   /// Whether the **student** may still withdraw this request.
@@ -380,7 +380,6 @@ class JoinRequestModel {
           status == JoinRequestStatus.studentConfirmed) &&
       !advancePaid &&
       !platformCutTaken &&
-      advancePaymentStatus != PaymentStatus.submitted &&
       advancePaymentStatus != PaymentStatus.verified;
 
   /// The platform fee, rounded to the nearest rupee exactly like the server

@@ -76,7 +76,8 @@ dependencies:
   geolocator: ^14.1.2
   geocoding: ^5.0.1
 
-  # Payments - UPI only via url_launcher (already included)
+  # Payments - Razorpay Checkout (Android & iOS; web uses Checkout.js)
+  razorpay_flutter: 1.4.7
 
   # Charts
   fl_chart: ^0.68.0

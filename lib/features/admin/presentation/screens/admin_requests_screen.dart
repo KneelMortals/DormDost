@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../../core/index.dart';
 import '../../../../models/join_request_model.dart';
@@ -62,7 +61,6 @@ class _AdminRequestsScreenState extends ConsumerState<AdminRequestsScreen> {
                   request: request,
                   isCancelling: _busyRequestId == request.requestId,
                   actionsDisabled: _busyRequestId != null,
-                  onOpenPayments: () => context.go('/admin/payments'),
                   onCancel: () => _confirmCancelRequest(request),
                 );
               },
@@ -194,14 +192,12 @@ class _CancelRequestDialogState extends State<_CancelRequestDialog> {
 
 class _AdminRequestCard extends ConsumerWidget {
   final JoinRequestModel request;
-  final VoidCallback onOpenPayments;
   final VoidCallback onCancel;
   final bool isCancelling;
   final bool actionsDisabled;
 
   const _AdminRequestCard({
     required this.request,
-    required this.onOpenPayments,
     required this.onCancel,
     required this.isCancelling,
     required this.actionsDisabled,
@@ -343,20 +339,6 @@ class _AdminRequestCard extends ConsumerWidget {
             ],
             const SizedBox(height: AppSpacing.md),
             _buildReviewGuidance(theme),
-            if (request.advancePaymentStatus == PaymentStatus.submitted) ...[
-              const SizedBox(height: AppSpacing.md),
-              SizedBox(
-                width: 220,
-                child: AppButton(
-                  label: request.status == JoinRequestStatus.autoClosed
-                      ? 'Payments → Review Payment'
-                      : 'Payments → Verify Payment',
-                  onPressed: onOpenPayments,
-                  isFullWidth: true,
-                  type: ButtonType.primary,
-                ),
-              ),
-            ],
             if (request.canBeCancelled) ...[
               const SizedBox(height: AppSpacing.md),
               SizedBox(
@@ -378,19 +360,20 @@ class _AdminRequestCard extends ConsumerWidget {
     );
   }
 
-  /// Describes the request state without offering a second activation path.
+  /// Describes the request state without offering any payment verification.
   ///
-  /// The only action that verifies a payment and activates a booking lives on
-  /// the Payments screen.
+  /// Payments are verified automatically by the server through Razorpay: a
+  /// captured payment activates the booking, and a captured payment for a
+  /// request that can no longer be activated is refunded automatically.
   Widget _buildReviewGuidance(ThemeData theme) {
     late final IconData icon;
     late final Color color;
     late final String title;
     late final String message;
 
+    final paymentStatus = request.advancePaymentStatus;
     final paymentVerified =
-        request.advancePaid ||
-        request.advancePaymentStatus == PaymentStatus.verified;
+        request.advancePaid || paymentStatus == PaymentStatus.verified;
 
     if (request.status == JoinRequestStatus.cancelled &&
         (paymentVerified || request.platformCutTaken)) {
@@ -407,47 +390,60 @@ class _AdminRequestCard extends ConsumerWidget {
           ? 'another student paid for this room'
           : 'the platform fee was not paid within 24 hours';
       title = 'Request auto-closed';
-      message = request.advancePaymentStatus == PaymentStatus.submitted
-          ? 'This request was closed automatically because $reason. A payment '
-                'was submitted before it closed — reject the payment from '
-                'Payments instead of activating the booking.'
-          : 'This request was closed automatically because $reason.';
+      message =
+          'This request was closed automatically because $reason. Any '
+          'completed payment for it is refunded automatically.';
     } else if (request.status == JoinRequestStatus.adminReviewed) {
       icon = Icons.task_alt;
       color = Colors.teal;
-      title = 'Payment verified — booking activated';
+      title = 'Booking confirmed — payment received';
       message =
-          'The request is Admin Reviewed and the room is active for the '
+          'The platform fee was received and the room is active for the '
           'student.';
-    } else if (request.advancePaymentStatus == PaymentStatus.submitted) {
+    } else if (paymentStatus == PaymentStatus.pending) {
       icon = Icons.hourglass_top;
       color = Colors.blue;
-      title = 'Payment submitted — awaiting verification';
+      title = 'Payment pending';
       message =
-          'Use Payments → Verify Payment. Verification activates the booking '
-          'and moves the request to Admin Reviewed.';
-    } else if (request.advancePaymentStatus == PaymentStatus.rejected) {
+          'The payer has an open Razorpay checkout for this request. The '
+          'booking is confirmed automatically once the payment is captured; '
+          'no admin action is needed.';
+    } else if (paymentStatus == PaymentStatus.failed) {
+      icon = Icons.error_outline;
+      color = Colors.orange;
+      title = 'Payment attempt failed';
+      message =
+          'The last Razorpay attempt did not go through. The payer can retry '
+          'on the same booking request.';
+    } else if (paymentStatus == PaymentStatus.refunded) {
+      icon = Icons.assignment_return_outlined;
+      color = Colors.orange;
+      title = 'Payment refunded';
+      message =
+          'A captured payment for this request could not be applied to a '
+          'booking and was refunded automatically.';
+    } else if (paymentStatus == PaymentStatus.submitted) {
+      icon = Icons.info_outline;
+      color = Colors.blue;
+      title = 'Legacy payment submission';
+      message =
+          'This request carries a payment record from the previous manual '
+          'payment flow. Admin payment verification has been removed; '
+          'bookings are paid and confirmed through Razorpay.';
+    } else if (paymentStatus == PaymentStatus.rejected) {
       icon = Icons.error_outline;
       color = Colors.red;
-      if (request.status == JoinRequestStatus.ownerConfirmed) {
-        title = 'Payment rejected — awaiting student confirmation';
-        message =
-            'The request was returned to the owner-confirmed state and is '
-            'awaiting student confirmation before payment.';
-      } else {
-        title = 'Payment rejected — booking payable again';
-        message =
-            'The request was rolled back to a payable state and is awaiting '
-            'another submission and verification.';
-      }
-    } else if (request.advancePaid ||
-        request.advancePaymentStatus == PaymentStatus.verified) {
+      title = 'Legacy payment rejected';
+      message =
+          'The old manual payment submission was rejected. The booking is '
+          'payable through Razorpay again.';
+    } else if (paymentVerified) {
       icon = Icons.verified;
       color = Colors.green;
-      title = 'Payment verified — awaiting booking activation';
+      title = 'Payment received';
       message =
-          'This request is not Admin Reviewed yet, so it is not active. Use '
-          'the Payments verification flow to keep the states consistent.';
+          'The payment was received. If the booking is not active yet, the '
+          'request is waiting for its activation to finish.';
     } else {
       switch (request.status) {
         case JoinRequestStatus.pending:
@@ -469,13 +465,14 @@ class _AdminRequestCard extends ConsumerWidget {
           color = Colors.blue;
           title = 'Student confirmed — awaiting platform fee';
           message =
-              'Waiting for the platform fee to be submitted. Once submitted, '
-              'verify it from Payments.';
+              'The platform fee is collected automatically through Razorpay '
+              'checkout. The booking is confirmed as soon as the payment is '
+              'received; no admin action is needed.';
           break;
         case JoinRequestStatus.adminReviewed:
           icon = Icons.task_alt;
           color = Colors.teal;
-          title = 'Booking activated';
+          title = 'Booking confirmed';
           message = 'The room is active for the student.';
           break;
         case JoinRequestStatus.rejected:

@@ -46,113 +46,6 @@ export function isActiveBookingStatus(status: string): boolean {
   return ACTIVE_BOOKING_STATUSES.indexOf(status) >= 0;
 }
 
-/**
- * The request status after a submitted payment is rejected.
- *
- * A normal submission never activated the booking, so the request returns to
- * the last state in which the platform fee may be paid. A legacy active
- * record is also rolled back to `studentConfirmed`; only the payment
- * verification path is allowed to release its occupancy.
- *
- * `null` means that the request is terminal (or in an unknown state) and
- * must not be changed. A rejected payment may never resurrect a cancelled
- * or declined booking.
- */
-export function bookingStatusAfterRejectedPayment(
-  status: string,
-  wasAlreadyActive = false,
-): string | null {
-  if (wasAlreadyActive && isActiveBookingStatus(status)) {
-    return 'studentConfirmed';
-  }
-  if (status === 'studentConfirmed' || status === 'ownerConfirmed') {
-    return status;
-  }
-  return null;
-}
-
-/**
- * The status a rejected payment may write to its request.
- *
- * `bookingMayChange` is false when the payment identities, booking parties
- * or room ownership do not agree. In that case only the payment record may
- * be rejected; the request must not be rewritten from unrelated data.
- */
-export function rejectedPaymentBookingStatus(
-  status: string,
-  wasAlreadyActive: boolean,
-  bookingMayChange: boolean,
-): string | null {
-  if (!bookingMayChange) return null;
-  return bookingStatusAfterRejectedPayment(status, wasAlreadyActive);
-}
-
-/** The payment details recorded by `submitPayment`. */
-export interface PaymentSubmissionDetails {
-  requestId: string;
-  studentId: string;
-  ownerId: string;
-  roomId: string;
-  monthlyRent: number;
-  amount: number;
-  feePercentage: number;
-  reference: string;
-  method: string;
-  payer: string;
-  feeWaived: boolean;
-  payeeVpa: string;
-}
-
-/**
- * Builds the payment record of a submission.
- *
- * The status is deliberately `submitted`: only the admin verification path
- * may mark it `verified` and activate the booking.
- */
-export function buildPaymentSubmissionRecord(
-  details: PaymentSubmissionDetails,
-): Record<string, any> {
-  return {
-    requestId: details.requestId,
-    studentId: details.studentId,
-    ownerId: details.ownerId,
-    roomId: details.roomId,
-    amount: details.amount,
-    feePercentage: details.feePercentage,
-    reference: details.feeWaived ? 'waived' : details.reference,
-    method: details.feeWaived ? 'waived' : details.method,
-    payer: details.payer,
-    payeeVpa: details.payeeVpa,
-    status: 'submitted',
-    verifiedAt: null,
-    verifiedBy: null,
-    note: null,
-  };
-}
-
-/**
- * Builds the request fields changed by a payment submission.
- *
- * There is deliberately no `status`, `invoiceId` or occupancy field here:
- * a submitted payment is not a tenancy and must not activate a room.
- */
-export function buildPaymentSubmissionRequestUpdates(
-  details: PaymentSubmissionDetails,
-): Record<string, any> {
-  return {
-    advancePaid: false,
-    monthlyRentAtJoin: details.monthlyRent,
-    advanceAmount: details.amount,
-    advancePaymentReference: details.feeWaived ? null : details.reference,
-    advancePaymentMethod: details.feeWaived ? null : details.method,
-    advanceUpiTransactionId: details.feeWaived ? null : details.reference,
-    advancePaymentStatus: 'submitted',
-    platformCutTaken: false,
-    commissionPercentageAtJoin: details.feePercentage,
-    platformFeePayer: details.payer,
-  };
-}
-
 /** The join request, as far as the activation needs it. */
 export interface ActivatableRequest {
   requestId: string;
@@ -173,15 +66,15 @@ export interface ActivationOptions {
   platformCutTaken: boolean;
   /** Whether the advance has been paid. */
   advancePaid: boolean;
-  /** The state of the payment record (`submitted`, `verified`, …). */
+  /** The state of the payment record (`verified`, `pending`, …). */
   advancePaymentStatus: string;
   /** The amount that was charged. */
   advanceAmount: number;
-  /** The reference the payer used. */
+  /** The payment reference (Razorpay payment id, or `waived`). */
   advancePaymentReference?: string | null;
-  /** How the payment was made. */
+  /** How the payment was made (`razorpay`, `waived`, …). */
   advancePaymentMethod?: string | null;
-  /** The UPI transaction id. */
+  /** Legacy UPI field kept for old documents; Razorpay stores null. */
   advanceUpiTransactionId?: string | null;
   /** When the payment was made — `null` leaves the old value alone. */
   paidAt?: firestore.FieldValue | null;

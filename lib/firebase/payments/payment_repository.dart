@@ -1,229 +1,211 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/constants/app_constants.dart';
-import '../../../core/constants/enums.dart';
-import '../../../core/utils/app_logger.dart';
-import '../../../core/utils/safe_document_parser.dart';
-import '../../../models/payment_model.dart';
-import '../../../services/payment_service.dart';
-import '../auth/auth_service.dart';
 import '../functions/functions_service.dart';
 
 final paymentRepositoryProvider = Provider<PaymentRepository>((ref) {
-  return PaymentRepository(
-    firestore: ref.watch(firestoreProvider),
-    functions: ref.watch(functionsServiceProvider),
-  );
+  return PaymentRepository(ref.watch(functionsServiceProvider));
 });
 
-/// A UPI payment intent produced by the server.
+/// The answer of `createRazorpayOrder` for a booking request.
 ///
-/// Both the [amount] and the [payeeVpa] are decided server side so that a
-/// tampered client can neither redirect the money nor underpay the fee.
-class UpiPaymentIntent {
-  final String uri;
+/// It describes one of four situations:
+///
+///  * the platform fee was **waived** (0 %) and the booking is already
+///    confirmed (`feeWaived`),
+///  * the fee was **already settled** for this booking (`alreadySettled`),
+///  * the other party pays the fee (`youPay == false`), or
+///  * **this caller** pays and receives a Razorpay order to open Checkout
+///    with (`youPay == true`, `razorpayOrderId`, `keyId`, `amountPaise`).
+class RazorpayOrderSession {
+  final bool alreadySettled;
+  final bool feeWaived;
+  final bool youPay;
+  final bool settled;
+  final bool bookingConfirmed;
+  final bool studentPays;
+  final String payer;
   final double amount;
   final double feePercentage;
-  final String payeeVpa;
-  final String payeeName;
-  final String transactionRef;
-
-  /// Who settles the platform fee — `student`, `owner` or `none`.
-  final String payer;
-
-  /// Whether the **student** has to open the UPI app.
-  ///
-  /// It is `false` when the room owner pays the fee, and when the cut has
-  /// already been taken for this booking.
-  final bool studentPays;
-
-  /// Whether **this caller** has to open the UPI app.
-  ///
-  /// The payment option is offered on **both** sides of a booking: the
-  /// student sees it in their request list, the owner sees it in theirs.
-  /// This flag says whether the party that is looking at the sheet is the
-  /// one that has to pay — the other one only sees an explanation of who
-  /// settles the fee.
-  final bool youPay;
-
-  /// Whether the platform fee of this booking has already been collected.
-  ///
-  /// The cut is taken only once — from the second payment on, the rent goes
-  /// straight from the student to the room owner.
-  final bool alreadySettled;
-
-  /// Whether the platform fee is **waived** (the admin set the percentage
-  /// to 0 %).
-  ///
-  /// There is nothing to pay in that case: no UPI app is opened and no
-  /// transaction reference is entered. The booking is still submitted for
-  /// admin verification before it becomes a joined room.
-  final bool feeWaived;
-
-  /// A message from the server that explains the state of the payment.
+  final String currency;
   final String message;
 
-  const UpiPaymentIntent({
-    required this.uri,
-    required this.amount,
-    required this.feePercentage,
-    required this.payeeVpa,
-    required this.payeeName,
-    required this.transactionRef,
-    this.payer = 'student',
-    this.studentPays = true,
-    this.youPay = true,
+  /// The publishable Razorpay key id.
+  final String keyId;
+  final String razorpayOrderId;
+  final int amountPaise;
+  final String name;
+  final String description;
+  final String prefillName;
+  final String prefillEmail;
+  final String prefillContact;
+  final Map<String, String> notes;
+
+  const RazorpayOrderSession({
     this.alreadySettled = false,
     this.feeWaived = false,
+    this.youPay = false,
+    this.settled = false,
+    this.bookingConfirmed = false,
+    this.studentPays = false,
+    this.payer = '',
+    this.amount = 0,
+    this.feePercentage = 0,
+    this.currency = 'INR',
+    this.message = '',
+    this.keyId = '',
+    this.razorpayOrderId = '',
+    this.amountPaise = 0,
+    this.name = 'StayServe',
+    this.description = '',
+    this.prefillName = '',
+    this.prefillEmail = '',
+    this.prefillContact = '',
+    this.notes = const {},
+  });
+
+  /// Whether the caller has to open Razorpay Checkout for this session.
+  bool get requiresCheckout =>
+      youPay &&
+      !alreadySettled &&
+      !feeWaived &&
+      keyId.isNotEmpty &&
+      razorpayOrderId.isNotEmpty &&
+      amountPaise > 0;
+
+  factory RazorpayOrderSession.fromData(Map<String, dynamic> data) {
+    final prefillRaw = data['prefill'];
+    final prefill = prefillRaw is Map
+        ? Map<String, dynamic>.from(prefillRaw)
+        : const <String, dynamic>{};
+    final notesRaw = data['notes'];
+    final notes = <String, String>{};
+    if (notesRaw is Map) {
+      for (final entry in notesRaw.entries) {
+        if (entry.value != null) {
+          notes[entry.key.toString()] = entry.value.toString();
+        }
+      }
+    }
+    return RazorpayOrderSession(
+      alreadySettled: data['alreadySettled'] as bool? ?? false,
+      feeWaived: data['feeWaived'] as bool? ?? false,
+      youPay: data['youPay'] as bool? ?? false,
+      settled: data['settled'] as bool? ?? false,
+      bookingConfirmed: data['bookingConfirmed'] as bool? ?? false,
+      studentPays: data['studentPays'] as bool? ?? false,
+      payer: (data['payer'] as String? ?? '').trim(),
+      amount: (data['amount'] as num?)?.toDouble() ?? 0,
+      feePercentage: (data['feePercentage'] as num?)?.toDouble() ?? 0,
+      currency: (data['currency'] as String? ?? 'INR').trim().toUpperCase(),
+      message: (data['message'] as String? ?? '').trim(),
+      keyId: (data['keyId'] as String? ?? '').trim(),
+      razorpayOrderId: (data['razorpayOrderId'] as String? ?? '').trim(),
+      amountPaise: (data['amountPaise'] as num?)?.toInt() ?? 0,
+      name: (data['name'] as String? ?? '').trim(),
+      description: (data['description'] as String? ?? '').trim(),
+      prefillName: (prefill['name'] as String? ?? '').trim(),
+      prefillEmail: (prefill['email'] as String? ?? '').trim(),
+      prefillContact: (prefill['contact'] as String? ?? '').trim(),
+      notes: notes,
+    );
+  }
+}
+
+/// The answer of `verifyRazorpayPayment`.
+///
+/// [status] is `verified` when the booking was confirmed, `refunded` or
+/// `refund_pending` when the captured payment could not activate the booking
+/// and is being refunded automatically.
+class RazorpayVerificationResult {
+  final bool success;
+  final String status;
+  final bool bookingConfirmed;
+  final bool alreadySettled;
+  final double amount;
+  final String currency;
+  final String? invoiceId;
+  final String? refundId;
+  final String message;
+
+  const RazorpayVerificationResult({
+    required this.success,
+    required this.status,
+    required this.bookingConfirmed,
+    this.alreadySettled = false,
+    this.amount = 0,
+    this.currency = 'INR',
+    this.invoiceId,
+    this.refundId,
     this.message = '',
   });
 
-  factory UpiPaymentIntent.fromData(Map<String, dynamic> data) {
-    return UpiPaymentIntent(
-      uri: data['uri'] as String? ?? '',
-      amount: (data['amount'] as num?)?.toDouble() ?? 0,
-      feePercentage: (data['feePercentage'] as num?)?.toDouble() ?? 0,
-      payeeVpa: data['payeeVpa'] as String? ?? '',
-      payeeName: data['payeeName'] as String? ?? '',
-      transactionRef: data['transactionRef'] as String? ?? '',
-      payer: data['payer'] as String? ?? 'student',
-      studentPays: data['studentPays'] as bool? ?? true,
-      // The server answers with `youPay`. When it does not (an older
-      // server version) the student is assumed to pay — that was the only
-      // possibility before.
-      youPay: data['youPay'] as bool? ?? (data['studentPays'] as bool? ?? true),
+  bool get isConfirmed => bookingConfirmed && status == 'verified';
+  bool get isRefunded => status == 'refunded';
+  bool get isRefundPending => status == 'refund_pending';
+  bool get isRefund => status == 'refunded' || status == 'refund_pending';
+
+  factory RazorpayVerificationResult.fromData(Map<String, dynamic> data) {
+    return RazorpayVerificationResult(
+      success: data['success'] as bool? ?? false,
+      status: (data['status'] as String? ?? '').trim(),
+      bookingConfirmed: data['bookingConfirmed'] as bool? ?? false,
       alreadySettled: data['alreadySettled'] as bool? ?? false,
-      feeWaived: data['feeWaived'] as bool? ?? false,
-      message: data['message'] as String? ?? '',
+      amount: (data['amount'] as num?)?.toDouble() ?? 0,
+      currency: (data['currency'] as String? ?? 'INR').trim().toUpperCase(),
+      invoiceId: (data['invoiceId'] as String? ?? '').trim().isEmpty
+          ? null
+          : (data['invoiceId'] as String).trim(),
+      refundId: (data['refundId'] as String? ?? '').trim().isEmpty
+          ? null
+          : (data['refundId'] as String).trim(),
+      message: (data['message'] as String? ?? '').trim(),
     );
   }
 }
 
 /// Data access for platform-fee payments.
 ///
-/// Every state transition goes through a Cloud Function, so the client can
-/// never mark a payment as paid on its own.
+/// Every money transition goes through a Cloud Function. The client can ask
+/// the server to create a Razorpay order and report the signed result of
+/// Razorpay Checkout, but it can never decide the amount or mark a payment as
+/// paid by itself.
 class PaymentRepository {
-  final FirebaseFirestore _firestore;
   final FunctionsService _functions;
 
-  PaymentRepository({required this._firestore, required this._functions});
+  PaymentRepository(this._functions);
 
-  /// Asks the server for a UPI intent for the given join request.
+  /// Asks the server for a Razorpay order for the given booking request.
   ///
-  /// The server recomputes the fee from the rent it has on file and signs the
-  /// intent with the platform VPA. The returned VPA is checked against
-  /// [AppConstants.platformUpiVpa] so a misconfigured server fails loudly
-  /// instead of silently redirecting the money.
-  ///
-  /// The intent is then rebuilt in the **canonical** form (see
-  /// [UpiIntentBuilder]): the server used to write the payee address as
-  /// `name%40bank`, and several UPI apps read the query by hand instead of
-  /// decoding it — they did not recognise the address and refused the
-  /// payment with a message about the limit. The app fixes the shape of the
-  /// intent itself, so it works even when the server still runs the older
-  /// version.
-  Future<UpiPaymentIntent> createPaymentIntent({
+  /// The server computes the fee from the terms stored on the join request.
+  /// A waived booking is activated directly by this call; a booking that is
+  /// already settled returns [RazorpayOrderSession.alreadySettled].
+  Future<RazorpayOrderSession> createRazorpayOrder({
     required String requestId,
   }) async {
-    final result = await _functions.callFunction(
-      'createUpiPayment',
+    final data = await _functions.callFunctionData(
+      'createRazorpayOrder',
       parameters: {'joinRequestId': requestId},
     );
-    final intent = UpiPaymentIntent.fromData(
-      Map<String, dynamic>.from(result.data as Map),
-    );
-
-    if (intent.payeeVpa != AppConstants.platformUpiVpa) {
-      throw Exception(
-        'Payment payee mismatch. Expected ${AppConstants.platformUpiVpa} but the '
-        'server returned ${intent.payeeVpa}. Payment was not started.',
-      );
-    }
-
-    final canonical = UpiIntentBuilder.canonicalise(
-      intent.uri,
-      payeeVpa: intent.payeeVpa,
-      payeeName: intent.payeeName,
-      amount: intent.amount,
-      transactionRef: intent.transactionRef,
-    );
-
-    if (canonical == null) return intent;
-
-    return UpiPaymentIntent(
-      uri: canonical,
-      amount: intent.amount,
-      feePercentage: intent.feePercentage,
-      payeeVpa: intent.payeeVpa,
-      payeeName: intent.payeeName,
-      transactionRef: intent.transactionRef,
-      payer: intent.payer,
-      studentPays: intent.studentPays,
-      youPay: intent.youPay,
-      alreadySettled: intent.alreadySettled,
-      feeWaived: intent.feeWaived,
-      message: intent.message,
-    );
+    return RazorpayOrderSession.fromData(data);
   }
 
-  /// Records the reference that was paid with.
-  ///
-  /// A submission is **not** an activated booking. The request and payment
-  /// stay in the `submitted` state; no invoice is created and no occupancy
-  /// is changed. An admin verifies the payment separately, and only that
-  /// verification moves the request to `adminReviewed` and makes it a joined
-  /// room. A rejection restores the payable state.
-  Future<void> submitPayment({
+  /// Reports the Razorpay Checkout result so the server can verify the
+  /// signature and the captured payment, then confirm the booking.
+  Future<RazorpayVerificationResult> verifyRazorpayPayment({
     required String requestId,
-    required String reference,
-    String method = 'upi',
+    required String orderId,
+    required String paymentId,
+    required String signature,
   }) async {
-    await _functions.callFunction(
-      'submitPayment',
+    final data = await _functions.callFunctionData(
+      'verifyRazorpayPayment',
       parameters: {
         'requestId': requestId,
-        'reference': reference.trim(),
-        'method': method,
+        'razorpayOrderId': orderId,
+        'razorpayPaymentId': paymentId,
+        'razorpaySignature': signature,
       },
     );
-  }
-
-  /// Admin-only: confirms or rejects a submitted payment.
-  Future<void> verifyPayment({
-    required String requestId,
-    required bool approve,
-    String? note,
-  }) async {
-    await _functions.callFunction(
-      'verifyPayment',
-      parameters: {
-        'requestId': requestId,
-        'approve': approve,
-        'note': note?.trim(),
-      },
-    );
-  }
-
-  /// All payments, optionally filtered by status. Admin only.
-  Stream<List<PaymentModel>> watchPayments({PaymentStatus? status}) {
-    Query<Map<String, dynamic>> query = _firestore.collection('payments');
-    if (status != null) {
-      query = query.where('status', isEqualTo: status.value);
-    }
-    return query
-        .orderBy('submittedAt', descending: true)
-        .snapshots()
-        .map(_toPayments);
-  }
-
-  List<PaymentModel> _toPayments(QuerySnapshot<Map<String, dynamic>> snapshot) {
-    return parseDocumentsSafely(
-      snapshot.docs.map((doc) => (id: doc.id, data: doc.data())),
-      (id, data) => PaymentModel.fromJson(data, id),
-      onError: (id, error) =>
-          AppLogger.warning('Could not read the payment $id', error: error),
-    );
+    return RazorpayVerificationResult.fromData(data);
   }
 }

@@ -13,8 +13,6 @@ import {
   platformFeeFor,
   resolveAgreedTerms,
   resolveAgreedTermsFromData,
-  PLATFORM_UPI_NAME,
-  PLATFORM_UPI_VPA,
 } from './platform';
 import {
   canActAsRoomOwner,
@@ -549,9 +547,8 @@ export const createJoinRequest = callableHttps.onCall(async (data, context) => {
   // The owner is told right away that a student booked their room and what
   // the platform fee is.
   //
-  // The owner never has to upload a UPI: the fee is settled with the
-  // platform on the platform's own UPI, and it is charged only once — on
-  // the first payment of the booking.
+  // The fee is paid through Razorpay checkout in the app and it is charged
+  // only once — on the first payment of the booking.
   // ---------------------------------------------------------------------
   // Both notifications are independent, so they are written and pushed in
   // parallel. The request transaction has already committed; the caller only
@@ -563,13 +560,11 @@ export const createJoinRequest = callableHttps.onCall(async (data, context) => {
       payer === 'owner'
         ? `A student wants to join your room. After the student confirms the ` +
           `request, please pay the ${percentage}% StayServe platform fee ` +
-          `(₹${feeAmount}) to our UPI ${PLATFORM_UPI_VPA} ` +
-          `(${PLATFORM_UPI_NAME}). It is charged only once — on the first ` +
-          'payment of the booking.'
+          `(₹${feeAmount}) through Razorpay checkout in the app. It is ` +
+          'charged only once — on the first payment of the booking.'
         : `A student wants to join your room. After the student confirms the ` +
           `request, the ${percentage}% StayServe platform fee (₹${feeAmount}) ` +
-          `is paid by the student to our UPI ${PLATFORM_UPI_VPA} ` +
-          `(${PLATFORM_UPI_NAME}).`,
+          'is paid by the student through Razorpay checkout in the app.',
       'joinRequest',
       { requestId, roomId },
       { notificationsEnabled },
@@ -595,7 +590,6 @@ export const createJoinRequest = callableHttps.onCall(async (data, context) => {
     commissionPercentageAtJoin: percentage,
     platformFeeAmount: feeAmount,
     platformFeePayer: payer,
-    platformUpiVpa: PLATFORM_UPI_VPA,
   };
 });
 
@@ -774,9 +768,10 @@ export const respondToJoinRequest = callableHttps.onCall(async (data, context) =
       );
     }
 
-    // A request that was paid for may not be declined any more — the money
-    // has to be given back first (the admin does that by rejecting the
-    // payment).
+    // A request that has already been paid for may not be declined any more
+    // — an active booking has to be released through the room-availability
+    // path. Pending checkout attempts do not block a decline; a late captured
+    // payment is refunded automatically.
     if (!approve && paymentAlreadyMade(request)) {
       throw new functions.https.HttpsError(
         'failed-precondition',
@@ -908,7 +903,7 @@ export const respondToJoinRequest = callableHttps.onCall(async (data, context) =
       approve ? 'Your request was approved' : 'Request declined',
       approve
         ? 'The owner accepted your request. Please confirm it; the platform-fee ' +
-          'payment can be submitted after both parties confirm.'
+          'payment is collected after both parties confirm.'
         : reason || 'The owner could not accept your request.',
       approve ? 'joinConfirmed' : 'joinRequest',
       { requestId, roomId: String(request.roomId || '') },
@@ -935,13 +930,12 @@ export const respondToJoinRequest = callableHttps.onCall(async (data, context) =
         payer === 'owner'
           ? `The student wants to join your room. After the student confirms, ` +
             `please pay the ${percentage}% StayServe platform fee ` +
-            `(₹${feeAmount}) to our UPI ${PLATFORM_UPI_VPA} ` +
-            `(${PLATFORM_UPI_NAME}). It is charged only once — after that the ` +
-            'rent is settled directly with the student.'
+            `(₹${feeAmount}) through Razorpay checkout in the app. It is ` +
+            'charged only once — after that the rent is settled directly with ' +
+            'the student.'
           : `The student wants to join your room. After the student confirms, ` +
             `the ${percentage}% StayServe platform fee (₹${feeAmount}) is paid ` +
-            `by the student to our UPI ${PLATFORM_UPI_VPA} ` +
-            `(${PLATFORM_UPI_NAME}).`,
+            'by the student through Razorpay checkout in the app.',
         'joinConfirmed',
         { requestId, roomId: String(request.roomId || '') },
         { notificationsEnabled },
@@ -957,7 +951,8 @@ export const respondToJoinRequest = callableHttps.onCall(async (data, context) =
 /**
  * The student confirms the booking after the owner approved it.
  *
- * The request then waits for the platform fee to be paid and verified.
+ * The request then waits for the platform fee to be paid through Razorpay;
+ * the webhook or the checkout verification activates the booking.
  *
  * The status change happens inside a **transaction** that re-reads the
  * request — so a cancellation that happens at the same moment cannot be
@@ -1169,7 +1164,7 @@ export const confirmJoinAsStudent = callableHttps.onCall(async (data, context) =
     request.ownerId,
     'Student confirmed — platform fee pending',
     `The student confirmed the request. The booking is waiting for the ` +
-      `${percentage.toFixed(0)}% platform fee to be submitted and verified.`,
+      `${percentage.toFixed(0)}% platform fee to be paid through Razorpay.`,
     'joinRequest',
     { requestId, roomId: String(request.roomId || '') },
   );
@@ -1190,10 +1185,10 @@ export const confirmJoinAsStudent = callableHttps.onCall(async (data, context) =
  * administrator is not a booking party, so their authority is checked from
  * the live profile inside the same transaction as the request update.
  *
- * Once money has changed hands the booking can no longer be cancelled this
- * way — the platform would have to give the money back, and the room would
- * have to give the slot back. That case is handled by the admin (the
- * payment is rejected and the booking is rolled back).
+ * Once the platform fee has been paid and the booking is active it can no
+ * longer be cancelled this way. A pending checkout attempt does not block a
+ * cancellation: if the payment is captured after the cancellation, the
+ * payment settlement refunds it automatically.
  *
  * ### The race with the payment
  *
@@ -1359,7 +1354,6 @@ export const cancelJoinRequest = callableHttps.onCall(async (data, context) => {
     if (
       bookingIsActive ||
       paymentAlreadyMade(data) ||
-      paymentStatus === 'submitted' ||
       paymentStatus === 'verified'
     ) {
       throw new functions.https.HttpsError(

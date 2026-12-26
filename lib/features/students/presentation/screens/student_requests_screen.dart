@@ -14,10 +14,10 @@ import '../widgets/room_visit_sheet.dart';
 
 /// Standalone screen with every join request the student has sent.
 ///
-/// The payment itself is server-authoritative: the app only launches a UPI
-/// intent that the Cloud Function issued, and the reference the student
-/// enters is recorded as *submitted* — an admin has to verify it before the
-/// booking is activated.
+/// The payment itself is server-authoritative: the app opens Razorpay
+/// Checkout with an order the Cloud Function created, and the server confirms
+/// the booking as soon as the payment is captured. There is no admin
+/// verification step.
 class StudentRequestsScreen extends ConsumerWidget {
   const StudentRequestsScreen({super.key});
 
@@ -166,8 +166,8 @@ class _StudentRequestsViewState extends ConsumerState<StudentRequestsView> {
       ref.invalidate(myJoinRequestsProvider);
       _showSnack(
         request.platformFeePayer == 'owner'
-            ? 'Request confirmed — waiting for the owner to submit the platform fee'
-            : 'Request confirmed — submit the platform fee for verification',
+            ? 'Request confirmed — waiting for the owner to pay the platform fee'
+            : 'Request confirmed — complete the platform fee payment to confirm your booking',
         isError: false,
       );
     } catch (e) {
@@ -191,15 +191,26 @@ class _StudentRequestsViewState extends ConsumerState<StudentRequestsView> {
   }
 
   Future<void> _showPaymentSheet(JoinRequestModel request) async {
-    final submitted = await showPlatformFeeSheet(context, request);
+    final outcome = await showPlatformFeeSheet(context, request);
 
     if (!mounted) return;
-    if (submitted == true) {
-      ref.invalidate(myJoinRequestsProvider);
-      _showSnack(
-        'Payment submitted for verification — awaiting admin verification.',
-        isError: false,
-      );
+    ref.invalidate(myJoinRequestsProvider);
+    switch (outcome) {
+      case PlatformFeeOutcome.confirmed:
+        _showSnack(
+          'Payment received — your booking is confirmed.',
+          isError: false,
+        );
+        break;
+      case PlatformFeeOutcome.refunded:
+        _showSnack(
+          'This booking could not be confirmed, so your payment is being '
+          'refunded.',
+          isError: false,
+        );
+        break;
+      case PlatformFeeOutcome.dismissed:
+        break;
     }
   }
 
@@ -565,9 +576,11 @@ class _StudentRequestCard extends ConsumerWidget {
                 ),
               if (canPay)
                 _actionButton(
-                  paymentStatus == PaymentStatus.rejected
-                      ? 'Pay Again'
-                      : 'Pay Platform Fee',
+                  request.commissionPercentageAtJoin <= 0
+                      ? 'Complete booking'
+                      : paymentStatus == null
+                      ? 'Pay Platform Fee'
+                      : 'Complete payment',
                   isBusy || progressionBlocked ? null : onPay,
                   ButtonType.primary,
                   action: 'pay',
@@ -623,15 +636,16 @@ class _StudentRequestCard extends ConsumerWidget {
 
   /// The fee can be paid only after the owner and the student have both
   /// confirmed, and only when the student is the payer.
+  ///
+  /// Pending, failed and refunded attempts keep the payment action available:
+  /// the server reuses the pending order or creates a fresh one for retry.
   bool get _canPay {
     if (request.status != JoinRequestStatus.studentConfirmed) return false;
     if (request.platformFeePayer == 'owner') return false;
     if (request.advancePaid) return false;
-    if (request.advancePaymentStatus == PaymentStatus.submitted) return false;
+    if (request.platformCutTaken) return false;
     if (request.advancePaymentStatus == PaymentStatus.verified) return false;
-    // Still payable while the payment is missing or was rejected.
-    return request.advancePaymentStatus == null ||
-        request.advancePaymentStatus == PaymentStatus.rejected;
+    return true;
   }
 
   Color _statusColor(BuildContext context, JoinRequestStatus status) =>
@@ -732,19 +746,21 @@ class _PaymentStatusBanner extends StatelessWidget {
         context,
         icon: Icons.task_alt,
         color: Colors.teal,
-        title: 'Booking activated — room joined',
+        title: 'Booking confirmed — room joined',
         subtitle:
-            'The request is Admin Reviewed and the room is active. It now '
+            'The platform fee was received and the room is active. It now '
             'appears in Joined Rooms.',
       );
     }
 
-    // An auto-closed request is terminal even when a payment was submitted
-    // before it closed — that payment will be rejected, never verified.
+    // An auto-closed request is terminal. A captured payment for a closed
+    // request is refunded automatically by the server.
     if (request.status == JoinRequestStatus.autoClosed) {
       final roomTaken = request.autoCloseReason == 'roomTaken';
-      final submittedNote = paymentStatus == PaymentStatus.submitted
-          ? ' A payment you submitted is awaiting rejection by the admin.'
+      final refundNote =
+          paymentStatus == PaymentStatus.pending ||
+              paymentStatus == PaymentStatus.failed
+          ? ' Any completed payment is refunded automatically.'
           : '';
       return _banner(
         context,
@@ -754,20 +770,62 @@ class _PaymentStatusBanner extends StatelessWidget {
             ? 'Booking closed — room taken'
             : 'Booking closed — payment window expired',
         subtitle:
-            '${roomTaken ? 'Another student paid for and booked this room first' : 'The platform fee was not paid within 24 hours of owner acceptance'}, so this request was closed automatically.$submittedNote No further payment is due.',
+            '${roomTaken ? 'Another student paid for and booked this room first' : 'The platform fee was not paid within 24 hours of owner acceptance'}, so this request was closed automatically.$refundNote No further payment is due.',
+      );
+    }
+
+    if (paymentStatus == PaymentStatus.pending) {
+      return _banner(
+        context,
+        icon: Icons.hourglass_top,
+        color: Colors.blue,
+        title: 'Payment pending',
+        subtitle: request.platformFeePayer == 'owner'
+            ? 'The room owner has started the platform fee payment. Your '
+                  'booking is confirmed automatically as soon as the payment '
+                  'is received.'
+            : 'Complete the Razorpay checkout to confirm your booking. The '
+                  'booking is confirmed automatically as soon as the payment '
+                  'is received.',
+      );
+    }
+
+    if (paymentStatus == PaymentStatus.failed) {
+      return _banner(
+        context,
+        icon: Icons.error_outline,
+        color: Colors.red,
+        title: 'Payment failed',
+        subtitle: request.platformFeePayer == 'owner'
+            ? 'The last payment attempt by the room owner did not go through. '
+                  'They can retry the payment.'
+            : 'Your last payment attempt did not go through. Tap Complete '
+                  'payment to try again with Razorpay.',
+      );
+    }
+
+    if (paymentStatus == PaymentStatus.refunded) {
+      return _banner(
+        context,
+        icon: Icons.assignment_return_outlined,
+        color: Colors.orange,
+        title: 'Payment refunded',
+        subtitle:
+            'This payment could not be applied to a booking and has been '
+            'refunded to the original payment method.',
       );
     }
 
     if (paymentStatus == PaymentStatus.submitted) {
       return _banner(
         context,
-        icon: Icons.hourglass_top,
+        icon: Icons.info_outline,
         color: Colors.blue,
-        title: 'Payment submitted — awaiting verification',
+        title: 'Legacy payment record',
         subtitle:
-            'Ref: ${request.advancePaymentReference ?? '-'}. The submission is '
-            'awaiting admin verification. The room is not active until the '
-            'payment is verified.',
+            'This request carries a payment record from the previous manual '
+            'payment flow. New payments are confirmed automatically by '
+            'Razorpay.',
       );
     }
 
@@ -776,10 +834,10 @@ class _PaymentStatusBanner extends StatelessWidget {
         context,
         icon: Icons.verified,
         color: Colors.green,
-        title: 'Payment verified — awaiting booking activation',
+        title: 'Payment received',
         subtitle:
-            'The payment was verified, but this request is not yet Admin '
-            'Reviewed. The room is not joined yet.',
+            'Your payment was received. The booking is confirmed and the room '
+            'is active.',
       );
     }
 
@@ -788,12 +846,14 @@ class _PaymentStatusBanner extends StatelessWidget {
         context,
         icon: Icons.error_outline,
         color: Colors.red,
-        title: 'Payment rejected — awaiting payment again',
+        title: 'Payment not completed — try again',
         subtitle: request.platformFeePayer == 'owner'
-            ? 'The owner must resubmit the platform fee for verification. The '
-                  'room stays inactive until the payment is verified.'
-            : 'Check the transaction reference and submit the payment again. '
-                  'The room stays inactive until the payment is verified.',
+            ? 'The room owner must retry the platform fee payment through '
+                  'Razorpay. The room stays inactive until the payment is '
+                  'received.'
+            : 'Tap Complete payment to retry the platform fee payment through '
+                  'Razorpay. The room stays inactive until the payment is '
+                  'received.',
       );
     }
 
@@ -816,12 +876,16 @@ class _PaymentStatusBanner extends StatelessWidget {
         color: Colors.blue,
         title: 'Student confirmed — payment required',
         subtitle: request.platformFeePayer == 'owner'
-            ? 'The room owner must now submit the platform fee for admin '
-                  'verification. The room is activated only after verification.'
-            : 'Submit the '
+            ? 'The room owner must now pay the platform fee through Razorpay. '
+                  'The booking is confirmed automatically once the payment is '
+                  'received.'
+            : request.commissionPercentageAtJoin <= 0
+            ? 'No platform fee is due for this booking. Tap Complete booking '
+                  'to activate the room.'
+            : 'Pay the '
                   '${AppFormatters.formatCurrency(request.commissionAmount)} '
-                  'platform fee for admin verification. The room is activated '
-                  'only after verification.',
+                  'platform fee through Razorpay. The booking is confirmed '
+                  'automatically once the payment is received.',
       );
     }
 
@@ -862,7 +926,8 @@ class _PaymentStatusBanner extends StatelessWidget {
       icon: Icons.info_outline,
       color: theme.colorScheme.onSurfaceVariant,
       title: 'Waiting for the next step',
-      subtitle: 'No platform fee has been submitted for this request yet.',
+      subtitle:
+          'No platform fee payment has been started for this request yet.',
     );
   }
 

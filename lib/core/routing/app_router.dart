@@ -38,7 +38,6 @@ import '../../features/admin/presentation/screens/admin_users_screen.dart';
 import '../../features/admin/presentation/screens/admin_rooms_screen.dart';
 import '../../features/admin/presentation/screens/admin_requests_screen.dart';
 import '../../features/admin/presentation/screens/admin_invoices_screen.dart';
-import '../../features/admin/presentation/screens/admin_payments_screen.dart';
 import '../../features/admin/presentation/screens/admin_analytics_screen.dart';
 import '../../features/admin/presentation/screens/admin_settings_screen.dart';
 import '../../features/admin/presentation/screens/admin_launch_areas_screen.dart';
@@ -353,11 +352,6 @@ final routerProvider = Provider<GoRouter>((ref) {
             path: '/admin/invoices',
             name: 'admin-invoices',
             builder: (context, state) => const AdminInvoicesScreen(),
-          ),
-          GoRoute(
-            path: '/admin/payments',
-            name: 'admin-payments',
-            builder: (context, state) => const AdminPaymentsScreen(),
           ),
           GoRoute(
             path: '/admin/analytics',

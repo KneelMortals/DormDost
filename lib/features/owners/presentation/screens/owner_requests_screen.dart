@@ -334,27 +334,37 @@ class _OwnerRequestsScreenState extends ConsumerState<OwnerRequestsScreen> {
     }
   }
 
-  /// The owner pays the platform fee of a booking.
+  /// The owner pays the platform fee of a booking through Razorpay.
   ///
-  /// The cut belongs to the **first** payment of a booking and is paid to
-  /// the platform's own UPI — the owner never has to upload a UPI of their
-  /// own. Once it has been paid, every later payment goes straight from
-  /// the student to the owner.
+  /// The cut belongs to the **first** payment of a booking and is collected
+  /// by the platform through Razorpay Checkout. Once it has been paid, every
+  /// later payment goes straight from the student to the owner.
   Future<void> _payPlatformFee(JoinRequestModel request) async {
     _beginBusy(request.requestId, 'pay');
     try {
-      final submitted = await showPlatformFeeSheet(
+      final outcome = await showPlatformFeeSheet(
         context,
         request,
         title: 'Pay the StayServe platform fee',
       );
       if (!mounted) return;
-      if (submitted) {
-        _showSnack(
-          'Platform fee submitted for verification — awaiting admin '
-          'verification.',
-          isError: false,
-        );
+      ref.invalidate(myJoinRequestsProvider);
+      switch (outcome) {
+        case PlatformFeeOutcome.confirmed:
+          _showSnack(
+            'Payment received — the booking is confirmed.',
+            isError: false,
+          );
+          break;
+        case PlatformFeeOutcome.refunded:
+          _showSnack(
+            'The booking could not be confirmed, so the payment is being '
+            'refunded.',
+            isError: false,
+          );
+          break;
+        case PlatformFeeOutcome.dismissed:
+          break;
       }
     } catch (e) {
       if (!mounted) return;
@@ -516,8 +526,12 @@ class _JoinRequestCard extends ConsumerWidget {
           if (_canPayFee && request.platformFeePayer == 'owner') ...[
             const SizedBox(height: AppSpacing.xs),
             Text(
-              'When ready, submit it once to our UPI '
-              '${AppConstants.platformUpiVpa} for verification.',
+              request.commissionPercentageAtJoin <= 0
+                  ? 'No platform fee is due — tap Complete booking to activate '
+                        'the room.'
+                  : 'When ready, pay it once through Razorpay Checkout. The '
+                        'booking is confirmed automatically once the payment '
+                        'is received.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -583,7 +597,11 @@ class _JoinRequestCard extends ConsumerWidget {
               ],
               if (_canPayFee) ...[
                 _actionButton(
-                  'Pay platform fee',
+                  request.commissionPercentageAtJoin <= 0
+                      ? 'Complete booking'
+                      : request.advancePaymentStatus == null
+                      ? 'Pay platform fee'
+                      : 'Complete payment',
                   isBusy || progressionBlocked ? null : onPayFee,
                   ButtonType.primary,
                   action: 'pay',
@@ -652,46 +670,80 @@ class _JoinRequestCard extends ConsumerWidget {
             'payable until the student confirms.';
         break;
       case JoinRequestStatus.studentConfirmed:
-        if (paymentStatus == PaymentStatus.submitted) {
+        if (paymentStatus == PaymentStatus.pending) {
           icon = Icons.hourglass_top;
           color = statusColors(context, StatusTone.info).accent;
-          title = 'Platform fee submitted for verification';
+          title = 'Platform fee payment pending';
+          subtitle = request.platformFeePayer == 'owner'
+              ? 'Complete the Razorpay checkout to confirm the booking.'
+              : 'The student has started the platform fee payment. The booking '
+                    'is confirmed automatically as soon as the payment is '
+                    'received.';
+        } else if (paymentStatus == PaymentStatus.failed) {
+          icon = Icons.error_outline;
+          color = statusColors(context, StatusTone.danger).accent;
+          title = 'Platform fee payment failed';
+          subtitle = request.platformFeePayer == 'owner'
+              ? 'Your last payment attempt did not go through. Tap Complete '
+                    'payment to try again with Razorpay.'
+              : 'The student\'s last payment attempt did not go through. They '
+                    'can retry the payment.';
+        } else if (paymentStatus == PaymentStatus.refunded) {
+          icon = Icons.assignment_return_outlined;
+          color = statusColors(context, StatusTone.danger).accent;
+          title = 'Platform fee payment refunded';
           subtitle =
-              'Awaiting admin verification. The room is not active until the '
-              'payment is verified.';
+              'The payment could not be applied to a booking and was refunded '
+              'to the original payment method.';
+        } else if (paymentStatus == PaymentStatus.submitted) {
+          icon = Icons.info_outline;
+          color = statusColors(context, StatusTone.info).accent;
+          title = 'Legacy payment record';
+          subtitle =
+              'This request carries a payment record from the previous manual '
+              'payment flow. New payments are confirmed automatically by '
+              'Razorpay.';
         } else if (paymentStatus == PaymentStatus.rejected) {
           icon = Icons.error_outline;
           color = statusColors(context, StatusTone.danger).accent;
-          title = 'Platform fee could not be verified';
-          subtitle =
-              'The request is payable again and must be resubmitted for admin '
-              'verification.';
+          title = 'Platform fee payment not completed';
+          subtitle = request.platformFeePayer == 'owner'
+              ? 'Tap Complete payment to retry the platform fee payment through '
+                    'Razorpay.'
+              : 'The student can retry the platform fee payment through '
+                    'Razorpay.';
         } else if (paymentVerified) {
           icon = Icons.verified;
           color = statusColors(context, StatusTone.success).accent;
-          title = 'Platform fee verified';
+          title = 'Platform fee received';
           subtitle =
-              'The request is waiting for the admin-reviewed booking state. It '
-              'is not active yet.';
+              'The payment was received and the booking is confirmed and '
+              'active.';
         } else {
           icon = Icons.check_circle_outline;
           color = statusColors(context, StatusTone.info).accent;
           title = 'Student confirmed';
           subtitle = request.platformFeePayer == 'owner'
-              ? 'You can now submit the platform fee for admin verification.'
-              : 'The student must now submit the platform fee for admin '
-                    'verification.';
+              ? request.commissionPercentageAtJoin <= 0
+                    ? 'No platform fee is due — tap Complete booking to '
+                          'activate the room.'
+                    : 'You can now pay the platform fee through Razorpay '
+                          'Checkout. The booking is confirmed automatically '
+                          'once the payment is received.'
+              : 'The student must now pay the platform fee through Razorpay. '
+                    'The booking is confirmed automatically once the payment '
+                    'is received.';
         }
         break;
       case JoinRequestStatus.adminReviewed:
         icon = Icons.task_alt;
         color = statusColors(context, StatusTone.highlight).accent;
         title = paymentVerified
-            ? 'Payment verified — booking activated'
-            : 'Booking admin-reviewed and activated';
+            ? 'Platform fee received — booking confirmed'
+            : 'Booking confirmed';
         subtitle =
-            'An admin reviewed the request and the room is now active for the '
-            'student.';
+            'The room is active and confirmed for the student. The rent is '
+            'settled directly between you and the student.';
         break;
       case JoinRequestStatus.rejected:
         icon = Icons.cancel_outlined;
@@ -726,10 +778,9 @@ class _JoinRequestCard extends ConsumerWidget {
             : 'The platform fee was not paid within 24 hours of your '
                   'acceptance, so this request was closed automatically. No '
                   'platform fee is due.';
-        if (paymentStatus == PaymentStatus.submitted) {
-          subtitle +=
-              ' A payment submitted before closure will be rejected by the '
-              'admin.';
+        if (paymentStatus == PaymentStatus.pending ||
+            paymentStatus == PaymentStatus.failed) {
+          subtitle += ' Any completed payment is refunded automatically.';
         }
         break;
     }
@@ -780,15 +831,14 @@ class _JoinRequestCard extends ConsumerWidget {
   /// Whether the owner has to settle the platform fee for this request.
   ///
   /// The cut belongs to the **first** payment of a booking and is paid
-  /// once — afterwards the rent goes straight from the student to the
-  /// owner. A payment cannot be submitted until both the owner and the
-  /// student have confirmed the request.
+  /// once through Razorpay — afterwards the rent goes straight from the
+  /// student to the owner. Pending, failed and refunded attempts keep the
+  /// action available so the owner can retry.
   bool get _canPayFee {
     if (request.status != JoinRequestStatus.studentConfirmed) return false;
     if (request.platformCutTaken) return false;
     if (request.platformFeePayer != 'owner') return false;
     if (request.advancePaid) return false;
-    if (request.advancePaymentStatus == PaymentStatus.submitted) return false;
     if (request.advancePaymentStatus == PaymentStatus.verified) return false;
     return true;
   }
@@ -802,7 +852,6 @@ class _JoinRequestCard extends ConsumerWidget {
     if (request.status != JoinRequestStatus.studentConfirmed) return false;
     if (request.platformCutTaken) return false;
     if (request.advancePaid) return false;
-    if (request.advancePaymentStatus == PaymentStatus.submitted) return false;
     if (request.advancePaymentStatus == PaymentStatus.verified) return false;
     return true;
   }

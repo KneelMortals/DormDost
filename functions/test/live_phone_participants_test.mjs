@@ -6,10 +6,13 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { startMockRazorpay } from './mock_razorpay_server.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const require = createRequire(import.meta.url);
+
+let mockRazorpay = null;
 
 const PORT = process.argv[2] || '8181';
 const PROJECT = process.argv[3] || 'demo-stayserve-live-phone-participants';
@@ -36,9 +39,8 @@ const {
   respondToJoinRequest,
 } = require(path.join(ROOT, 'lib', 'requests.js'));
 const {
-  createUpiPayment,
-  submitPayment,
-  verifyPayment,
+  createRazorpayOrder,
+  verifyRazorpayPayment,
 } = require(path.join(ROOT, 'lib', 'payments.js'));
 const {
   blockUser,
@@ -219,6 +221,7 @@ async function seedRequest(id, values = {}) {
 }
 
 async function reset() {
+  if (mockRazorpay) mockRazorpay.reset();
   const conversations = await db.collection('conversations').get();
   for (const conversation of conversations.docs) {
     const messages = await conversation.ref.collection('messages').get();
@@ -232,6 +235,8 @@ async function reset() {
     'users',
     'joinRequests',
     'payments',
+    'razorpayOrders',
+    'paymentRefunds',
     'commissionInvoices',
     'joinRequestLocks',
     'notifications',
@@ -450,115 +455,132 @@ async function testPaymentPeersUseLivePhones() {
   await seedUser('student-1', 'student');
   await seedUser('owner-1', 'owner');
   await seedRoom('RM-LIVE-PHONE', 'owner-1');
-  await seedRequest('JRQ-LIVE-UPI', { status: 'studentConfirmed' });
+  await seedRequest('JRQ-LIVE-ORDER', { status: 'studentConfirmed' });
   setLivePhone('student-1', false);
 
   await expectDenied(
-    'a payment intent requires the student peer to have a live phone',
+    'a Razorpay order requires the student peer to have a live phone',
     () =>
       invoke(
-        createUpiPayment,
-        { joinRequestId: 'JRQ-LIVE-UPI' },
+        createRazorpayOrder,
+        { joinRequestId: 'JRQ-LIVE-ORDER' },
         'owner-1',
       ),
   );
-  setLivePhone('student-1', true);
-  const paymentIntent = await invoke(
-    createUpiPayment,
-    { joinRequestId: 'JRQ-LIVE-UPI' },
-    'owner-1',
+  check(
+    'the refused order created no payment',
+    (await db.collection('payments').get()).size,
+    0,
   );
   check(
-    'a live student phone authorizes the payment intent',
-    paymentIntent.payer,
-    'owner',
+    'the refused order created no Razorpay order mapping',
+    (await db.collection('razorpayOrders').get()).size,
+    0,
   );
+  setLivePhone('student-1', true);
+  const checkout = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-LIVE-ORDER' },
+    'owner-1',
+  );
+  check('a live student phone authorizes the Razorpay order', checkout.youPay, true);
+  check('the Razorpay order uses the owner as payer', checkout.payer, 'owner');
 
   await reset();
   await seedUser('student-1', 'student');
   await seedUser('owner-1', 'owner');
   await seedRoom('RM-LIVE-PHONE', 'owner-1');
-  await seedRequest('JRQ-LIVE-SUBMIT', { status: 'studentConfirmed' });
-  setLivePhone('student-1', false);
-
+  await seedRequest('JRQ-LIVE-STUDENT-ORDER', {
+    status: 'studentConfirmed',
+    platformFeePayer: 'student',
+  });
+  setLivePhone('owner-1', false);
   await expectDenied(
-    'a payment submission requires the student peer to have a live phone',
+    'a Razorpay order requires the owner peer to have a live phone',
     () =>
       invoke(
-        submitPayment,
-        {
-          requestId: 'JRQ-LIVE-SUBMIT',
-          reference: 'UPI-LIVE-PHONE',
-          method: 'upi',
-        },
-        'owner-1',
+        createRazorpayOrder,
+        { joinRequestId: 'JRQ-LIVE-STUDENT-ORDER' },
+        'student-1',
       ),
   );
   check(
-    'the refused payment was not stored',
+    'the refused student order created no payment',
     (await db.collection('payments').get()).size,
     0,
   );
-  setLivePhone('student-1', true);
-  await invoke(
-    submitPayment,
-    {
-      requestId: 'JRQ-LIVE-SUBMIT',
-      reference: 'UPI-LIVE-PHONE',
-      method: 'upi',
-    },
-    'owner-1',
+  setLivePhone('owner-1', true);
+  const studentCheckout = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-LIVE-STUDENT-ORDER' },
+    'student-1',
   );
   check(
-    'a live student phone authorizes the payment submission',
-    (await db.collection('payments').get()).size,
-    1,
+    'a live owner phone authorizes the student checkout',
+    studentCheckout.youPay,
+    true,
   );
+  check('the student checkout uses the student as payer', studentCheckout.payer, 'student');
 
   await reset();
-  await seedUser('admin-1', 'admin');
   await seedUser('student-1', 'student');
   await seedUser('owner-1', 'owner');
   await seedRoom('RM-LIVE-PHONE', 'owner-1');
   await seedRequest('JRQ-LIVE-VERIFY', { status: 'studentConfirmed' });
-  await db.collection('payments').doc('JRQ-LIVE-VERIFY').set({
-    requestId: 'JRQ-LIVE-VERIFY',
-    studentId: 'student-1',
-    ownerId: 'owner-1',
-    roomId: 'RM-LIVE-PHONE',
-    amount: 1500,
-    feePercentage: 30,
-    reference: 'UPI-LIVE-VERIFY',
-    method: 'upi',
-    payer: 'owner',
-    feeWaived: false,
-    status: 'submitted',
-  });
-  setLivePhone('admin-1', false);
-  setLivePhone('student-1', false);
-  setLivePhone('owner-1', false);
-  await expectDenied(
-    'payment activation requires live phones for both booking participants',
-    () =>
-      invoke(
-        verifyPayment,
-        { requestId: 'JRQ-LIVE-VERIFY', approve: true },
-        'admin-1',
-      ),
+  const verifySession = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-LIVE-VERIFY' },
+    'owner-1',
   );
-  setLivePhone('student-1', true);
-  setLivePhone('owner-1', true);
-  await invoke(
-    verifyPayment,
-    { requestId: 'JRQ-LIVE-VERIFY', approve: true },
-    'admin-1',
+  const captured = mockRazorpay.issuePayment({
+    orderId: verifySession.razorpayOrderId,
+  });
+  const verification = {
+    requestId: 'JRQ-LIVE-VERIFY',
+    razorpayOrderId: verifySession.razorpayOrderId,
+    razorpayPaymentId: captured.id,
+    razorpaySignature: mockRazorpay.signCheckout(
+      verifySession.razorpayOrderId,
+      captured.id,
+    ),
+  };
+  setLivePhone('student-1', false);
+  await expectDenied(
+    'payment verification requires the student peer to have a live phone',
+    () => invoke(verifyRazorpayPayment, verification, 'owner-1'),
   );
   check(
-    'an administrator without a phone can activate participants with live phones',
+    'the refused verification kept the payment pending',
+    (await db.collection('payments').doc('JRQ-LIVE-VERIFY').get()).get('status'),
+    'pending',
+  );
+  check(
+    'the refused verification kept the booking unconfirmed',
+    (await db.collection('joinRequests').doc('JRQ-LIVE-VERIFY').get()).get('status'),
+    'studentConfirmed',
+  );
+  setLivePhone('student-1', true);
+  setLivePhone('owner-1', false);
+  await expectDenied(
+    'payment verification requires the paying participant to have a live phone',
+    () => invoke(verifyRazorpayPayment, verification, 'owner-1'),
+  );
+  check(
+    'the caller without a live phone did not verify the payment',
+    (await db.collection('payments').doc('JRQ-LIVE-VERIFY').get()).get('status'),
+    'pending',
+  );
+  setLivePhone('owner-1', true);
+  const verified = await invoke(verifyRazorpayPayment, verification, 'owner-1');
+  check('live phones authorize the payment verification', verified.status, 'verified');
+  check('the verified payment confirms the booking', verified.bookingConfirmed, true);
+  check(
+    'the payment was stored as verified',
     (await db.collection('payments').doc('JRQ-LIVE-VERIFY').get()).get('status'),
     'verified',
   );
 }
+
 
 async function testInteractionPeersUseLivePhones() {
   section('interaction peers use live Firebase phones');
@@ -917,12 +939,15 @@ async function testRoomDeletionSeparatesLiveActorFromDurableCleanup() {
 }
 
 async function main() {
+  mockRazorpay = await startMockRazorpay();
   testBookingStateDoesNotTrustThePhoneCache();
   await testRequestPeersUseLivePhones();
   await testPaymentPeersUseLivePhones();
   await testInteractionPeersUseLivePhones();
   await testArbitraryPeerPhonesAreNotProbed();
   await testRoomDeletionSeparatesLiveActorFromDurableCleanup();
+
+  await mockRazorpay.close();
 
   console.log(`\n${pass} passed, ${fail} failed`);
   if (fail > 0) {

@@ -115,7 +115,7 @@ void main() {
 
       // The two helpers therefore have to give different answers.
       expect(adminDrawerIndex('/admin/analytics'), 1);
-      expect(adminDestinationIndex('/admin/analytics'), 6);
+      expect(adminDestinationIndex('/admin/analytics'), 5);
     });
 
     testWidgets('every entry of the drawer opens the screen it names', (
@@ -211,7 +211,6 @@ void main() {
         'Review Rooms': '/admin/rooms',
         'Review Requests': '/admin/requests',
         'Manage Invoices': '/admin/invoices',
-        'Payments': '/admin/payments',
         'Analytics': '/admin/analytics',
         'Settings': '/admin/settings',
         'Launch Areas': '/admin/launch-areas',

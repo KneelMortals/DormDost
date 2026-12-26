@@ -45,10 +45,14 @@ enum InvoiceStatus { pending, paid, overdue, cancelled }
 
 /// Lifecycle of a platform-fee payment.
 ///
-/// A payment is only ever marked [PaymentStatus.verified] by the server after
-/// an admin has confirmed that the money actually arrived. The client can
-/// submit a reference but can never mark itself as paid.
-enum PaymentStatus { submitted, verified, rejected }
+/// Only the server changes this state. A Razorpay payment starts as [pending],
+/// becomes [verified] when Razorpay captures it (which also activates the
+/// booking), may be marked [failed] after an unsuccessful attempt, and becomes
+/// [refunded] when a captured payment could not be applied to a booking.
+///
+/// [submitted] and [rejected] are legacy states of the removed manual UPI
+/// flow; they are kept so old payment documents still parse.
+enum PaymentStatus { pending, verified, failed, refunded, submitted, rejected }
 
 enum MessageType { text, image, contactShare }
 
@@ -112,7 +116,7 @@ extension JoinRequestStatusX on JoinRequestStatus {
     JoinRequestStatus.pending => 'Pending',
     JoinRequestStatus.studentConfirmed => 'Student Confirmed',
     JoinRequestStatus.ownerConfirmed => 'Owner Confirmed',
-    JoinRequestStatus.adminReviewed => 'Admin Reviewed',
+    JoinRequestStatus.adminReviewed => 'Confirmed',
     JoinRequestStatus.rejected => 'Rejected',
     JoinRequestStatus.cancelled => 'Cancelled',
     JoinRequestStatus.autoClosed => 'Auto-closed',
@@ -132,13 +136,28 @@ extension InvoiceStatusX on InvoiceStatus {
 extension PaymentStatusX on PaymentStatus {
   String get value => name;
   String get label => switch (this) {
-    PaymentStatus.submitted => 'Awaiting Verification',
-    PaymentStatus.verified => 'Verified',
-    PaymentStatus.rejected => 'Rejected',
+    PaymentStatus.pending => 'Payment pending',
+    PaymentStatus.verified => 'Paid',
+    PaymentStatus.failed => 'Payment failed',
+    PaymentStatus.refunded => 'Refunded',
+    PaymentStatus.submitted => 'Submitted (legacy)',
+    PaymentStatus.rejected => 'Rejected (legacy)',
   };
-  static PaymentStatus fromString(String value) =>
-      PaymentStatus.values.firstWhere(
-        (e) => e.name == value,
-        orElse: () => PaymentStatus.submitted,
-      );
+
+  /// Whether this is the legacy manual-UPI submission state.
+  bool get isLegacy =>
+      this == PaymentStatus.submitted || this == PaymentStatus.rejected;
+
+  static PaymentStatus fromString(String value) {
+    return switch (value.trim()) {
+      'pending' => PaymentStatus.pending,
+      'verified' => PaymentStatus.verified,
+      'failed' => PaymentStatus.failed,
+      'refunded' => PaymentStatus.refunded,
+      'submitted' => PaymentStatus.submitted,
+      'rejected' => PaymentStatus.rejected,
+      'admin_reviewed' => PaymentStatus.verified,
+      _ => PaymentStatus.pending,
+    };
+  }
 }

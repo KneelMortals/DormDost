@@ -131,8 +131,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
               'Set the commission percentage charged once, on the first '
               'payment of a booking, when a student joins a room. It is paid '
               'by the room owner or the student — whichever is selected '
-              'below — and the booking is activated after the admin verifies '
-              'the payment.',
+              'below — through Razorpay. The booking is confirmed '
+              'automatically once the payment is received.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -183,10 +183,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   ///
   /// The cut is taken **once**, on the first payment of a booking. When the
   /// owner pays it, the owner is notified after the student confirms the
-  /// booking and settles the fee on the platform's own UPI for admin
-  /// verification — the owner never has to upload a UPI of their own. When
-  /// the student pays it, the student pays after the owner accepts and the
-  /// student confirms the booking.
+  /// booking and pays the fee through Razorpay Checkout. When the student
+  /// pays it, the student pays after the owner accepts and the student
+  /// confirms the booking. The booking is confirmed automatically once
+  /// Razorpay captures the payment.
   Widget _buildFeePayerSection(
     BuildContext context,
     WidgetRef ref,
@@ -210,9 +210,9 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             Text(
               'The platform fee is taken only once — on the first payment of a '
               'booking, after the owner accepts the request and the student '
-              'confirms it. The room is activated once the admin verifies the '
-              'payment. After that the rent is settled directly between the '
-              'student and the room owner.',
+              'confirms it. The room is confirmed automatically once the '
+              'payment is received through Razorpay. After that the rent is '
+              'settled directly between the student and the room owner.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -257,12 +257,13 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             Text(
               payer == 'owner'
                   ? 'The room owner is notified when the student confirms a '
-                        'booking and pays the fee to '
-                        '${AppConstants.platformUpiVpa} for admin verification. '
-                        'No UPI has to be uploaded by the owner.'
+                        'booking and pays the fee securely through Razorpay '
+                        'Checkout. The booking is confirmed automatically once '
+                        'the payment is received.'
                   : 'After the owner accepts and the student confirms the '
-                        'booking, the student pays the fee to '
-                        '${AppConstants.platformUpiVpa} for admin verification.',
+                        'booking, the student pays the fee securely through '
+                        'Razorpay Checkout. The booking is confirmed '
+                        'automatically once the payment is received.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -446,8 +447,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
         const SizedBox(height: AppSpacing.sm),
         Text(
           'The ${feePayer == 'owner' ? 'room owner' : 'student'} pays this '
-          'amount once per booking, when the platform fee is submitted after '
-          'the student confirms.',
+          'amount once per booking through Razorpay, after the student '
+          'confirms.',
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),

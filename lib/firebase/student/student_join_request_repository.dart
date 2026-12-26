@@ -127,12 +127,11 @@ class StudentJoinRequestRepository {
     );
   }
 
-  /// Student pays 30% advance via UPI.
+  /// Student pays the platform fee through Razorpay.
   ///
-  /// Removed on purpose: the client must never be able to mark its own
-  /// advance as paid. The flow is now
-  /// `createPaymentIntent` → `submitPayment` (server records the reference)
-  /// → `verifyPayment` (admin confirms, and only then is `advancePaid` set).
+  /// The client never marks its own advance as paid. The flow is
+  /// `createRazorpayOrder` → Razorpay Checkout → `verifyRazorpayPayment`
+  /// (the server verifies the payment and confirms the booking).
   /// See `PaymentRepository`.
 
   /// Cancel join request (student or owner)

@@ -14,6 +14,7 @@ import { execFileSync } from 'node:child_process';
 import { accessToken as cliAccessToken, refreshWithFirebaseCli } from './firebase_cli_token.mjs';
 
 import { appCheckHeaders, assertAppCheckConfigured } from './app_check.mjs';
+import { callableRequestBody } from './callable_envelope.mjs';
 import { prepareVerifiedPhoneIdentity } from './live_test_identity.mjs';
 
 const KEY = 'AIzaSyDXm8VBnXgwKHajc-0GRwVHb5mk95agIUM';
@@ -144,7 +145,7 @@ async function call(fnName, idToken, data) {
       Authorization: `Bearer ${idToken}`,
       'Content-Type': 'application/json',
     }),
-    body: JSON.stringify({ data }),
+    body: JSON.stringify(callableRequestBody(data)),
   });
   const text = await res.text();
   let json;
@@ -223,6 +224,7 @@ let owner;
 let roomId = `E2E-ROOM-${STAMP}`;
 let roomId2 = `E2E-ROOM2-${STAMP}`;
 let roomId3 = `E2E-ROOM3-${STAMP}`;
+let roomId4 = `E2E-ROOM4-${STAMP}`;
 let requestId = null;
 
 /**
@@ -409,6 +411,9 @@ async function main() {
   const write3 = await createRoom(roomId3);
   check('the third listing was written', write3.status === 200, `HTTP ${write3.status}`);
 
+  const write4 = await createRoom(roomId4);
+  check('the fourth listing was written', write4.status === 200, `HTTP ${write4.status}`);
+
   section('the booking request');
   const created = await call('createJoinRequest', student.idToken, { roomId });
   check('the student could request to join', created.status === 200, errorOf(created));
@@ -594,12 +599,24 @@ async function main() {
   const goneReview = await fsRead(oauth, `roomReviews/${reviewId}`);
   check('the review is gone', goneReview.status === 404, `HTTP ${goneReview.status}`);
 
-  section('the payment option on both sides');
-  const ownerIntent = await call('createUpiPayment', owner.idToken, {
+  section('the student confirms the booking');
+  const confirmed = await call('confirmJoinAsStudent', student.idToken, {
+    requestId,
+  });
+  check('the student confirmed the booking', confirmed.status === 200, errorOf(confirmed));
+  request = (await fsRead(oauth, `joinRequests/${requestId}`)).json;
+  check(
+    'the request is student confirmed',
+    field(request, 'status') === 'studentConfirmed',
+    field(request, 'status'),
+  );
+
+  section('the Razorpay checkout option on both sides');
+  const ownerSession = await call('createRazorpayOrder', owner.idToken, {
     joinRequestId: requestId,
   });
-  check('the owner can open the payment sheet', ownerIntent.status === 200, errorOf(ownerIntent));
-  const ownerData = ownerIntent.json?.result || ownerIntent.json || {};
+  check('the owner can open the checkout sheet', ownerSession.status === 200, errorOf(ownerSession));
+  const ownerData = ownerSession.json?.result || ownerSession.json || {};
   check(
     `the owner ${feePayer === 'owner' ? 'has to pay' : 'does not have to pay'}`,
     ownerData.youPay === (feePayer === 'owner'),
@@ -611,210 +628,208 @@ async function main() {
     String(ownerData.studentPays),
   );
   check(
-    'the payee is the platform UPI',
-    ownerData.payeeVpa === 'shauryaprataprai461-2@oksbi',
-    ownerData.payeeVpa,
-  );
-  check(
     'the amount is 30% of the rent',
     Number(ownerData.amount) === 3000,
     String(ownerData.amount),
   );
+  check(
+    'the fee percentage is the agreed 30%',
+    Number(ownerData.feePercentage) === 30,
+    String(ownerData.feePercentage),
+  );
+  check(
+    'the sheet does not expose a UPI payee',
+    ownerData.payeeVpa === undefined && ownerData.uri === undefined,
+    String(ownerData.payeeVpa),
+  );
 
-  const studentIntent = await call('createUpiPayment', student.idToken, {
+  const studentSession = await call('createRazorpayOrder', student.idToken, {
     joinRequestId: requestId,
   });
-  check('the student can open the payment sheet too', studentIntent.status === 200, errorOf(studentIntent));
-  const studentData = studentIntent.json?.result || studentIntent.json || {};
+  check('the student can open the checkout sheet too', studentSession.status === 200, errorOf(studentSession));
+  const studentData = studentSession.json?.result || studentSession.json || {};
   check(
     `the student ${feePayer === 'student' ? 'has to pay' : 'does not have to pay'}`,
     studentData.youPay === (feePayer === 'student'),
     String(studentData.youPay),
   );
 
-  // The UPI intent has to stay **within the limits of the UPI
-  // specification** — an intent that is too long is refused by the UPI app
-  // with a misleading "the amount exceeds the limit".
-  if (studentData.uri) {
-    const params = new URLSearchParams(studentData.uri.split('?')[1] || '');
-    const note = params.get('tn') || '';
-    const ref = params.get('tr') || '';
-    check(
-      'the transaction note of the intent is not too long',
-      note.length > 0 && note.length <= 50,
-      `"${note}" (${note.length} characters)`,
-    );
-    check(
-      'the transaction reference of the intent is not too long',
-      ref.length > 0 && ref.length <= 40,
-      `"${ref}" (${ref.length} characters)`,
-    );
-    check(
-      'the intent carries the right amount',
-      params.get('am') === '3000.00',
-      String(params.get('am')),
-    );
-    check(
-      'the intent carries the platform UPI',
-      params.get('pa') === 'shauryaprataprai461-2@oksbi',
-      String(params.get('pa')),
-    );
-  }
-
-  section('the payment books the room');
-  // The party that settles the fee is the one that pays it.
+  const payerData = feePayer === 'owner' ? ownerData : studentData;
   const payerSession = feePayer === 'owner' ? owner : student;
-  const paid = await call('submitPayment', payerSession.idToken, {
-    requestId,
-    reference: `E2E${STAMP}`,
-    method: 'upi',
-  });
-  check('the payment was accepted', paid.status === 200, errorOf(paid));
+  const otherData = feePayer === 'owner' ? studentData : ownerData;
+  check(
+    'the payer receives a Razorpay key id',
+    typeof payerData.keyId === 'string' && payerData.keyId.startsWith('rzp_'),
+    String(payerData.keyId).slice(0, 12),
+  );
+  check(
+    'the payer receives a Razorpay order id',
+    typeof payerData.razorpayOrderId === 'string' &&
+      payerData.razorpayOrderId.startsWith('order_'),
+    String(payerData.razorpayOrderId),
+  );
+  check(
+    'the checkout charges the fee in paise',
+    Number(payerData.amountPaise) === 300000,
+    String(payerData.amountPaise),
+  );
+  check('the checkout uses INR', payerData.currency === 'INR', String(payerData.currency));
+  check('the checkout is for StayServe', payerData.name === 'StayServe', String(payerData.name));
+  check(
+    'the checkout notes carry the request id',
+    payerData.notes?.requestId === requestId,
+    JSON.stringify(payerData.notes || null),
+  );
+  check(
+    'the checkout description names the fee percentage',
+    String(payerData.description || '').includes('30%'),
+    String(payerData.description),
+  );
+  check(
+    'the non-paying side gets no checkout order',
+    otherData.youPay === false && !otherData.razorpayOrderId && !otherData.keyId,
+    `${otherData.youPay} ${otherData.razorpayOrderId} ${otherData.keyId}`,
+  );
+
+  const orderId = payerData.razorpayOrderId;
+  const orderDoc = (await fsRead(oauth, `razorpayOrders/${orderId}`)).json;
+  check(
+    'the server recorded the Razorpay order mapping',
+    !!field(orderDoc, 'orderId'),
+    field(orderDoc, 'orderId'),
+  );
+  check(
+    'the order mapping stores the amount in paise',
+    Number(field(orderDoc, 'amountPaise')) === 300000,
+    String(field(orderDoc, 'amountPaise')),
+  );
+  check(
+    'the order mapping stores the request id',
+    field(orderDoc, 'requestId') === requestId,
+    field(orderDoc, 'requestId'),
+  );
+  check(
+    'the order mapping stores the payer',
+    field(orderDoc, 'payer') === feePayer,
+    field(orderDoc, 'payer'),
+  );
 
   request = (await fsRead(oauth, `joinRequests/${requestId}`)).json;
   check(
-    'the booking is confirmed right away',
-    field(request, 'status') === 'adminReviewed',
+    'the booking is not active before the payment is captured',
+    field(request, 'status') === 'studentConfirmed',
     field(request, 'status'),
   );
   check(
-    'the advance is marked as paid',
-    field(request, 'advancePaid') === true,
-    String(field(request, 'advancePaid')),
+    'the request records the pending payment status',
+    field(request, 'advancePaymentStatus') === 'pending',
+    field(request, 'advancePaymentStatus'),
+  );
+  const pendingPayment = (await fsRead(oauth, `payments/${requestId}`)).json;
+  check(
+    'the payment record is pending',
+    field(pendingPayment, 'status') === 'pending',
+    field(pendingPayment, 'status'),
   );
   check(
-    'the platform cut was taken once',
-    field(request, 'platformCutTaken') === true,
-    String(field(request, 'platformCutTaken')),
+    'the payment record uses Razorpay',
+    field(pendingPayment, 'method') === 'razorpay',
+    field(pendingPayment, 'method'),
   );
   check(
-    'the invoice was created',
-    !!field(request, 'invoiceId'),
-    field(request, 'invoiceId'),
+    'the payment record points at the Razorpay order',
+    field(pendingPayment, 'razorpayOrderId') === orderId,
+    field(pendingPayment, 'razorpayOrderId'),
   );
 
-  const invoices = await fsList(oauth, 'commissionInvoices');
-  const invoice = invoices.docs.find((d) => field(d, 'joinRequestId') === requestId);
-  check('the commission invoice exists', !!invoice, invoice ? field(invoice, 'invoiceId') : 'missing');
-  if (invoice) {
-    check(
-      'the invoice is for 30%',
-      Number(field(invoice, 'commissionAmount')) === 3000,
-      String(field(invoice, 'commissionAmount')),
-    );
-  }
-
-  const room = (await fsRead(oauth, `rooms/${roomId}`)).json;
-  check(
-    'the room took the tenant into account',
-    Number(field(room, 'currentOccupancy')) === 1,
-    String(field(room, 'currentOccupancy')),
-  );
-
-  const payments = await fsList(oauth, 'payments');
-  const payment = payments.docs.find((d) => field(d, 'requestId') === requestId);
-  check('the payment was recorded', !!payment, payment ? field(payment, 'reference') : 'missing');
-  check(
-    'the payment waits for the admin',
-    field(payment, 'status') === 'submitted',
-    field(payment, 'status'),
-  );
-
-  section('a booking with money in it cannot be cancelled');
-  const paidCancel = await call('cancelJoinRequest', student.idToken, { requestId });
-  check(
-    'the student cannot cancel a booking that was paid for',
-    paidCancel.status !== 200,
-    errorOf(paidCancel),
-  );
-  const paidOwnerCancel = await call('cancelJoinRequest', owner.idToken, { requestId });
-  check(
-    'the owner cannot cancel a booking that was paid for',
-    paidOwnerCancel.status !== 200,
-    errorOf(paidOwnerCancel),
-  );
-  request = (await fsRead(oauth, `joinRequests/${requestId}`)).json;
-  check(
-    'the booking is still alive',
-    field(request, 'status') === 'adminReviewed',
-    field(request, 'status'),
-  );
-
-  section('the notifications of the payment');
-  notifs = await fsList(oauth, 'notifications');
-  const ownerAfterPay = notifs.docs.filter((d) => field(d, 'userId') === owner.uid);
-  const studentAfterPay = notifs.docs.filter((d) => field(d, 'userId') === student.uid);
-  check(
-    'the owner has more than one notification',
-    ownerAfterPay.length > 1,
-    `${ownerAfterPay.length} notification(s)`,
-  );
-  check(
-    'the student has more than one notification',
-    studentAfterPay.length > 1,
-    `${studentAfterPay.length} notification(s)`,
-  );
-  check(
-    'a notification mentions the booking',
-    ownerAfterPay.some((d) =>
-      String(field(d, 'title') || '').toLowerCase().includes('booking'),
-    ),
-    ownerAfterPay.map((d) => field(d, 'title')).join(' | '),
-  );
-
-  section('the type of the notifications');
-  // The push message has to carry the type of the notification — without it
-  // the app cannot tell which screen the notification belongs to and the
-  // tap on the push message does nothing.
-  const types = new Set(
-    [...ownerAfterPay, ...studentAfterPay].map((d) => String(field(d, 'type') || '')),
-  );
-  check(
-    'the notifications carry a type',
-    types.size > 0 && ![...types].some((t) => t === ''),
-    [...types].join(' | '),
-  );
-  check(
-    'the notifications are not all "general"',
-    ![...types].every((t) => t === 'general'),
-    [...types].join(' | '),
-  );
-
-  section('the verification by the admin');
-  const verified = await call('verifyPayment', student.idToken, {
-    requestId,
-    approve: true,
-    note: 'E2E',
-  });
-  check('the admin could verify the payment', verified.status === 200, errorOf(verified));
-
-  const paymentsAfter = await fsList(oauth, 'payments');
-  const verifiedPayment = paymentsAfter.docs.find((d) => field(d, 'requestId') === requestId);
-  check(
-    'the payment is verified',
-    field(verifiedPayment, 'status') === 'verified',
-    field(verifiedPayment, 'status'),
-  );
-
-  section('the second payment goes straight to the owner');
-  const second = await call('createUpiPayment', owner.idToken, {
+  const retrySession = await call('createRazorpayOrder', payerSession.idToken, {
     joinRequestId: requestId,
   });
-  const secondData = second.json?.result || second.json || {};
+  const retryData = retrySession.json?.result || retrySession.json || {};
   check(
-    'the cut is not taken a second time',
-    secondData.alreadySettled === true,
-    String(secondData.alreadySettled),
-  );
-  check(
-    'nobody has to pay the platform again',
-    secondData.youPay === false,
-    String(secondData.youPay),
+    'a second checkout reuses the same order',
+    retryData.razorpayOrderId === orderId,
+    String(retryData.razorpayOrderId),
   );
 
+  section('a pending checkout does not block a cancellation');
+  const pendingCancel = await call('cancelJoinRequest', student.idToken, {
+    requestId,
+    reason: 'Changed my mind before paying',
+  });
+  check(
+    'the student can cancel a booking with a pending checkout',
+    pendingCancel.status === 200,
+    errorOf(pendingCancel),
+  );
+  request = (await fsRead(oauth, `joinRequests/${requestId}`)).json;
+  check(
+    'the cancelled request is cancelled',
+    field(request, 'status') === 'cancelled',
+    field(request, 'status'),
+  );
+  const cancelledPayment = (await fsRead(oauth, `payments/${requestId}`)).json;
+  check(
+    'the pending payment stays pending after the cancellation',
+    field(cancelledPayment, 'status') === 'pending',
+    field(cancelledPayment, 'status'),
+  );
+  const cancelledCheckout = await call('createRazorpayOrder', payerSession.idToken, {
+    joinRequestId: requestId,
+  });
+  check(
+    'a cancelled booking cannot be checked out again',
+    cancelledCheckout.status !== 200 && errorOf(cancelledCheckout).includes('cancelled'),
+    errorOf(cancelledCheckout),
+  );
+
+  section('the admin cannot approve an unpaid booking');
+  const created4 = await call('createJoinRequest', student.idToken, { roomId: roomId4 });
+  check('the student could request the fourth room', created4.status === 200, errorOf(created4));
+  const requestId4 = created4.json?.result?.requestId || created4.json?.requestId || null;
+  const approved4 = await call('respondToJoinRequest', owner.idToken, {
+    requestId: requestId4,
+    approve: true,
+  });
+  check('the owner could approve the fourth request', approved4.status === 200, errorOf(approved4));
+  const confirmed4 = await call('confirmJoinAsStudent', student.idToken, {
+    requestId: requestId4,
+  });
+  check('the student confirmed the fourth booking', confirmed4.status === 200, errorOf(confirmed4));
+  const adminApprove = await call('adminReviewRequest', student.idToken, {
+    requestId: requestId4,
+    approve: true,
+  });
+  check(
+    'the admin cannot approve an unpaid booking',
+    adminApprove.status !== 200 &&
+      errorOf(adminApprove).includes('confirmed automatically'),
+    errorOf(adminApprove),
+  );
+  const reviewedByNormalUser = await call('adminReviewRequest', owner.idToken, {
+    requestId: requestId4,
+    approve: true,
+  });
+  check(
+    'a normal user cannot review a request',
+    reviewedByNormalUser.status !== 200,
+    errorOf(reviewedByNormalUser),
+  );
+  const request4 = (await fsRead(oauth, `joinRequests/${requestId4}`)).json;
+  check(
+    'the unpaid booking stayed student confirmed',
+    field(request4, 'status') === 'studentConfirmed',
+    field(request4, 'status'),
+  );
+  const cancel4 = await call('cancelJoinRequest', student.idToken, {
+    requestId: requestId4,
+    reason: 'Done with the admin review check',
+  });
+  check('the fourth request can be cancelled', cancel4.status === 200, errorOf(cancel4));
+
   section('the student cancels a booking the owner accepted');
-  // A second booking — the first one is already active and cannot be
-  // cancelled any more.
+  // A second booking — the first one was already paid for; this one is
+  // cancelled after the owner accepted it.
   const created2 = await call('createJoinRequest', student.idToken, { roomId: roomId2 });
   check('the student could request the second room', created2.status === 200, errorOf(created2));
   const requestId2 = created2.json?.result?.requestId || created2.json?.requestId || null;
@@ -878,13 +893,11 @@ async function main() {
     errorOf(cancelledAgain),
   );
 
-  const paidCancelled = await call('submitPayment', student.idToken, {
-    requestId: requestId2,
-    reference: `E2E${STAMP}X`,
-    method: 'upi',
+  const paidCancelled = await call('createRazorpayOrder', student.idToken, {
+    joinRequestId: requestId2,
   });
   check(
-    'a cancelled booking cannot be paid for',
+    'a cancelled booking cannot be checked out',
     paidCancelled.status !== 200,
     errorOf(paidCancelled),
   );
@@ -921,7 +934,7 @@ async function main() {
     requestId: requestId,
   });
   check(
-    'the owner cannot cancel the booking that has money in it',
+    'the owner cannot cancel a booking after it was already cancelled',
     strangerCancel.status !== 200,
     errorOf(strangerCancel),
   );
@@ -1004,23 +1017,6 @@ async function main() {
     String(field(ownerProfile, 'isActive')),
   );
 
-  section('the review of the admin');
-  const reviewed = await call('adminReviewRequest', student.idToken, {
-    requestId,
-    approve: true,
-  });
-  check('the admin could review the request', reviewed.status === 200, errorOf(reviewed));
-
-  const reviewedByNormalUser = await call('adminReviewRequest', owner.idToken, {
-    requestId,
-    approve: true,
-  });
-  check(
-    'a normal user cannot review a request',
-    reviewedByNormalUser.status !== 200,
-    errorOf(reviewedByNormalUser),
-  );
-
   section('the cleanup');
   const deletedOwner = await call('deleteUserCompletely', student.idToken, {
     uid: owner.uid,
@@ -1093,6 +1089,8 @@ async function cleanup() {
       'rooms',
       'joinRequests',
       'payments',
+      'razorpayOrders',
+      'paymentRefunds',
       'commissionInvoices',
       'notifications',
       'roomReviews',
@@ -1109,7 +1107,8 @@ async function cleanup() {
           field(doc, 'userId') === student?.uid ||
           field(doc, 'roomId') === roomId ||
           field(doc, 'roomId') === roomId2 ||
-          field(doc, 'roomId') === roomId3;
+          field(doc, 'roomId') === roomId3 ||
+          field(doc, 'roomId') === roomId4;
         if (!isMine) continue;
         await fetch(`${BASE}/${collection}/${id}`, {
           method: 'DELETE',

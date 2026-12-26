@@ -1454,16 +1454,11 @@ export function decideRoomDeletion(
       return { allowed: false, reason: 'active-booking' };
     }
 
-    // A payment which is still waiting for the administrator has to be
-    // settled before the listing may disappear. The money is in limbo and
-    // that decision belongs to the administrator, not to the owner.
-    const paymentState = String(request.advancePaymentStatus || '').trim();
-    if (paymentState === 'submitted') {
-      return { allowed: false, reason: 'payment-in-progress' };
-    }
-
-    // A request which is still open and already carries money (or the
-    // platform cut) has to survive until the administrator settled it.
+    // A request which is still open and already carries a settled payment (or
+    // the platform cut) has to survive: the booking behind it is live. A
+    // pending checkout attempt does not block deletion — the open request is
+    // cancelled with the listing and a late captured payment is refunded
+    // automatically.
     const requestIsFinished = TERMINAL_BOOKING_STATUSES.indexOf(status) >= 0;
     if (!requestIsFinished && paymentAlreadyMade(request)) {
       return { allowed: false, reason: 'payment-in-progress' };
@@ -2114,9 +2109,10 @@ async function processRoomDeletionJob(
  * Removes a listing on the server.
  *
  * An owner may delete their own empty listing; a live administrator may
- * delete any listing. The function never deletes an active tenancy or a
- * payment that is waiting for verification. Open requests are cancelled and
- * their students are notified before the room document is removed.
+ * delete any listing. The function never deletes an active tenancy or an
+ * open request that already carries a settled payment. Open requests are
+ * cancelled and their students are notified before the room document is
+ * removed.
  *
  * The room is first marked as `inactive` with a deletion marker. The request
  * creation transaction reads that marker, so no new request can slip in

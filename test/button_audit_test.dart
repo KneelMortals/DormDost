@@ -23,7 +23,6 @@ import 'package:stayserve/features/admin/presentation/screens/admin_analytics_sc
 import 'package:stayserve/features/admin/presentation/screens/admin_dashboard_screen.dart';
 import 'package:stayserve/features/admin/presentation/screens/admin_invoices_screen.dart';
 import 'package:stayserve/features/admin/presentation/screens/admin_launch_areas_screen.dart';
-import 'package:stayserve/features/admin/presentation/screens/admin_payments_screen.dart';
 import 'package:stayserve/features/admin/presentation/screens/admin_requests_screen.dart';
 import 'package:stayserve/features/admin/presentation/screens/admin_rooms_screen.dart';
 import 'package:stayserve/features/admin/presentation/screens/admin_settings_screen.dart';
@@ -126,7 +125,6 @@ const List<String> kAuditRoutes = [
   '/admin/rooms',
   '/admin/requests',
   '/admin/invoices',
-  '/admin/payments',
   '/admin/analytics',
   '/admin/settings',
   '/admin/launch-areas',
@@ -629,32 +627,6 @@ void main() {
               auditInvoice(
                 invoiceId: 'INV-request-2',
                 status: InvoiceStatus.paid,
-              ),
-            ]),
-          ),
-        ],
-      );
-    });
-
-    testWidgets('payments', (tester) async {
-      await _setSurface(tester);
-      await auditScreen(
-        tester,
-        name: 'AdminPaymentsScreen',
-        build: (_) => const AdminPaymentsScreen(),
-        tabCount: 3,
-        overrides: [
-          ...commonOverrides(role: UserRole.admin, uid: 'admin-1'),
-          adminRepositoryProvider.overrideWithValue(FakeAdminRepository()),
-          admin.adminControllerProvider.overrideWith(
-            () => FakeAdminController(),
-          ),
-          admin.adminPaymentsProvider.overrideWith(
-            (ref, statusFilter) => Stream.value([
-              auditPayment(),
-              auditPayment(
-                paymentId: 'payment-2',
-                status: PaymentStatus.verified,
               ),
             ]),
           ),

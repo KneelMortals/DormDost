@@ -1215,6 +1215,20 @@ service cloud.firestore {
     }
 
     // ======================================================================
+    // Razorpay order mappings and refund records
+    // ======================================================================
+    // Server-only payment state: order to request mappings and the
+    // idempotent refund tracker. Clients read their payment through
+    // `payments/{requestId}` and the callables.
+    match /razorpayOrders/{orderId} {
+      allow read, write: if false;
+    }
+
+    match /paymentRefunds/{paymentId} {
+      allow read, write: if false;
+    }
+
+    // ======================================================================
     // Rules-migration switch
     // ======================================================================
     // Only the Admin SDK may write this document.  It is deliberately

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:stayserve/core/constants/enums.dart';
 import 'package:stayserve/core/utils/safe_document_parser.dart';
 import 'package:stayserve/models/join_request_model.dart';
 import 'package:stayserve/models/payment_model.dart';
@@ -88,11 +89,11 @@ void main() {
       expect(payment.amount, 0);
       expect(payment.feePercentage, 0);
       expect(payment.reference, isEmpty);
-      expect(payment.method, 'upi');
+      expect(payment.method, isEmpty);
       expect(payment.payer, isEmpty);
       expect(payment.isWaived, isFalse);
       expect(payment.payeeVpa, isEmpty);
-      expect(payment.status.name, 'submitted');
+      expect(payment.status, PaymentStatus.pending);
       expect(payment.verifiedBy, isNull);
       expect(payment.note, isNull);
     });

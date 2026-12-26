@@ -15,6 +15,7 @@
 import { accessToken as cliAccessToken, refreshWithFirebaseCli } from './firebase_cli_token.mjs';
 
 import { appCheckHeaders, assertAppCheckConfigured } from './app_check.mjs';
+import { callableRequestBody } from './callable_envelope.mjs';
 
 const PROJECT = 'myfirstapp-fa30f52b';
 const FN = `https://us-central1-${PROJECT}.cloudfunctions.net`;
@@ -146,7 +147,7 @@ async function main() {
     const emailSend = await json(`${FN}/sendOtp`, {
       method: 'POST',
       headers: appCheckHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ data: { channel: 'email', identifier: realAddress } }),
+      body: JSON.stringify(callableRequestBody({ channel: 'email', identifier: realAddress })),
     });
     console.log('   sendOtp:', JSON.stringify(emailSend.body));
     if (emailSend.body?.result?.delivered !== true) throw new Error('email was not delivered');
@@ -171,7 +172,7 @@ async function main() {
     const emailVerify = await json(`${FN}/verifyOtp`, {
       method: 'POST',
       headers: appCheckHeaders({ ...authHeader, 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ data: { channel: 'email', identifier: realAddress, otp: emailCode } }),
+      body: JSON.stringify(callableRequestBody({ channel: 'email', identifier: realAddress, otp: emailCode })),
     });
     console.log('   verifyOtp:', JSON.stringify(emailVerify.body));
     if (emailVerify.body?.result?.verified !== true) throw new Error('email OTP not verified');
@@ -189,7 +190,7 @@ async function main() {
     const mobileSend = await json(`${FN}/sendOtp`, {
       method: 'POST',
       headers: appCheckHeaders({ ...authHeader, 'Content-Type': 'application/json' }),
-      body: JSON.stringify({ data: { channel: 'mobile', identifier: phone } }),
+      body: JSON.stringify(callableRequestBody({ channel: 'mobile', identifier: phone })),
     });
     console.log('   sendOtp:', JSON.stringify(mobileSend.body));
 
@@ -206,7 +207,7 @@ async function main() {
       const mobileVerify = await json(`${FN}/verifyOtp`, {
         method: 'POST',
         headers: appCheckHeaders({ ...authHeader, 'Content-Type': 'application/json' }),
-        body: JSON.stringify({ data: { channel: 'mobile', identifier: normalised, otp: mobileCode } }),
+        body: JSON.stringify(callableRequestBody({ channel: 'mobile', identifier: normalised, otp: mobileCode })),
       });
       console.log('   verifyOtp:', JSON.stringify(mobileVerify.body));
       if (mobileVerify.body?.result?.verified !== true) throw new Error('mobile OTP not verified');
@@ -220,16 +221,7 @@ async function main() {
     const complete = await json(`${FN}/completeRegistration`, {
       method: 'POST',
       headers: appCheckHeaders({ ...authHeader, 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
-        data: {
-          name: 'Test Student',
-          phone,
-          role: 'student',
-          pincode: '110001',
-          challenge: emailChallenge,
-          phoneChallenge: mobileChallenge,
-        },
-      }),
+      body: JSON.stringify(callableRequestBody({ name: 'Test Student', phone, role: 'student', pincode: '110001', challenge: emailChallenge, phoneChallenge: mobileChallenge, })),
     });
     console.log('   response:', JSON.stringify(complete.body));
     if (complete.status >= 400) throw new Error('completeRegistration failed: ' + JSON.stringify(complete.body));
@@ -239,15 +231,7 @@ async function main() {
     const replay = await json(`${FN}/completeRegistration`, {
       method: 'POST',
       headers: appCheckHeaders({ ...authHeader, 'Content-Type': 'application/json' }),
-      body: JSON.stringify({
-        data: {
-          name: 'Test Student',
-          phone,
-          role: 'student',
-          pincode: '110001',
-          challenge: emailChallenge,
-        },
-      }),
+      body: JSON.stringify(callableRequestBody({ name: 'Test Student', phone, role: 'student', pincode: '110001', challenge: emailChallenge, })),
     });
     if (replay.status < 400) throw new Error('the challenge was accepted twice');
     console.log('   the challenge cannot be used twice: HTTP ' + replay.status);

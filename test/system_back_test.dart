@@ -340,7 +340,6 @@ void main() {
       '/admin/rooms',
       '/admin/requests',
       '/admin/invoices',
-      '/admin/payments',
       '/admin/analytics',
       '/admin/settings',
       '/admin/launch-areas',

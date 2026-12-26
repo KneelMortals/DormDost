@@ -153,6 +153,138 @@
     })();
   </script>
   <!--
+    Razorpay Checkout helper for the web build.
+
+    The Checkout.js library is loaded only when the user actually starts a
+    payment. `open` receives the options JSON and two Dart callbacks:
+    - onSuccess(payloadJson) with {razorpay_payment_id, razorpay_order_id, razorpay_signature}
+    - onFailure(payloadJson) with {code, message}
+  -->
+  <script>
+    (() => {
+      const CHECKOUT_URL = 'https://checkout.razorpay.com/v1/checkout.js';
+      let loading = false;
+      let waiters = [];
+
+      const loadCheckout = (onReady, onError) => {
+        if (typeof window.Razorpay === 'function') {
+          onReady();
+          return;
+        }
+        waiters.push({ onReady, onError });
+        if (loading) return;
+        loading = true;
+        const script = document.createElement('script');
+        script.src = CHECKOUT_URL;
+        script.async = true;
+        script.onload = () => {
+          loading = false;
+          const pending = waiters;
+          waiters = [];
+          pending.forEach((waiter) => {
+            if (typeof window.Razorpay === 'function') waiter.onReady();
+            else waiter.onError();
+          });
+        };
+        script.onerror = () => {
+          loading = false;
+          const pending = waiters;
+          waiters = [];
+          pending.forEach((waiter) => waiter.onError());
+        };
+        document.head.appendChild(script);
+      };
+
+      const notifyFailure = (onFailure, code, message) => {
+        try {
+          onFailure(JSON.stringify({ code, message }));
+        } catch (_) {
+          // The Dart callback is gone (the sheet was closed).
+        }
+      };
+
+      window.StayServeRazorpay = {
+        open: (optionsJson, onSuccess, onFailure) => {
+          let options;
+          try {
+            options = JSON.parse(optionsJson);
+          } catch (_) {
+            notifyFailure(
+              onFailure,
+              'invalid_options',
+              'The payment options could not be read. Please try again.'
+            );
+            return;
+          }
+          loadCheckout(
+            () => {
+              let settled = false;
+              // Razorpay keeps the checkout open after a failed attempt so the
+              // user can try another method. Remember the last failure and
+              // report it only if the user closes the modal without paying.
+              let failureMessage = '';
+              const succeed = (payload) => {
+                if (settled) return;
+                settled = true;
+                try {
+                  onSuccess(JSON.stringify(payload || {}));
+                } catch (_) {
+                  // The Dart callback is gone (the sheet was closed).
+                }
+              };
+              const fail = (code, message) => {
+                if (settled) return;
+                settled = true;
+                notifyFailure(onFailure, code, message);
+              };
+              try {
+                const razorpay = new window.Razorpay({
+                  key: options.key,
+                  amount: options.amount,
+                  currency: options.currency || 'INR',
+                  name: options.name || 'StayServe',
+                  description: options.description || '',
+                  order_id: options.order_id,
+                  prefill: options.prefill || {},
+                  notes: options.notes || {},
+                  theme: options.theme || { color: '#2563EB' },
+                  handler: (response) => succeed(response),
+                  modal: {
+                    escape: true,
+                    backdropclose: false,
+                    ondismiss: () =>
+                      failureMessage
+                        ? fail('payment_failed', failureMessage)
+                        : fail('payment_cancelled', 'Payment was cancelled.'),
+                  },
+                });
+                razorpay.on('payment.failed', (response) => {
+                  const error = (response && response.error) || {};
+                  failureMessage =
+                    error.description ||
+                    error.reason ||
+                    'The payment failed. Please try again.';
+                });
+                razorpay.open();
+              } catch (_) {
+                fail(
+                  'checkout_unavailable',
+                  'Razorpay Checkout could not be opened. Please try again.'
+                );
+              }
+            },
+            () =>
+              notifyFailure(
+                onFailure,
+                'checkout_unavailable',
+                'Razorpay Checkout could not be loaded. Please check your connection and try again.'
+              )
+          );
+        },
+      };
+    })();
+  </script>
+  <!--
     You can customize the "flutter_bootstrap.js" script.
     This is useful to provide a custom configuration to the Flutter loader
     or to give the user feedback during the initialization process.

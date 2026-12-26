@@ -35,6 +35,7 @@ import {
   assertAppCheckConfigured,
 } from './app_check.mjs';
 import { safeErrorText } from './mask_pii.mjs';
+import { callableRequestBody } from './callable_envelope.mjs';
 
 const KEY = 'AIzaSyDXm8VBnXgwKHajc-0GRwVHb5mk95agIUM';
 const PROJ = 'myfirstapp-fa30f52b';
@@ -115,7 +116,7 @@ async function callable(name, token, data) {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     }),
-    body: JSON.stringify({ data }),
+    body: JSON.stringify(callableRequestBody(data)),
   });
   const text = await res.text();
   let json;

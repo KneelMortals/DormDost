@@ -52,9 +52,10 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('you pay the 45% fee to our UPI'),
+      find.textContaining('you pay the 45% fee through Razorpay Checkout'),
       findsOneWidget,
     );
+    expect(find.textContaining('UPI ID'), findsNothing);
   });
 
   testWidgets('the owner fee dialog names the student as the payer', (
@@ -99,9 +100,12 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.textContaining('the student pays the 45% fee to our UPI'),
+      find.textContaining(
+        'the student pays the 45% fee through Razorpay Checkout',
+      ),
       findsOneWidget,
     );
+    expect(find.textContaining('UPI ID'), findsNothing);
     expect(find.textContaining('As the room owner, you pay'), findsNothing);
     expect(find.textContaining('30% platform fee'), findsNothing);
   });

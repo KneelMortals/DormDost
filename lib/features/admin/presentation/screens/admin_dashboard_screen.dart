@@ -107,7 +107,7 @@ class AdminDashboardScreen extends ConsumerWidget {
         'Revenue',
         '₹${_formatNumber(stats.totalRevenue)}',
         Icons.account_balance_wallet,
-        '/admin/payments',
+        '/admin/invoices',
       ),
       ('Open work', '$openWork', Icons.pending_actions, '/admin/requests'),
     ];
@@ -481,7 +481,6 @@ class AdminDashboardScreen extends ConsumerWidget {
       ('Review Rooms', Icons.apartment, '/admin/rooms'),
       ('Review Requests', Icons.assignment, '/admin/requests'),
       ('Manage Invoices', Icons.receipt, '/admin/invoices'),
-      ('Payments', Icons.payments, '/admin/payments'),
       ('Analytics', Icons.analytics, '/admin/analytics'),
       ('Settings', Icons.settings, '/admin/settings'),
       ('Launch Areas', Icons.location_on, '/admin/launch-areas'),

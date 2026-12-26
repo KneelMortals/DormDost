@@ -25,7 +25,6 @@ import 'package:stayserve/firebase/student/student_repository.dart';
 import 'package:stayserve/models/interaction_model.dart';
 import 'package:stayserve/models/room_model.dart';
 import 'package:stayserve/models/user_model.dart';
-import 'package:stayserve/services/payment_service.dart';
 import 'package:stayserve/services/user_location_provider.dart';
 
 // ---------------------------------------------------------------------------
@@ -986,99 +985,175 @@ void main() {
     });
   });
 
-  group('the UPI payment intent', () {
+  group('the Razorpay order session', () {
     test('knows whether this caller has to pay', () {
-      final intent = UpiPaymentIntent.fromData({
-        'uri': 'upi://pay?pa=x',
+      final session = RazorpayOrderSession.fromData({
+        'alreadySettled': false,
+        'feeWaived': false,
+        'youPay': true,
+        'settled': false,
+        'bookingConfirmed': false,
+        'studentPays': false,
+        'payer': 'owner',
         'amount': 3600.0,
         'feePercentage': 30.0,
-        'payeeVpa': 'shauryaprataprai461-2@oksbi',
-        'payeeName': 'StayServe',
-        'transactionRef': 'SS123',
-        'payer': 'owner',
-        'studentPays': false,
-        'youPay': true,
+        'currency': 'INR',
+        'keyId': 'rzp_test_key',
+        'razorpayOrderId': 'order_ABC123',
+        'amountPaise': 360000,
+        'name': 'StayServe',
+        'description': 'Platform fee for booking JRQ-1',
+        'prefill': {
+          'name': 'Owner One',
+          'email': 'owner@example.com',
+          'contact': '+919876500000',
+        },
+        'notes': {'requestId': 'JRQ-1'},
       });
 
-      // The owner has to pay — the sheet shows the real UPI button.
-      expect(intent.youPay, isTrue);
-      expect(intent.studentPays, isFalse);
-      expect(intent.payer, 'owner');
+      // The owner has to pay — the sheet opens Razorpay Checkout.
+      expect(session.youPay, isTrue);
+      expect(session.studentPays, isFalse);
+      expect(session.payer, 'owner');
+      expect(session.requiresCheckout, isTrue);
+      expect(session.amountPaise, 360000);
+      expect(session.prefillName, 'Owner One');
+      expect(session.notes['requestId'], 'JRQ-1');
     });
 
     test('the student only sees who has to pay', () {
-      final intent = UpiPaymentIntent.fromData({
-        'uri': '',
+      final session = RazorpayOrderSession.fromData({
         'amount': 3600.0,
         'feePercentage': 30.0,
-        'payeeVpa': 'shauryaprataprai461-2@oksbi',
-        'payeeName': 'StayServe',
-        'transactionRef': '',
         'payer': 'owner',
         'studentPays': false,
         'youPay': false,
       });
 
-      expect(intent.youPay, isFalse);
-      expect(intent.alreadySettled, isFalse);
+      expect(session.youPay, isFalse);
+      expect(session.alreadySettled, isFalse);
+      expect(session.requiresCheckout, isFalse);
+    });
+
+    test('a waived fee needs no checkout', () {
+      final session = RazorpayOrderSession.fromData({
+        'feeWaived': true,
+        'bookingConfirmed': true,
+        'settled': true,
+        'youPay': true,
+        'payer': 'student',
+        'amount': 0,
+        'feePercentage': 0,
+        'message': 'No platform fee is due for this booking.',
+      });
+
+      expect(session.feeWaived, isTrue);
+      expect(session.bookingConfirmed, isTrue);
+      expect(session.requiresCheckout, isFalse);
+    });
+
+    test('an already settled fee needs no checkout', () {
+      final session = RazorpayOrderSession.fromData({
+        'alreadySettled': true,
+        'settled': true,
+        'youPay': true,
+        'amount': 3600.0,
+      });
+
+      expect(session.alreadySettled, isTrue);
+      expect(session.requiresCheckout, isFalse);
+    });
+
+    test('an incomplete session never opens checkout', () {
+      const missingOrder = RazorpayOrderSession(
+        youPay: true,
+        keyId: 'rzp_test_key',
+        amountPaise: 360000,
+      );
+      const missingAmount = RazorpayOrderSession(
+        youPay: true,
+        keyId: 'rzp_test_key',
+        razorpayOrderId: 'order_ABC123',
+      );
+      const missingKey = RazorpayOrderSession(
+        youPay: true,
+        razorpayOrderId: 'order_ABC123',
+        amountPaise: 360000,
+      );
+
+      expect(missingOrder.requiresCheckout, isFalse);
+      expect(missingAmount.requiresCheckout, isFalse);
+      expect(missingKey.requiresCheckout, isFalse);
     });
   });
 
-  group('the UPI intent of the platform', () {
-    /// The intent the server builds for a request of the real app.
-    String buildIntent({
-      String note = 'StayServe fee JRQ-1794561182291',
-      String ref = 'SS794561182291',
-    }) {
-      return Uri(
-        scheme: 'upi',
-        path: 'pay',
-        queryParameters: {
-          'pa': 'shauryaprataprai461-2@oksbi',
-          'pn': 'StayServe',
-          'am': '133.00',
-          'cu': 'INR',
-          'tr': ref,
-          'tn': note,
-        },
-      ).toString();
-    }
+  group('the Razorpay verification result', () {
+    test('a confirmed booking is recognised', () {
+      final result = RazorpayVerificationResult.fromData({
+        'success': true,
+        'status': 'verified',
+        'bookingConfirmed': true,
+        'alreadySettled': false,
+        'amount': 3600.0,
+        'currency': 'inr',
+        'invoiceId': 'INV-JRQ-1',
+      });
 
-    test('the intent of the platform is valid', () {
-      expect(UpiIntentValidator.validate(buildIntent()), isNull);
+      expect(result.isConfirmed, isTrue);
+      expect(result.isRefund, isFalse);
+      expect(result.currency, 'INR');
+      expect(result.invoiceId, 'INV-JRQ-1');
+      expect(result.refundId, isNull);
     });
 
-    test('a transaction note that is too long is refused', () {
-      // The note used to be "StayServe platform fee for request
-      // JRQ-1794561182291" — 52 characters. The UPI specification allows
-      // only 50, and the UPI apps refused the whole payment with a
-      // misleading "the amount exceeds the limit".
-      final note = 'StayServe platform fee for request JRQ-1794561182291';
-      expect(note.length, greaterThan(UpiIntentLimits.transactionNote));
+    test('a refunded payment is never shown as confirmed', () {
+      final result = RazorpayVerificationResult.fromData({
+        'success': true,
+        'status': 'refunded',
+        'bookingConfirmed': false,
+        'refundId': 'rfnd_123',
+        'message': 'This booking could not be confirmed.',
+      });
 
-      final problem = UpiIntentValidator.validate(buildIntent(note: note));
-      expect(problem, isNotNull);
-      expect(problem, contains('transaction note'));
+      expect(result.isConfirmed, isFalse);
+      expect(result.isRefunded, isTrue);
+      expect(result.isRefundPending, isFalse);
+      expect(result.isRefund, isTrue);
+      expect(result.refundId, 'rfnd_123');
     });
 
-    test('a transaction reference that is too long is refused', () {
-      final problem = UpiIntentValidator.validate(
-        buildIntent(ref: 'S' * (UpiIntentLimits.transactionRef + 1)),
-      );
-      expect(problem, isNotNull);
-      expect(problem, contains('transaction reference'));
+    test('a pending refund is treated like a refund', () {
+      final result = RazorpayVerificationResult.fromData({
+        'success': true,
+        'status': 'refund_pending',
+        'bookingConfirmed': false,
+      });
+
+      expect(result.isConfirmed, isFalse);
+      expect(result.isRefundPending, isTrue);
+      expect(result.isRefund, isTrue);
     });
 
-    test('an intent without a payee is refused', () {
-      expect(UpiIntentValidator.validate('upi://pay?am=133.00'), isNotNull);
+    test('bookingConfirmed without verified status is not a confirmation', () {
+      final result = RazorpayVerificationResult.fromData({
+        'success': true,
+        'status': 'pending',
+        'bookingConfirmed': true,
+      });
+
+      expect(result.isConfirmed, isFalse);
     });
 
-    test('an intent that is not a UPI link is refused', () {
-      expect(UpiIntentValidator.validate('https://example.com/pay'), isNotNull);
-    });
+    test('an empty refund id is read as null', () {
+      final result = RazorpayVerificationResult.fromData({
+        'success': false,
+        'status': 'verified',
+        'invoiceId': '',
+        'refundId': '',
+      });
 
-    test('an empty intent is refused', () {
-      expect(UpiIntentValidator.validate(''), isNotNull);
+      expect(result.invoiceId, isNull);
+      expect(result.refundId, isNull);
     });
   });
 

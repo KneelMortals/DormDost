@@ -6,18 +6,10 @@ class AppConstants {
   // Payments
   // ---------------------------------------------------------------------------
 
-  /// The UPI virtual payment address that receives **every** payment collected
-  /// through the app.
-  ///
-  /// This is the single source of truth — never hardcode the VPA anywhere
-  /// else. The Cloud Function builds the UPI intent with the same value, so
-  /// the payee cannot be tampered with by a modified client.
-  static const String platformUpiVpa = 'shauryaprataprai461-2@oksbi';
-
-  /// Payee name shown in the UPI app.
-  static const String platformUpiName = 'StayServe';
-
   /// Percentage of the monthly rent charged as the platform fee.
+  ///
+  /// This is only the fallback; the server stores the live percentage and
+  /// who pays it in `settings/platform`.
   static const double platformFeePercentage = 30;
 
   /// The privacy policy shown inside the app.
@@ -34,7 +26,7 @@ class AppConstants {
   static const String termsOfServiceText =
       'Listings must be genuine and the rent must match what you publish. '
       'Platform fees are charged only after a student joins a room, and a '
-      'booking is confirmed once the payment has been verified.';
+      'booking is confirmed once the payment has been received.';
 
   static const int maxImageSize = 5 * 1024 * 1024; // 5MB
   static const int imageCompressionQuality = 80;

@@ -192,7 +192,7 @@ void main() {
     // The state of the request is on the row as well.
     expect(find.text('Pending'), findsOneWidget);
     expect(find.text('Owner Confirmed'), findsOneWidget);
-    expect(find.text('Admin Reviewed'), findsOneWidget);
+    expect(find.text('Confirmed'), findsOneWidget);
     expect(find.text('Rejected'), findsOneWidget);
   });
 

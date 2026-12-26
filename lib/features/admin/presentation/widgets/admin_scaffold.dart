@@ -66,12 +66,6 @@ const List<AdminDestination> kAdminDestinations = [
     selectedIcon: Icons.receipt,
   ),
   AdminDestination(
-    route: '/admin/payments',
-    label: 'Payments',
-    icon: Icons.payments_outlined,
-    selectedIcon: Icons.payments,
-  ),
-  AdminDestination(
     route: '/admin/analytics',
     label: 'Analytics',
     icon: Icons.analytics_outlined,
@@ -105,7 +99,7 @@ const List<AdminDestination> kAdminDestinations = [
 final List<AdminNavGroup> kAdminNavGroups = [
   AdminNavGroup(
     title: 'Overview',
-    destinations: [kAdminDestinations[0], kAdminDestinations[6]],
+    destinations: [kAdminDestinations[0], kAdminDestinations[5]],
   ),
   AdminNavGroup(
     title: 'People & listings',
@@ -113,16 +107,13 @@ final List<AdminNavGroup> kAdminNavGroups = [
       kAdminDestinations[1],
       kAdminDestinations[2],
       kAdminDestinations[3],
-      kAdminDestinations[9],
+      kAdminDestinations[8],
     ],
   ),
-  AdminNavGroup(
-    title: 'Money',
-    destinations: [kAdminDestinations[4], kAdminDestinations[5]],
-  ),
+  AdminNavGroup(title: 'Money', destinations: [kAdminDestinations[4]]),
   AdminNavGroup(
     title: 'Configuration',
-    destinations: [kAdminDestinations[7], kAdminDestinations[8]],
+    destinations: [kAdminDestinations[6], kAdminDestinations[7]],
   ),
 ];
 

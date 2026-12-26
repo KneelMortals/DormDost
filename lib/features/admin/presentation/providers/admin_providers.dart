@@ -3,13 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/constants/enums.dart';
 import '../../../../core/errors/failures.dart';
 import '../../../../firebase/admin/admin_repository.dart';
-import '../../../../firebase/payments/payment_repository.dart';
 import '../../../../firebase/settings/platform_settings.dart';
 import '../../../../models/user_model.dart';
 import '../../../../models/room_model.dart';
 import '../../../../models/join_request_model.dart';
 import '../../../../models/launch_pincode_config.dart';
-import '../../../../models/payment_model.dart';
 
 final adminUsersProvider = StreamProvider.autoDispose
     .family<List<UserModel>, UserRole?>((ref, roleFilter) {
@@ -43,32 +41,11 @@ final adminJoinRequestsProvider = StreamProvider.autoDispose
           .watchAllJoinRequests(statusFilter: statusFilter);
     });
 
-/// One join request by id, read for the payments screen.
-///
-/// The payment document does not carry the request status, but the admin has
-/// to know whether the booking behind a submitted payment was auto-closed so
-/// the screen can offer Reject instead of Verify.
-final adminJoinRequestProvider = FutureProvider.autoDispose
-    .family<JoinRequestModel?, String>((ref, requestId) {
-      return ref.watch(adminRepositoryProvider).getJoinRequest(requestId);
-    });
-
 final adminInvoicesProvider = StreamProvider.autoDispose
     .family<List<CommissionInvoiceModel>, InvoiceStatus?>((ref, statusFilter) {
       return ref
           .watch(adminRepositoryProvider)
           .watchAllInvoices(statusFilter: statusFilter);
-    });
-
-/// Platform-fee payments, optionally filtered by status.
-///
-/// The `payments` collection is written exclusively by the payment cloud
-/// functions, so an admin is the only role that can read the whole list.
-final adminPaymentsProvider = StreamProvider.autoDispose
-    .family<List<PaymentModel>, PaymentStatus?>((ref, statusFilter) {
-      return ref
-          .watch(paymentRepositoryProvider)
-          .watchPayments(status: statusFilter);
     });
 
 final adminStatsProvider = StreamProvider.autoDispose<AdminStats>((ref) {

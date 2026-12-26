@@ -44,11 +44,15 @@ function section(title) {
 const {
   roomStatusAfterOccupancyChange,
   isActiveBookingStatus,
-  bookingStatusAfterRejectedPayment,
-  rejectedPaymentBookingStatus,
-  buildPaymentSubmissionRecord,
-  buildPaymentSubmissionRequestUpdates,
+  commissionFor,
 } = require(path.join(ROOT, 'functions', 'lib', 'bookings.js'));
+const {
+  verifyRazorpayCheckoutSignature,
+  verifyRazorpayWebhookSignature,
+  readRazorpayCredentials,
+  readRazorpayWebhookSecret,
+  razorpayApiBaseUrl,
+} = require(path.join(ROOT, 'functions', 'lib', 'razorpay.js'));
 const {
   BOOKING_PAYMENT_WINDOW_MS,
   AWAITING_PAYMENT_STATUSES,
@@ -66,6 +70,7 @@ const {
   paymentDeadlineAnchorMs,
   isRequestExpiredUnpaid,
   paymentIsAwaitingSettlement,
+  paymentBlocksAccountDeletion,
 } = require(path.join(ROOT, 'functions', 'lib', 'bookingAccess.js'));
 const {
   autoCloseNotificationBody,
@@ -90,6 +95,7 @@ const {
 } = require(path.join(ROOT, 'functions', 'lib', 'appCheck.js'));
 const {
   parsePlatformFeePercentage,
+  platformFeeFor,
   resolveAgreedTermsFromData,
 } = require(path.join(ROOT, 'functions', 'lib', 'platform.js'));
 const {
@@ -541,14 +547,29 @@ check(
   true,
 );
 check(
-  'the payment was submitted',
+  'a legacy submitted payment was never captured',
   paymentAlreadyMade({ advancePaymentStatus: 'submitted' }),
-  true,
+  false,
 );
 check(
   'the payment was verified',
   paymentAlreadyMade({ advancePaymentStatus: 'verified' }),
   true,
+);
+check(
+  'a pending checkout is not money in hand',
+  paymentAlreadyMade({ advancePaymentStatus: 'pending' }),
+  false,
+);
+check(
+  'a failed checkout attempt is not money in hand',
+  paymentAlreadyMade({ advancePaymentStatus: 'failed' }),
+  false,
+);
+check(
+  'a refunded payment is not money in hand',
+  paymentAlreadyMade({ advancePaymentStatus: 'refunded' }),
+  false,
 );
 check(
   'the payment was rejected — no money arrived',
@@ -600,10 +621,34 @@ check(
   false,
 );
 check(
-  'a request with a submitted payment may not be withdrawn',
+  'a pending Razorpay checkout does not block withdrawal',
   canStudentCancelBooking('studentConfirmed', {
-    advancePaymentStatus: 'submitted',
+    advancePaymentStatus: 'pending',
   }),
+  true,
+);
+check(
+  'a failed Razorpay attempt does not block withdrawal',
+  canStudentCancelBooking('studentConfirmed', {
+    advancePaymentStatus: 'failed',
+  }),
+  true,
+);
+check(
+  'a captured (verified) payment blocks withdrawal',
+  canStudentCancelBooking('studentConfirmed', {
+    advancePaymentStatus: 'verified',
+  }),
+  false,
+);
+check(
+  'an advance-paid request blocks withdrawal',
+  canStudentCancelBooking('studentConfirmed', { advancePaid: true }),
+  false,
+);
+check(
+  'a request with the platform cut taken blocks withdrawal',
+  canStudentCancelBooking('studentConfirmed', { platformCutTaken: true }),
   false,
 );
 check(
@@ -738,12 +783,28 @@ check(
   false,
 );
 check(
-  'a request with a submitted payment is not expired unpaid',
+  'a legacy submitted payment does not protect an expired request',
   isRequestExpiredUnpaid(
     { ...acceptedUnpaid, advancePaymentStatus: 'submitted' },
     acceptedAt.getTime() + 25 * HOUR,
   ),
-  false,
+  true,
+);
+check(
+  'a pending Razorpay checkout does not protect an expired request',
+  isRequestExpiredUnpaid(
+    { ...acceptedUnpaid, advancePaymentStatus: 'pending' },
+    acceptedAt.getTime() + 25 * HOUR,
+  ),
+  true,
+);
+check(
+  'a failed payment attempt does not protect an expired request',
+  isRequestExpiredUnpaid(
+    { ...acceptedUnpaid, advancePaymentStatus: 'failed' },
+    acceptedAt.getTime() + 25 * HOUR,
+  ),
+  true,
 );
 check(
   'a request with a verified payment is not expired unpaid',
@@ -786,14 +847,29 @@ check(
   false,
 );
 check(
-  'the payment record protects a submitted payment',
+  'a legacy submitted payment record no longer protects the request',
   paymentIsAwaitingSettlement({ status: 'submitted' }),
+  false,
+);
+check(
+  'a verified payment record protects the request',
+  paymentIsAwaitingSettlement({ status: 'verified' }),
   true,
 );
 check(
-  'the payment record protects a verified payment',
-  paymentIsAwaitingSettlement({ status: 'verified' }),
-  true,
+  'a pending checkout does not protect the request',
+  paymentIsAwaitingSettlement({ status: 'pending' }),
+  false,
+);
+check(
+  'a failed checkout does not protect the request',
+  paymentIsAwaitingSettlement({ status: 'failed' }),
+  false,
+);
+check(
+  'a refunded payment does not protect the request',
+  paymentIsAwaitingSettlement({ status: 'refunded' }),
+  false,
 );
 check(
   'a rejected payment record does not protect the request',
@@ -811,12 +887,41 @@ check(
   false,
 );
 check(
-  'an auto-closed request with a submitted payment blocks account deletion',
+  'an auto-closed request with a legacy submitted payment does not block account deletion',
   requestBlocksAccountDeletion({
     status: 'autoClosed',
     advancePaymentStatus: 'submitted',
   }),
+  false,
+);
+check(
+  'an auto-closed request with a verified payment does not block account deletion',
+  requestBlocksAccountDeletion({
+    status: 'autoClosed',
+    advancePaymentStatus: 'verified',
+  }),
+  false,
+);
+check(
+  'an open request with a verified payment blocks account deletion',
+  requestBlocksAccountDeletion({
+    status: 'studentConfirmed',
+    advancePaymentStatus: 'verified',
+  }),
   true,
+);
+check(
+  'an open request with only a pending checkout does not block account deletion',
+  requestBlocksAccountDeletion({
+    status: 'studentConfirmed',
+    advancePaymentStatus: 'pending',
+  }),
+  false,
+);
+check(
+  'payment records never block account deletion any more',
+  paymentBlocksAccountDeletion({ status: 'verified' }),
+  false,
 );
 check(
   'an auto-closed request with a rejected payment does not block deletion',
@@ -832,10 +937,18 @@ check(
   'keep',
 );
 check(
-  'an auto-closed request with a submitted payment still blocks a role change',
+  'an auto-closed request with a legacy submitted payment does not block a role change',
   roleChangeRequestEffect('student', 'owner', {
     status: 'autoClosed',
     advancePaymentStatus: 'submitted',
+  }),
+  'keep',
+);
+check(
+  'an auto-closed request with a verified payment still blocks a role change',
+  roleChangeRequestEffect('student', 'owner', {
+    status: 'autoClosed',
+    advancePaymentStatus: 'verified',
   }),
   'block-payment',
 );
@@ -873,12 +986,20 @@ check(
   'block-active',
 );
 check(
-  'a submitted payment blocks a role change',
+  'a verified payment blocks a role change',
   roleChangeRequestEffect('student', 'owner', {
     status: 'studentConfirmed',
-    advancePaymentStatus: 'submitted',
+    advancePaymentStatus: 'verified',
   }),
   'block-payment',
+);
+check(
+  'a pending checkout does not stop an open request from being cancelled on a role change',
+  roleChangeRequestEffect('student', 'owner', {
+    status: 'studentConfirmed',
+    advancePaymentStatus: 'pending',
+  }),
+  'cancel',
 );
 check(
   'an open request is cancelled when the student is demoted',
@@ -903,71 +1024,189 @@ check(
 );
 
 // ---------------------------------------------------------------------------
-section('the payment submission state machine');
+section('the Razorpay signature verification');
 
-const submission = {
-  requestId: 'JRQ-1',
-  studentId: 'student-1',
-  ownerId: 'owner-1',
-  roomId: 'room-1',
-  monthlyRent: 1000,
-  amount: 300,
-  feePercentage: 30,
-  reference: 'UPI-1234',
-  method: 'upi',
-  payer: 'student',
-  feeWaived: false,
-  payeeVpa: 'platform@upi',
+const crypto = await import('node:crypto');
+const sign = (secret, payload) =>
+  crypto.createHmac('sha256', secret).update(payload).digest('hex');
+
+const rzpOrderId = 'order_ABC123';
+const rzpPaymentId = 'pay_XYZ789';
+const rzpSecret = 'test_key_secret';
+const checkoutSig = sign(rzpSecret, `${rzpOrderId}|${rzpPaymentId}`);
+
+check(
+  'a valid checkout signature is accepted',
+  verifyRazorpayCheckoutSignature({
+    orderId: rzpOrderId,
+    paymentId: rzpPaymentId,
+    signature: checkoutSig,
+    keySecret: rzpSecret,
+  }),
+  true,
+);
+check(
+  'a signature with uppercase hex is accepted',
+  verifyRazorpayCheckoutSignature({
+    orderId: rzpOrderId,
+    paymentId: rzpPaymentId,
+    signature: checkoutSig.toUpperCase(),
+    keySecret: rzpSecret,
+  }),
+  true,
+);
+check(
+  'a signature with the wrong secret is rejected',
+  verifyRazorpayCheckoutSignature({
+    orderId: rzpOrderId,
+    paymentId: rzpPaymentId,
+    signature: checkoutSig,
+    keySecret: 'wrong_secret',
+  }),
+  false,
+);
+check(
+  'a signature for another payment is rejected',
+  verifyRazorpayCheckoutSignature({
+    orderId: rzpOrderId,
+    paymentId: 'pay_OTHER',
+    signature: checkoutSig,
+    keySecret: rzpSecret,
+  }),
+  false,
+);
+check(
+  'a signature for another order is rejected',
+  verifyRazorpayCheckoutSignature({
+    orderId: 'order_OTHER',
+    paymentId: rzpPaymentId,
+    signature: checkoutSig,
+    keySecret: rzpSecret,
+  }),
+  false,
+);
+check(
+  'an empty checkout signature is rejected',
+  verifyRazorpayCheckoutSignature({
+    orderId: rzpOrderId,
+    paymentId: rzpPaymentId,
+    signature: '',
+    keySecret: rzpSecret,
+  }),
+  false,
+);
+check(
+  'a non-hex checkout signature is rejected',
+  verifyRazorpayCheckoutSignature({
+    orderId: rzpOrderId,
+    paymentId: rzpPaymentId,
+    signature: 'z'.repeat(64),
+    keySecret: rzpSecret,
+  }),
+  false,
+);
+
+const webhookRaw = '{"event":"payment.captured", "payload":{"payment":{"entity":{"id":"pay_1"}}}}';
+const webhookSecret = 'whsec_test';
+const webhookSig = sign(webhookSecret, webhookRaw);
+check(
+  'a valid webhook signature over the raw body is accepted',
+  verifyRazorpayWebhookSignature({
+    rawBody: Buffer.from(webhookRaw, 'utf8'),
+    signature: webhookSig,
+    webhookSecret,
+  }),
+  true,
+);
+check(
+  'a webhook signature over reserialized JSON is rejected',
+  verifyRazorpayWebhookSignature({
+    rawBody: Buffer.from(JSON.stringify(JSON.parse(webhookRaw)), 'utf8'),
+    signature: webhookSig,
+    webhookSecret,
+  }),
+  false,
+);
+check(
+  'a webhook signature with the wrong secret is rejected',
+  verifyRazorpayWebhookSignature({
+    rawBody: Buffer.from(webhookRaw, 'utf8'),
+    signature: webhookSig,
+    webhookSecret: 'other_secret',
+  }),
+  false,
+);
+check(
+  'a missing webhook signature is rejected',
+  verifyRazorpayWebhookSignature({
+    rawBody: Buffer.from(webhookRaw, 'utf8'),
+    signature: undefined,
+    webhookSecret,
+  }),
+  false,
+);
+check(
+  'a missing webhook secret is rejected',
+  verifyRazorpayWebhookSignature({
+    rawBody: Buffer.from(webhookRaw, 'utf8'),
+    signature: webhookSig,
+    webhookSecret: '',
+  }),
+  false,
+);
+
+// Environment readers — restored afterwards so the test has no side effects.
+const savedEnv = {
+  keyId: process.env.RAZORPAY_KEY_ID,
+  keySecret: process.env.RAZORPAY_KEY_SECRET,
+  webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,
+  baseUrl: process.env.RAZORPAY_API_BASE_URL,
 };
+delete process.env.RAZORPAY_KEY_ID;
+delete process.env.RAZORPAY_KEY_SECRET;
+delete process.env.RAZORPAY_WEBHOOK_SECRET;
+delete process.env.RAZORPAY_API_BASE_URL;
+
+check('missing Razorpay keys are not configured', readRazorpayCredentials(), null);
+check('missing webhook secret is not configured', readRazorpayWebhookSecret(), null);
+check('the default API base URL is production', razorpayApiBaseUrl(), 'https://api.razorpay.com/v1');
+
+process.env.RAZORPAY_KEY_ID = ' rzp_test_key ';
+process.env.RAZORPAY_KEY_SECRET = ' secret ';
+check('Razorpay keys are trimmed', readRazorpayCredentials(), {
+  keyId: 'rzp_test_key',
+  keySecret: 'secret',
+});
+process.env.RAZORPAY_KEY_ID = 'rzp_test_key';
+delete process.env.RAZORPAY_KEY_SECRET;
+check('a key id without a secret is not configured', readRazorpayCredentials(), null);
+process.env.RAZORPAY_WEBHOOK_SECRET = '  whsec ';
+check('the webhook secret is trimmed', readRazorpayWebhookSecret(), 'whsec');
+process.env.RAZORPAY_API_BASE_URL = 'http://127.0.0.1:9999/v1///';
+check('a custom API base URL is normalized', razorpayApiBaseUrl(), 'http://127.0.0.1:9999/v1');
+
+if (savedEnv.keyId === undefined) delete process.env.RAZORPAY_KEY_ID;
+else process.env.RAZORPAY_KEY_ID = savedEnv.keyId;
+if (savedEnv.keySecret === undefined) delete process.env.RAZORPAY_KEY_SECRET;
+else process.env.RAZORPAY_KEY_SECRET = savedEnv.keySecret;
+if (savedEnv.webhookSecret === undefined) delete process.env.RAZORPAY_WEBHOOK_SECRET;
+else process.env.RAZORPAY_WEBHOOK_SECRET = savedEnv.webhookSecret;
+if (savedEnv.baseUrl === undefined) delete process.env.RAZORPAY_API_BASE_URL;
+else process.env.RAZORPAY_API_BASE_URL = savedEnv.baseUrl;
+
+// ---------------------------------------------------------------------------
+section('the platform fee amount');
 
 check(
-  'a submitted payment stays submitted',
-  buildPaymentSubmissionRecord(submission).status,
-  'submitted',
+  'the fee uses the same rounding as the client',
+  commissionFor(12345, 30),
+  platformFeeFor(12345, 30),
 );
+check('a waived fee is zero', platformFeeFor(12345, 0), 0);
 check(
-  'a submitted payment is not marked verified',
-  buildPaymentSubmissionRecord(submission).verifiedAt,
-  null,
-);
-check(
-  'a submission does not activate the request',
-  buildPaymentSubmissionRequestUpdates(submission).advancePaid,
-  false,
-);
-check(
-  'a submission does not take the platform cut',
-  buildPaymentSubmissionRequestUpdates(submission).platformCutTaken,
-  false,
-);
-check(
-  'a submission records the submitted state on the request',
-  buildPaymentSubmissionRequestUpdates(submission).advancePaymentStatus,
-  'submitted',
-);
-check(
-  'a submission does not change the request status',
-  Object.prototype.hasOwnProperty.call(
-    buildPaymentSubmissionRequestUpdates(submission),
-    'status',
-  ),
-  false,
-);
-check(
-  'a submission does not create an invoice reference',
-  Object.prototype.hasOwnProperty.call(
-    buildPaymentSubmissionRequestUpdates(submission),
-    'invoiceId',
-  ),
-  false,
-);
-check(
-  'a waived submission has no transaction reference',
-  buildPaymentSubmissionRequestUpdates({
-    ...submission,
-    feeWaived: true,
-  }).advancePaymentReference,
-  null,
+  'the fee is rounded to whole rupees',
+  platformFeeFor(1999, 30),
+  600,
 );
 
 check(
@@ -984,51 +1223,6 @@ check(
   'studentConfirmed is not an active booking',
   isActiveBookingStatus('studentConfirmed'),
   false,
-);
-check(
-  'a rejected payment restores studentConfirmed',
-  bookingStatusAfterRejectedPayment('studentConfirmed'),
-  'studentConfirmed',
-);
-check(
-  'a rejected payment restores ownerConfirmed when the student had not confirmed',
-  bookingStatusAfterRejectedPayment('ownerConfirmed'),
-  'ownerConfirmed',
-);
-check(
-  'a rejected legacy active booking returns to studentConfirmed',
-  bookingStatusAfterRejectedPayment('admin_reviewed', true),
-  'studentConfirmed',
-);
-check(
-  'a rejected payment does not resurrect a cancelled booking',
-  bookingStatusAfterRejectedPayment('cancelled'),
-  null,
-);
-check(
-  'a rejected payment does not resurrect a declined booking',
-  bookingStatusAfterRejectedPayment('rejected'),
-  null,
-);
-check(
-  'a rejected payment does not change an unknown booking state',
-  bookingStatusAfterRejectedPayment('unknown'),
-  null,
-);
-check(
-  'a mismatched payment cannot rewrite a payable request',
-  rejectedPaymentBookingStatus('studentConfirmed', false, false),
-  null,
-);
-check(
-  'a matching payment restores a payable request',
-  rejectedPaymentBookingStatus('studentConfirmed', false, true),
-  'studentConfirmed',
-);
-check(
-  'a matching payment rolls back an active legacy request',
-  rejectedPaymentBookingStatus('adminReviewed', true, true),
-  'studentConfirmed',
 );
 
 // ---------------------------------------------------------------------------

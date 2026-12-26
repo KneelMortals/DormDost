@@ -69,24 +69,11 @@ function configuredFeePercentage(): number {
 export const PLATFORM_FEE_PERCENTAGE = configuredFeePercentage();
 
 /**
- * The UPI address that receives every payment collected through the app.
- *
- * This is the **only** UPI in the system: the room owner never has to
- * upload one. The platform collects the fee on this address and the owner
- * settles their share with the platform.
- */
-export const PLATFORM_UPI_VPA =
-  process.env.PLATFORM_UPI_VPA || 'shauryaprataprai461-2@oksbi';
-
-/** Payee name shown inside the UPI app. */
-export const PLATFORM_UPI_NAME = process.env.PLATFORM_UPI_NAME || 'StayServe';
-
-/**
  * Who pays the platform fee of a booking.
  *
- *  - `student` — the student pays the fee to the platform's UPI when they
- *    book the room.
- *  - `owner`   — the room owner pays the fee to the platform's UPI. The
+ *  - `student` — the student pays the fee through Razorpay checkout when
+ *    they book the room.
+ *  - `owner`   — the room owner pays the fee through Razorpay checkout. The
  *    student is told that the owner settles it.
  *
  * The admin can switch between the two from Admin → Settings
@@ -131,8 +118,8 @@ export async function resolveFeePercentage(): Promise<number> {
  * moment it was created (`commissionPercentageAtJoin` and
  * `platformFeePayer`). Those are the terms the student and the owner agreed
  * on, and they are the terms that are charged — the amount the owner was
- * quoted, the amount of the UPI intent, the amount of the payment record
- * and the amount of the invoice are all based on them.
+ * quoted, the Razorpay order amount, the amount of the payment record and
+ * the amount of the invoice are all based on them.
  *
  * Reading the *current* setting instead would be wrong: the admin can
  * change the percentage or the payer at any moment, and then a booking that

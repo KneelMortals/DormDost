@@ -209,10 +209,9 @@ class OwnerProfileScreen extends ConsumerWidget {
 
   /// Explains how the platform fee works.
   ///
-  /// The owner never has to upload a UPI: the platform fee is paid to the
-  /// StayServe UPI, and it is charged **once** — on the first payment of a
-  /// booking. Every later payment goes straight from the student to the
-  /// owner.
+  /// The platform fee is charged **once** — on the first payment of a booking
+  /// — and is paid securely through Razorpay Checkout. Every later payment
+  /// goes straight from the student to the owner.
   void _showPlatformFee(
     BuildContext context,
     double feePercentage,
@@ -241,24 +240,21 @@ class OwnerProfileScreen extends ConsumerWidget {
               Text(
                 ownerPaysFee
                     ? 'How it works: you accept the request → the student '
-                          'confirms → you pay the $percent% fee to our UPI → '
-                          'an admin verifies it → the room is activated.'
+                          'confirms → you pay the $percent% fee through '
+                          'Razorpay Checkout → the booking is confirmed '
+                          'automatically once the payment is received.'
                     : 'How it works: you accept the request → the student '
-                          'confirms → the student pays the $percent% fee to '
-                          'our UPI → an admin verifies it → the room is '
-                          'activated. You never have to collect the platform '
+                          'confirms → the student pays the $percent% fee '
+                          'through Razorpay Checkout → the booking is '
+                          'confirmed automatically once the payment is '
+                          'received. You never have to collect the platform '
                           'fee yourself.',
               ),
               const SizedBox(height: AppSpacing.md),
-              const Text('Our UPI'),
-              SelectableText(AppConstants.platformUpiVpa),
-              const SizedBox(height: AppSpacing.xs),
               Text(
-                ownerPaysFee
-                    ? 'You do not have to upload your own UPI id — the fee is '
-                          'settled on this address.'
-                    : 'The student settles the platform fee on this address; '
-                          'you never have to upload your own UPI id.',
+                'The payment is processed securely by Razorpay (UPI, cards, '
+                'net banking). You never have to share or upload any payment '
+                'details.',
                 style: Theme.of(dialogContext).textTheme.bodySmall,
               ),
             ],

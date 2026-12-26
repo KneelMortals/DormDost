@@ -46,6 +46,7 @@ import {
   accessToken as cliAccessToken,
   refreshWithFirebaseCli,
 } from './firebase_cli_token.mjs';
+import { callableRequestBody } from './callable_envelope.mjs';
 
 const PROJECT = 'myfirstapp-fa30f52b';
 const IDENTITY = 'https://identitytoolkit.googleapis.com/v1';
@@ -213,7 +214,7 @@ async function recordThePhoneProof(idToken) {
       Authorization: `Bearer ${idToken}`,
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ data: {} }),
+    body: JSON.stringify(callableRequestBody({})),
   });
   if (response.status !== 200) {
     throw new Error(

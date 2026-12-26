@@ -7,7 +7,7 @@ String _stringOr(dynamic value, String fallback) {
 }
 
 String? _optionalString(dynamic value) {
-  return value is String ? value : null;
+  return value is String && value.isNotEmpty ? value : null;
 }
 
 double _doubleOr(dynamic value, double fallback) {
@@ -16,8 +16,10 @@ double _doubleOr(dynamic value, double fallback) {
 
 /// A platform-fee payment attached to a join request.
 ///
-/// The amount and the payee are decided by the server, never by the client,
-/// so a modified app cannot redirect or underpay a fee.
+/// Payments are created and settled by the server through Razorpay. The app
+/// never decides the amount or marks a payment as paid; it only opens the
+/// Razorpay checkout for a server-created order and asks the server to
+/// verify the signed result.
 class PaymentModel {
   final String paymentId;
   final String requestId;
@@ -31,28 +33,57 @@ class PaymentModel {
   /// The platform-fee percentage the server charged the amount with.
   final double feePercentage;
 
-  /// The UTR / transaction reference the student paid with.
+  /// Legacy manual-UPI transaction reference (empty for Razorpay payments).
   final String reference;
 
-  /// Payment instrument, e.g. `upi`, or `waived` for a zero fee.
+  /// Payment instrument: `razorpay`, `waived`, or legacy `upi`.
   final String method;
 
   /// Who settled the fee — `owner` or `student`. Older payment documents
   /// did not store this field, so it may be empty.
   final String payer;
 
-  /// UPI address the money was sent to.
+  /// Legacy UPI address the money was sent to (empty for Razorpay payments).
   final String payeeVpa;
 
+  /// Currency of the payment, e.g. `INR`.
+  final String currency;
+
+  /// The Razorpay order the payment belongs to.
+  final String? razorpayOrderId;
+
+  /// The captured Razorpay payment id.
+  final String? razorpayPaymentId;
+
+  /// The payment method reported by Razorpay (upi, card, netbanking, …).
+  final String? providerMethod;
+
+  /// Whether the platform fee was waived (0 % commission).
+  final bool feeWaived;
+
   final PaymentStatus status;
+
+  /// When the payment record was first submitted / ordered.
   final DateTime submittedAt;
   final DateTime? verifiedAt;
 
-  /// Uid of the admin that verified or rejected the payment.
+  /// Who or what verified the payment: a legacy admin uid, `razorpay`,
+  /// `razorpay_webhook` or `system`.
   final String? verifiedBy;
 
-  /// Optional note left by the reviewer.
+  /// Optional note left by a legacy reviewer.
   final String? note;
+
+  final DateTime? paidAt;
+
+  /// Refund details when a captured payment could not activate a booking.
+  final String? refundId;
+  final String? refundStatus;
+  final String? refundReason;
+  final DateTime? refundedAt;
+
+  /// Last failed checkout attempt recorded from Razorpay.
+  final Map<String, dynamic>? lastFailure;
 
   const PaymentModel({
     required this.paymentId,
@@ -66,14 +97,26 @@ class PaymentModel {
     required this.method,
     this.payer = '',
     required this.payeeVpa,
+    this.currency = 'INR',
+    this.razorpayOrderId,
+    this.razorpayPaymentId,
+    this.providerMethod,
+    this.feeWaived = false,
     required this.status,
     required this.submittedAt,
     this.verifiedAt,
     this.verifiedBy,
     this.note,
+    this.paidAt,
+    this.refundId,
+    this.refundStatus,
+    this.refundReason,
+    this.refundedAt,
+    this.lastFailure,
   });
 
   factory PaymentModel.fromJson(Map<String, dynamic> json, String paymentId) {
+    final failure = json['lastFailure'];
     return PaymentModel(
       paymentId: paymentId,
       requestId: _stringOr(json['requestId'], ''),
@@ -83,16 +126,33 @@ class PaymentModel {
       amount: _doubleOr(json['amount'], 0),
       feePercentage: _doubleOr(json['feePercentage'], 0),
       reference: _stringOr(json['reference'], ''),
-      method: _stringOr(json['method'], 'upi'),
+      method: _stringOr(json['method'], ''),
       payer: _stringOr(json['payer'], ''),
       payeeVpa: _stringOr(json['payeeVpa'], ''),
+      currency: _stringOr(json['currency'], 'INR'),
+      razorpayOrderId: _optionalString(json['razorpayOrderId']),
+      razorpayPaymentId: _optionalString(json['razorpayPaymentId']),
+      providerMethod: _optionalString(json['providerMethod']),
+      feeWaived: json['feeWaived'] == true,
       status: PaymentStatusX.fromString(
-        json['status'] is String ? json['status'] as String : 'submitted',
+        json['status'] is String ? json['status'] as String : 'pending',
       ),
-      submittedAt: _toDate(json['submittedAt']) ?? DateTime.now(),
+      submittedAt:
+          _toDate(json['submittedAt']) ??
+          _toDate(json['orderCreatedAt']) ??
+          _toDate(json['createdAt']) ??
+          _toDate(json['updatedAt']) ??
+          _toDate(json['verifiedAt']) ??
+          DateTime.now(),
       verifiedAt: _toDate(json['verifiedAt']),
       verifiedBy: _optionalString(json['verifiedBy']),
       note: _optionalString(json['note']),
+      paidAt: _toDate(json['paidAt']),
+      refundId: _optionalString(json['refundId']),
+      refundStatus: _optionalString(json['refundStatus']),
+      refundReason: _optionalString(json['refundReason']),
+      refundedAt: _toDate(json['refundedAt']),
+      lastFailure: failure is Map ? Map<String, dynamic>.from(failure) : null,
     );
   }
 
@@ -108,18 +168,34 @@ class PaymentModel {
       'method': method,
       'payer': payer,
       'payeeVpa': payeeVpa,
+      'currency': currency,
+      'razorpayOrderId': razorpayOrderId,
+      'razorpayPaymentId': razorpayPaymentId,
+      'providerMethod': providerMethod,
+      'feeWaived': feeWaived,
       'status': status.value,
       'submittedAt': Timestamp.fromDate(submittedAt),
       'verifiedAt': verifiedAt != null ? Timestamp.fromDate(verifiedAt!) : null,
       'verifiedBy': verifiedBy,
       'note': note,
+      'paidAt': paidAt != null ? Timestamp.fromDate(paidAt!) : null,
+      'refundId': refundId,
+      'refundStatus': refundStatus,
+      'refundReason': refundReason,
+      'refundedAt': refundedAt != null ? Timestamp.fromDate(refundedAt!) : null,
+      'lastFailure': lastFailure,
     };
   }
 
+  /// Legacy rejected state of the removed manual UPI flow.
   bool get isRejected => status == PaymentStatus.rejected;
 
-  /// A zero-percent booking stores `waived` as both method and reference.
-  bool get isWaived => method == 'waived' || reference == 'waived';
+  /// A zero-percent booking stores `waived` as its method.
+  bool get isWaived => method == 'waived' || reference == 'waived' || feeWaived;
+
+  bool get isRefunded => status == PaymentStatus.refunded;
+
+  bool get isPaid => status == PaymentStatus.verified;
 }
 
 /// Reads a Firestore timestamp defensively — a missing or malformed value

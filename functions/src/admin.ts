@@ -1169,8 +1169,11 @@ export async function deleteUserEverywhere(uid: string): Promise<void> {
       .orderBy('__name__'),
   );
 
-  // The payment records, so the admin payments list does not keep showing
-  // entries for requests that no longer exist.
+  // The payment records of the deleted account. Razorpay order mappings are
+  // server-only routing data which still carry the account ids: a late
+  // payment for a deleted account must not be applied to a booking, so the
+  // mapping is removed and any captured payment is refunded through the
+  // unknown-order path.
   await deleteWhere(() =>
     db.collection('payments')
       .where('studentId', '==', uid)
@@ -1182,6 +1185,45 @@ export async function deleteUserEverywhere(uid: string): Promise<void> {
       .where('ownerId', '==', uid)
       .orderBy('__name__'),
   );
+
+  await deleteWhere(() =>
+    db.collection('razorpayOrders')
+      .where('studentId', '==', uid)
+      .orderBy('__name__'),
+  );
+
+  await deleteWhere(() =>
+    db.collection('razorpayOrders')
+      .where('ownerId', '==', uid)
+      .orderBy('__name__'),
+  );
+
+  // Refund records are keyed by the Razorpay payment id and may still have
+  // to be retried, so the ones of this account are kept but stripped of
+  // personal ids. Processed records are removed entirely.
+  for (const field of ['studentId', 'ownerId'] as const) {
+    const refunds = await db
+      .collection('paymentRefunds')
+      .where(field, '==', uid)
+      .get();
+    for (const refund of refunds.docs) {
+      const data = refund.data() as Record<string, any>;
+      if (String(data.state || '') === 'pending') {
+        await refund.ref.set(
+          {
+            requestId: '',
+            studentId: '',
+            ownerId: '',
+            roomId: '',
+            updatedAt: firestore.FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
+      } else {
+        await refund.ref.delete();
+      }
+    }
+  }
 
   // Keep the deterministic payment-reference locks (so the same reference
   // cannot be replayed), but remove the plaintext transaction reference from
@@ -2640,16 +2682,15 @@ export const adminReviewRequest = callableHttps.onCall(async (data, context) => 
     // go back to `pending` even when the admin had already marked it as
     // paid. The payment history would silently disappear.
     //
-    // And it may not be rejected either: the room, the invoice and the
-    // payment of an active booking are only released together — by
-    // rejecting the **payment** (`verifyPayment`), which does the whole
-    // rollback in one transaction.
+    // And it may not be declined either: the room, the invoice and the
+    // payment of an active booking are released through the room-availability
+    // path, never by rewriting the request here.
     // -------------------------------------------------------------------
     if (isActiveBookingStatus(String(request.status || ''))) {
       if (!approve) {
         throw new functions.https.HttpsError(
           'failed-precondition',
-          'This booking is already active — reject its payment instead',
+          'This booking is already active and can no longer be declined here',
         );
       }
       return { request, alreadyActive: true };
@@ -2682,45 +2723,31 @@ export const adminReviewRequest = callableHttps.onCall(async (data, context) => 
 
     if (approve) {
       // -------------------------------------------------------------------
-      // A booking is activated by **verifying its payment** only.
+      // A booking is activated only by its captured payment.
       //
-      // The old admin-review path could create the invoice and increment
-      // the occupancy without checking that any money had arrived. That
-      // made a second, independent activation path and allowed a request
-      // with a fake payment to become a tenancy.
-      //
-      // `verifyPayment` is the single activation transition. This function
-      // remains as an idempotent acknowledgement for bookings that are
-      // already active and as the rejection path for a request that has
-      // not been paid.
+      // The Razorpay settlement transaction (`verifyRazorpayPayment` or the
+      // `razorpayWebhook`) is the single activation transition: it creates
+      // the invoice, moves the request to `adminReviewed` and increments the
+      // occupancy together. There is no administrator approval step any
+      // more, so an open request cannot be activated from this function.
       // -------------------------------------------------------------------
-      if (request.advancePaymentStatus !== 'verified') {
-        throw new functions.https.HttpsError(
-          'failed-precondition',
-          'Verify the platform fee payment first — the booking is activated when the payment is verified',
-        );
-      }
-
-      // A verified payment normally activates the request in
-      // `verifyPayment`. Reaching this point means the request is in an
-      // inconsistent legacy state; refuse it instead of creating a second
-      // activation path.
       throw new functions.https.HttpsError(
         'failed-precondition',
-        'Use the Verify Payment action to activate this booking',
+        'Bookings are confirmed automatically when the platform fee is paid. No admin approval is needed.',
       );
     } else {
       const paymentStatus = paymentSnapshot.exists
         ? String(paymentSnapshot.get('status') || '')
         : '';
+      // A pending or failed checkout does not block a decline: if the payer
+      // completes it afterwards, the payment is refunded automatically.
       if (
         paymentAlreadyMade(request) ||
-        paymentStatus === 'submitted' ||
         paymentStatus === 'verified'
       ) {
         throw new functions.https.HttpsError(
           'failed-precondition',
-          'A payment is waiting for verification — reject the payment instead',
+          'A payment has already been made for this booking — it cannot be declined',
         );
       }
 

@@ -22,6 +22,7 @@ import crypto from 'node:crypto';
 import { accessToken as cliAccessToken, refreshWithFirebaseCli } from './firebase_cli_token.mjs';
 
 import { appCheckHeaders, assertAppCheckConfigured } from './app_check.mjs';
+import { callableRequestBody } from './callable_envelope.mjs';
 import { prepareVerifiedPhoneIdentity } from './live_test_identity.mjs';
 
 const KEY = 'AIzaSyDXm8VBnXgwKHajc-0GRwVHb5mk95agIUM';
@@ -73,7 +74,7 @@ async function callable(name, data = {}) {
       Authorization: `Bearer ${token}`,
       'Content-Type': 'application/json',
     }),
-    body: JSON.stringify({ data }),
+    body: JSON.stringify(callableRequestBody(data)),
   });
   const text = await res.text();
   let json;

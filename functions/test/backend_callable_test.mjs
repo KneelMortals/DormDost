@@ -11,10 +11,13 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import crypto from 'node:crypto';
+import { startMockRazorpay } from './mock_razorpay_server.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
 const require = createRequire(import.meta.url);
+
+let mockRazorpay = null;
 
 const PORT = process.argv[2] || '8181';
 const PROJECT = process.argv[3] || 'demo-stayserve-backend';
@@ -51,9 +54,10 @@ const {
   notifyUser,
 } = require(path.join(ROOT, 'lib', 'requests.js'));
 const {
-  createUpiPayment,
-  submitPayment,
-  verifyPayment,
+  createRazorpayOrder,
+  verifyRazorpayPayment,
+  razorpayWebhook,
+  retryPendingRazorpayRefunds,
 } = require(path.join(ROOT, 'lib', 'payments.js'));
 const {
   getConversationInteractionDetails,
@@ -219,6 +223,94 @@ async function invoke(callable, data, uid, tokenOverrides = {}) {
     rawRequest: {},
     instanceIdToken: null,
   });
+}
+
+function seedCapturedPayment(orderId, options = {}) {
+  return mockRazorpay.issuePayment({
+    orderId,
+    id: options.id,
+    amount: options.amount,
+    status: options.status || 'captured',
+    method: options.method || 'upi',
+  });
+}
+
+function verificationData(requestId, orderId, paymentId, overrides = {}) {
+  return {
+    requestId,
+    razorpayOrderId: orderId,
+    razorpayPaymentId: paymentId,
+    razorpaySignature: mockRazorpay.signCheckout(orderId, paymentId),
+    ...overrides,
+  };
+}
+
+function webhookResponse() {
+  const response = {
+    statusCode: 200,
+    body: undefined,
+    headersSent: false,
+    setHeader() {},
+    getHeader() {
+      return undefined;
+    },
+    on() {
+      return response;
+    },
+    once() {
+      return response;
+    },
+    emit() {
+      return false;
+    },
+    status(code) {
+      response.statusCode = code;
+      return response;
+    },
+    json(payload) {
+      response.body = payload;
+      response.headersSent = true;
+      return response;
+    },
+    send(payload) {
+      response.body = payload;
+      response.headersSent = true;
+      return response;
+    },
+    end(payload) {
+      if (payload !== undefined && response.body === undefined) {
+        response.body = payload;
+      }
+      response.headersSent = true;
+      return response;
+    },
+  };
+  return response;
+}
+
+async function invokeWebhook(event, options = {}) {
+  const rawBody =
+    options.rawBody !== undefined
+      ? Buffer.from(options.rawBody)
+      : Buffer.from(JSON.stringify(event));
+  const signature =
+    options.signature === undefined
+      ? mockRazorpay.signWebhook(rawBody)
+      : options.signature;
+  const headers = {};
+  if (signature !== null) headers['x-razorpay-signature'] = signature;
+  const req = {
+    method: options.method || 'POST',
+    headers,
+    rawBody,
+    body: event,
+    get(name) {
+      return headers[String(name || '').toLowerCase()];
+    },
+  };
+  const response = webhookResponse();
+  await razorpayWebhook(req, response);
+  return { status: response.statusCode, body: response.body };
 }
 
 function emulatorJwt(uid, claims = {}) {
@@ -426,6 +518,7 @@ function testOtpDocumentId(channel, identifier) {
 }
 
 async function reset() {
+  if (mockRazorpay) mockRazorpay.reset();
   // Firestore does not delete subcollections with their parent document, so
   // the messages have to go before the conversation documents.
   const conversations = await db.collection('conversations').get();
@@ -452,6 +545,8 @@ async function reset() {
     'users',
     'joinRequests',
     'payments',
+    'razorpayOrders',
+    'paymentRefunds',
     'commissionInvoices',
     'joinRequestLocks',
     'notifications',
@@ -668,14 +763,15 @@ async function testAdminCanCancelOpenBookingRequests() {
   );
 
   // -------------------------------------------------------------------
-  // An active booking is released through the room-availability path, and
-  // a submitted payment is settled through the payment flow. Neither can
-  // be hidden behind a direct cancellation.
+  // An active booking is released through the room-availability path. A
+  // direct cancellation is refused; a request which only has a pending
+  // Razorpay checkout can still be cancelled (a checkout is not money).
   // -------------------------------------------------------------------
   await reset();
   await seedUser('admin-1', 'admin');
   await seedUser('owner-1', 'owner');
   await seedUser('student-1', 'student');
+  await seedRoom('RM-1', 'owner-1');
   await seedRequest('JRQ-ADMIN-ACTIVE', {
     status: 'adminReviewed',
     advancePaid: true,
@@ -694,33 +790,58 @@ async function testAdminCanCancelOpenBookingRequests() {
 
   await seedRequest('JRQ-ADMIN-PAID', {
     status: 'studentConfirmed',
+    platformFeePayer: 'owner',
   });
-  await db.collection('payments').doc('JRQ-ADMIN-PAID').set({
-    requestId: 'JRQ-ADMIN-PAID',
-    studentId: 'student-1',
-    ownerId: 'owner-1',
-    roomId: 'RM-1',
-    amount: 1500,
-    feePercentage: 30,
-    reference: 'UPI-ADMIN-PAID',
-    method: 'upi',
-    payer: 'owner',
-    feeWaived: false,
-    status: 'submitted',
+  const pendingSession = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-ADMIN-PAID' },
+    'owner-1',
+  );
+  check('the owner started a pending checkout', pendingSession.youPay, true);
+  const cancelledPending = await invoke(
+    cancelJoinRequest,
+    { requestId: 'JRQ-ADMIN-PAID' },
+    'admin-1',
+  );
+  check(
+    'an admin can cancel a request with only a pending Razorpay checkout',
+    cancelledPending.status,
+    'cancelled',
+  );
+  check(
+    'the request with a pending checkout was cancelled',
+    (await db.collection('joinRequests').doc('JRQ-ADMIN-PAID').get()).get('status'),
+    'cancelled',
+  );
+  check(
+    'the pending payment record was not marked verified',
+    (await db.collection('payments').doc('JRQ-ADMIN-PAID').get()).get('status'),
+    'pending',
+  );
+
+  await seedRequest('JRQ-ADMIN-VERIFIED', {
+    status: 'studentConfirmed',
+    advancePaid: true,
+    advancePaymentStatus: 'verified',
+  });
+  await db.collection('payments').doc('JRQ-ADMIN-VERIFIED').set({
+    requestId: 'JRQ-ADMIN-VERIFIED',
+    status: 'verified',
+    method: 'razorpay',
   });
   await expectDenied(
-    'an admin cannot cancel a request with a submitted payment',
+    'an admin cannot cancel a request with a verified payment',
     () =>
       invoke(
         cancelJoinRequest,
-        { requestId: 'JRQ-ADMIN-PAID' },
+        { requestId: 'JRQ-ADMIN-VERIFIED' },
         'admin-1',
       ),
     'failed-precondition',
   );
   check(
-    'the request with a submitted payment stayed open',
-    (await db.collection('joinRequests').doc('JRQ-ADMIN-PAID').get()).get('status'),
+    'the request with a verified payment stayed student-confirmed',
+    (await db.collection('joinRequests').doc('JRQ-ADMIN-VERIFIED').get()).get('status'),
     'studentConfirmed',
   );
 }
@@ -768,7 +889,7 @@ async function testRoleChangeCancelsOwnerSideRequests() {
 }
 
 async function testWaivedPaymentStillRequiresAParty() {
-  section('a waived payment still requires a booking party');
+  section('a fee-waived booking activates immediately and still requires a booking party');
 
   await reset();
   await seedUser('owner-1', 'owner');
@@ -782,132 +903,298 @@ async function testWaivedPaymentStillRequiresAParty() {
   });
 
   await expectDenied(
-    'an outsider cannot submit a waived booking',
+    'an outsider cannot request a waived booking order',
     () =>
-      invoke(submitPayment, {
-        requestId: 'JRQ-WAIVED',
-        reference: '',
-        method: 'upi',
-      }, 'outsider-1'),
+      invoke(
+        createRazorpayOrder,
+        { joinRequestId: 'JRQ-WAIVED' },
+        'outsider-1',
+      ),
   );
   check(
     'the outsider did not create a payment',
     (await db.collection('payments').doc('JRQ-WAIVED').get()).exists,
     false,
   );
-
-  const result = await invoke(submitPayment, {
-    requestId: 'JRQ-WAIVED',
-    reference: '',
-    method: 'upi',
-  }, 'owner-1');
-  check('the owner can submit a waived booking', result.status, 'submitted');
   check(
-    'the waived payment record exists',
-    (await db.collection('payments').doc('JRQ-WAIVED').get()).get('status'),
-    'submitted',
+    'the outsider did not create a Razorpay order',
+    mockRazorpay.state.orderRequests.length,
+    0,
+  );
+
+  const result = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-WAIVED' },
+    'student-1',
+  );
+  check('the waived booking is recognized as fee-free', result.feeWaived, true);
+  check('the waived booking needs no checkout', result.youPay, false);
+  check('the waived booking is confirmed immediately', result.bookingConfirmed, true);
+  check('the waived booking reports a settled fee', result.settled, true);
+  check(
+    'no Razorpay order is created for a waived fee',
+    mockRazorpay.state.orderRequests.length,
+    0,
+  );
+
+  const request = await db.collection('joinRequests').doc('JRQ-WAIVED').get();
+  check('the waived request is active', request.get('status'), 'adminReviewed');
+  check('the waived request does not mark advance paid', request.get('advancePaid'), false);
+  check('the waived request took the platform cut marker', request.get('platformCutTaken'), true);
+  check(
+    'the waived request recorded verified payment status',
+    request.get('advancePaymentStatus'),
+    'verified',
+  );
+  check(
+    'the waived request recorded the waived method',
+    request.get('advancePaymentMethod'),
+    'waived',
+  );
+  const payment = await db.collection('payments').doc('JRQ-WAIVED').get();
+  check('the waived payment record exists as verified', payment.get('status'), 'verified');
+  check('the waived payment record is marked feeWaived', payment.get('feeWaived'), true);
+  check('the waived payment amount is zero', payment.get('amount'), 0);
+  check(
+    'the waived activation occupied the room',
+    (await db.collection('rooms').doc('RM-1').get()).get('currentOccupancy'),
+    1,
+  );
+  const waived = await notificationsFor('JRQ-WAIVED');
+  check(
+    'both parties are told the fee was waived',
+    waived.map((doc) => doc.get('userId')).sort(),
+    ['owner-1', 'student-1'],
+  );
+  check(
+    'the waived confirmation explains that no fee was due',
+    waived.every((doc) =>
+      String(doc.get('body') || '').toLowerCase().includes('no platform fee'),
+    ),
+    true,
+  );
+
+  const second = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-WAIVED' },
+    'student-1',
+  );
+  check('a second call for the waived booking is already settled', second.alreadySettled, true);
+  check(
+    'the waived activation is not applied twice',
+    (await db.collection('rooms').doc('RM-1').get()).get('currentOccupancy'),
+    1,
   );
 }
 
-async function testRejectedPaymentCannotResurrectTerminalRequest() {
-  section('a rejected payment cannot resurrect a terminal request');
+async function testLateCapturedPaymentCannotResurrectCancelledRequest() {
+  section('a captured payment cannot resurrect a cancelled request');
 
   await reset();
-  await seedUser('admin-1', 'admin');
   await seedUser('owner-1', 'owner');
   await seedUser('student-1', 'student');
-  await db.collection('rooms').doc('RM-1').set({
-    roomId: 'RM-1',
-    ownerId: 'owner-1',
-    title: 'Room',
-    monthlyRent: 5000,
-    occupancy: 2,
-    currentOccupancy: 0,
-    status: 'available',
+  await seedRoom('RM-1', 'owner-1');
+  await seedRequest('JRQ-CANCELLED', {
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
   });
-  await seedRequest('JRQ-CANCELLED', { status: 'cancelled' });
-  await db.collection('payments').doc('JRQ-CANCELLED').set({
-    requestId: 'JRQ-CANCELLED',
-    studentId: 'student-1',
-    ownerId: 'owner-1',
-    roomId: 'RM-1',
-    amount: 1500,
-    feePercentage: 30,
-    reference: 'UPI-CANCELLED',
-    method: 'upi',
-    payer: 'owner',
-    feeWaived: false,
-    status: 'submitted',
-  });
+  const session = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-CANCELLED' },
+    'owner-1',
+  );
+  check('the checkout order was created', session.youPay, true);
 
-  await invoke(verifyPayment, {
-    requestId: 'JRQ-CANCELLED',
-    approve: false,
-    note: 'Money did not arrive',
-  }, 'admin-1');
+  await invoke(
+    cancelJoinRequest,
+    { requestId: 'JRQ-CANCELLED' },
+    'student-1',
+  );
+  check(
+    'the student cancelled the request while the checkout was still pending',
+    (await db.collection('joinRequests').doc('JRQ-CANCELLED').get()).get('status'),
+    'cancelled',
+  );
 
-  const request = await db.collection('joinRequests').doc('JRQ-CANCELLED').get();
-  const payment = await db.collection('payments').doc('JRQ-CANCELLED').get();
-  check('the cancelled request stayed cancelled', request.get('status'), 'cancelled');
-  check('the payment was rejected', payment.get('status'), 'rejected');
+  const payment = seedCapturedPayment(session.razorpayOrderId);
+  const result = await invoke(
+    verifyRazorpayPayment,
+    verificationData('JRQ-CANCELLED', session.razorpayOrderId, payment.id),
+    'owner-1',
+  );
+  check('the late payment reports a completed refund', result.status, 'refunded');
+  check('the late payment never confirms the booking', result.bookingConfirmed, false);
+  check(
+    'the cancelled request stayed cancelled',
+    (await db.collection('joinRequests').doc('JRQ-CANCELLED').get()).get('status'),
+    'cancelled',
+  );
+  check(
+    'the cancelled request recorded the refunded payment state',
+    (await db.collection('joinRequests').doc('JRQ-CANCELLED').get()).get('advancePaymentStatus'),
+    'refunded',
+  );
+  const stored = await db.collection('payments').doc('JRQ-CANCELLED').get();
+  check('the late payment record is refunded', stored.get('status'), 'refunded');
+  check('the refund is marked processed', stored.get('refundStatus'), 'processed');
+  check('the refund id is stored', typeof stored.get('refundId'), 'string');
+  check(
+    'the room occupancy was not changed',
+    (await db.collection('rooms').doc('RM-1').get()).get('currentOccupancy'),
+    0,
+  );
+  check(
+    'no invoice was created',
+    (await db.collection('commissionInvoices').get()).size,
+    0,
+  );
+  check(
+    'the mock refund was called once',
+    mockRazorpay.state.refundAttempts.length,
+    1,
+  );
+  check(
+    'the refund used the stable idempotency key',
+    mockRazorpay.state.refundAttempts[0].idempotencyKey,
+    'ssrefund_' + payment.id,
+  );
+  const refundNotices = (await notificationsFor('JRQ-CANCELLED')).filter(
+    (doc) => doc.get('title') === 'Payment refunded',
+  );
+  check(
+    'both parties are told about the automatic refund',
+    refundNotices.length,
+    2,
+  );
 }
 
-async function testMismatchedPaymentCanBeRejectedWithoutChangingRequest() {
-  section('a mismatched payment can be rejected without changing the request');
+async function testOrderMustBelongToTheRequestBeingVerified() {
+  section('a Razorpay order cannot verify or activate another booking');
 
   await reset();
-  await seedUser('admin-1', 'admin');
   await seedUser('owner-1', 'owner');
   await seedUser('student-1', 'student');
-  await seedRequest('JRQ-MISMATCH', { status: 'studentConfirmed' });
-  await db.collection('payments').doc('JRQ-MISMATCH').set({
-    requestId: 'JRQ-MISMATCH',
-    studentId: 'another-student',
-    ownerId: 'owner-1',
-    roomId: 'RM-1',
-    amount: 1500,
-    feePercentage: 30,
-    reference: 'UPI-MISMATCH',
-    method: 'upi',
-    payer: 'owner',
-    feeWaived: false,
-    status: 'submitted',
+  await seedUser('outsider-1', 'student');
+  await seedRoom('RM-1', 'owner-1');
+  await seedRoom('RM-2', 'owner-1');
+  await seedRequest('JRQ-ORDER-A', {
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  await seedRequest('JRQ-ORDER-B', {
+    roomId: 'RM-2',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
   });
 
-  await invoke(verifyPayment, {
-    requestId: 'JRQ-MISMATCH',
-    approve: false,
-  }, 'admin-1');
+  const orderA = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-ORDER-A' },
+    'owner-1',
+  );
+  const orderB = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-ORDER-B' },
+    'owner-1',
+  );
+  const paymentA = seedCapturedPayment(orderA.razorpayOrderId);
 
-  const request = await db.collection('joinRequests').doc('JRQ-MISMATCH').get();
-  const payment = await db.collection('payments').doc('JRQ-MISMATCH').get();
-  check('the mismatched payment was rejected', payment.get('status'), 'rejected');
+  await expectPreconditionMessage(
+    'an order of one booking cannot verify another booking',
+    () =>
+      invoke(
+        verifyRazorpayPayment,
+        verificationData(
+          'JRQ-ORDER-B',
+          orderA.razorpayOrderId,
+          paymentA.id,
+        ),
+        'owner-1',
+      ),
+    'does not belong to this booking',
+  );
   check(
-    'the mismatched payment did not rewrite the request',
-    request.get('status'),
+    'the mismatched order attempt left booking B untouched',
+    (await db.collection('joinRequests').doc('JRQ-ORDER-B').get()).get('status'),
     'studentConfirmed',
   );
+  check(
+    'the mismatched order attempt did not activate booking A either',
+    (await db.collection('joinRequests').doc('JRQ-ORDER-A').get()).get('status'),
+    'studentConfirmed',
+  );
+  check(
+    'the unmatched payment was not settled',
+    (await db.collection('payments').doc('JRQ-ORDER-A').get()).get('status'),
+    'pending',
+  );
+
+  await expectDenied(
+    'an outsider cannot verify a booking payment',
+    () =>
+      invoke(
+        verifyRazorpayPayment,
+        verificationData(
+          'JRQ-ORDER-A',
+          orderA.razorpayOrderId,
+          paymentA.id,
+        ),
+        'outsider-1',
+      ),
+    'permission-denied',
+  );
+  check(
+    'the outsider verification left booking A untouched',
+    (await db.collection('joinRequests').doc('JRQ-ORDER-A').get()).get('status'),
+    'studentConfirmed',
+  );
+
+  const paymentWrongOrder = seedCapturedPayment(orderB.razorpayOrderId, {
+    id: 'pay_MOCK_WRONG_ORDER',
+  });
+  await expectPreconditionMessage(
+    'a payment made against another order cannot verify this order',
+    () =>
+      invoke(
+        verifyRazorpayPayment,
+        verificationData(
+          'JRQ-ORDER-A',
+          orderA.razorpayOrderId,
+          paymentWrongOrder.id,
+        ),
+        'owner-1',
+      ),
+    'does not belong to this booking',
+  );
+  check(
+    'the mismatched payment left booking A student-confirmed',
+    (await db.collection('joinRequests').doc('JRQ-ORDER-A').get()).get('status'),
+    'studentConfirmed',
+  );
+  check(
+    'the mismatched payment was not refunded or settled',
+    mockRazorpay.state.refundAttempts.length,
+    0,
+  );
 }
 
-async function testAlreadyActiveApprovalDoesNotRequireStudentRole() {
-  section('an already-active legacy booking can be acknowledged idempotently');
+async function testLegacyPaidBookingReturnsAlreadySettled() {
+  section('a legacy paid booking acknowledges checkout as already settled');
 
   await reset();
-  await seedUser('admin-1', 'admin');
   await seedUser('owner-1', 'owner');
-  await seedUser('student-1', 'owner');
-  await db.collection('rooms').doc('RM-1').set({
-    roomId: 'RM-1',
-    ownerId: 'owner-1',
-    title: 'Room',
-    monthlyRent: 5000,
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-1', 'owner-1', {
     occupancy: 2,
     currentOccupancy: 1,
     status: 'occupied',
   });
   await seedRequest('JRQ-LEGACY', {
     status: 'adminReviewed',
-    requestId: undefined,
+    advancePaid: true,
+    platformCutTaken: true,
+    advancePaymentStatus: 'verified',
+    invoiceId: 'INV-JRQ-LEGACY',
   });
   await db.collection('payments').doc('JRQ-LEGACY').set({
     requestId: 'JRQ-LEGACY',
@@ -916,23 +1203,40 @@ async function testAlreadyActiveApprovalDoesNotRequireStudentRole() {
     roomId: 'RM-1',
     amount: 1500,
     feePercentage: 30,
-    reference: 'UPI-LEGACY',
-    method: 'upi',
-    payer: 'owner',
-    feeWaived: false,
-    status: 'submitted',
+    method: 'razorpay',
+    status: 'verified',
+    razorpayPaymentId: 'pay_legacy_123',
   });
 
-  await invoke(verifyPayment, {
-    requestId: 'JRQ-LEGACY',
-    approve: true,
-  }, 'admin-1');
-
-  const request = await db.collection('joinRequests').doc('JRQ-LEGACY').get();
-  const room = await db.collection('rooms').doc('RM-1').get();
-  check('the active request stayed active', request.get('status'), 'adminReviewed');
-  check('the legacy request used its document id', request.get('invoiceId'), 'INV-JRQ-LEGACY');
-  check('the occupancy was not counted twice', room.get('currentOccupancy'), 1);
+  const result = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-LEGACY' },
+    'owner-1',
+  );
+  check('the paid booking reports already settled', result.alreadySettled, true);
+  check('the paid booking needs no checkout', result.youPay, false);
+  check('the paid booking reports confirmed', result.bookingConfirmed, true);
+  check('the paid booking returns a zero fee', result.amount, 0);
+  check(
+    'no Razorpay order is created for a settled booking',
+    mockRazorpay.state.orderRequests.length,
+    0,
+  );
+  check(
+    'the legacy request stayed active',
+    (await db.collection('joinRequests').doc('JRQ-LEGACY').get()).get('status'),
+    'adminReviewed',
+  );
+  check(
+    'the legacy request keeps its invoice',
+    (await db.collection('joinRequests').doc('JRQ-LEGACY').get()).get('invoiceId'),
+    'INV-JRQ-LEGACY',
+  );
+  check(
+    'the occupancy was not counted twice',
+    (await db.collection('rooms').doc('RM-1').get()).get('currentOccupancy'),
+    1,
+  );
 }
 
 async function testBanCommitsFirestoreStateBeforeAuth() {
@@ -1850,7 +2154,7 @@ async function testAccountDeletionDoesNotEraseLiveBookings() {
 }
 
 async function testAccountDeletionErasesSettledCancelledBookings() {
-  section('account deletion erases a cancelled booking whose payment was settled');
+  section('account deletion erases settled history and sanitizes Razorpay records');
 
   await reset();
   await seedUser('admin-1', 'admin');
@@ -1872,6 +2176,52 @@ async function testAccountDeletionErasesSettledCancelledBookings() {
     ownerId: 'owner-1',
     status: 'verified',
   });
+  await db.collection('razorpayOrders').doc('order_DELETED_1').set({
+    orderId: 'order_DELETED_1',
+    requestId: 'JRQ-SETTLED',
+    studentId: 'student-1',
+    ownerId: 'owner-1',
+    roomId: 'RM-1',
+    amountPaise: 150000,
+    currency: 'INR',
+  });
+  await db.collection('payments').doc('JRQ-OWNER-ONLY').set({
+    requestId: 'JRQ-OWNER-ONLY',
+    roomId: 'RM-1',
+    studentId: 'someone-else',
+    ownerId: 'owner-1',
+    status: 'refunded',
+  });
+  await db.collection('razorpayOrders').doc('order_DELETED_OWNER').set({
+    orderId: 'order_DELETED_OWNER',
+    requestId: 'JRQ-OWNER-ONLY',
+    studentId: 'someone-else',
+    ownerId: 'owner-1',
+    roomId: 'RM-1',
+    amountPaise: 150000,
+    currency: 'INR',
+  });
+  await db.collection('paymentRefunds').doc('pay_DEL_PENDING').set({
+    paymentId: 'pay_DEL_PENDING',
+    orderId: 'order_DELETED_1',
+    requestId: 'JRQ-SETTLED',
+    studentId: 'student-1',
+    ownerId: 'owner-1',
+    roomId: 'RM-1',
+    state: 'pending',
+    amountPaise: 150000,
+  });
+  await db.collection('paymentRefunds').doc('pay_DEL_PROCESSED').set({
+    paymentId: 'pay_DEL_PROCESSED',
+    orderId: 'order_DELETED_1',
+    requestId: 'JRQ-SETTLED',
+    studentId: 'student-1',
+    ownerId: 'owner-1',
+    roomId: 'RM-1',
+    state: 'processed',
+    refundId: 'rfnd_done_1',
+    amountPaise: 150000,
+  });
 
   const originalUpdateUser = auth.updateUser;
   const originalRevoke = auth.revokeRefreshTokens;
@@ -1884,9 +2234,9 @@ async function testAccountDeletionErasesSettledCancelledBookings() {
     bucket: () => ({ getFiles: async () => [[]] }),
   });
 
-  let result;
+  let studentResult;
   try {
-    result = await invoke(
+    studentResult = await invoke(
       deleteUserCompletely,
       { uid: 'student-1' },
       'admin-1',
@@ -1898,8 +2248,8 @@ async function testAccountDeletionErasesSettledCancelledBookings() {
     storageSdk.getStorage = originalGetStorage;
   }
 
-  check('the deletion completed', result.completed, true);
-  check('the deletion is not blocked', result.blocked, false);
+  check('the student deletion completed', studentResult.completed, true);
+  check('the student deletion is not blocked', studentResult.blocked, false);
   check(
     'the profile of the deleted account is gone',
     (await db.collection('users').doc('student-1').get()).exists,
@@ -1915,15 +2265,89 @@ async function testAccountDeletionErasesSettledCancelledBookings() {
     (await db.collection('payments').doc('JRQ-SETTLED').get()).exists,
     false,
   );
+  check(
+    'the razorpay order mapping of the student was removed',
+    (await db.collection('razorpayOrders').doc('order_DELETED_1').get()).exists,
+    false,
+  );
+  const strippedRefund = await db
+    .collection('paymentRefunds')
+    .doc('pay_DEL_PENDING')
+    .get();
+  check('a pending refund record is kept for retry', strippedRefund.exists, true);
+  check(
+    'the pending refund record drops the request id',
+    strippedRefund.get('requestId'),
+    '',
+  );
+  check(
+    'the pending refund record drops the student id',
+    strippedRefund.get('studentId'),
+    '',
+  );
+  check(
+    'the pending refund record drops the owner id',
+    strippedRefund.get('ownerId'),
+    '',
+  );
+  check(
+    'the pending refund record drops the room id',
+    strippedRefund.get('roomId'),
+    '',
+  );
+  check(
+    'the processed refund record is removed',
+    (await db.collection('paymentRefunds').doc('pay_DEL_PROCESSED').get()).exists,
+    false,
+  );
+
+  // The owner's own deletion removes the payment and Razorpay order mappings
+  // which carry the owner id as well.
+  const originalUpdateUser2 = auth.updateUser;
+  const originalRevoke2 = auth.revokeRefreshTokens;
+  const originalDeleteUser2 = auth.deleteUser;
+  const originalGetStorage2 = storageSdk.getStorage;
+  auth.updateUser = async () => undefined;
+  auth.revokeRefreshTokens = async () => undefined;
+  auth.deleteUser = async () => undefined;
+  storageSdk.getStorage = () => ({
+    bucket: () => ({ getFiles: async () => [[]] }),
+  });
+  let ownerResult;
+  try {
+    ownerResult = await invoke(
+      deleteUserCompletely,
+      { uid: 'owner-1' },
+      'admin-1',
+    );
+  } finally {
+    auth.updateUser = originalUpdateUser2;
+    auth.revokeRefreshTokens = originalRevoke2;
+    auth.deleteUser = originalDeleteUser2;
+    storageSdk.getStorage = originalGetStorage2;
+  }
+  check('the owner deletion completed', ownerResult.completed, true);
+  check(
+    'the owner payment record was removed',
+    (await db.collection('payments').doc('JRQ-OWNER-ONLY').get()).exists,
+    false,
+  );
+  check(
+    'the owner razorpay order mapping was removed',
+    (await db.collection('razorpayOrders').doc('order_DELETED_OWNER').get()).exists,
+    false,
+  );
 }
 
-async function testAccountDeletionStillWaitsForAnUnsettledPayment() {
-  section('account deletion waits for a payment which still has to be settled');
+async function testAccountDeletionNoLongerWaitsForPendingPaymentButWaitsForSettledOne() {
+  section('account deletion ignores pending checkouts but still waits for settled live bookings');
 
   await reset();
   await seedUser('admin-1', 'admin');
   await seedUser('student-1', 'student');
   await seedUser('owner-1', 'owner');
+  // A legacy submitted/rejected payment attempt on a terminal request is
+  // history now: there is no administrator verification queue any more.
   await seedRequest('JRQ-UNSETTLED', {
     status: 'cancelled',
     advancePaid: false,
@@ -1937,22 +2361,95 @@ async function testAccountDeletionStillWaitsForAnUnsettledPayment() {
     ownerId: 'owner-1',
     status: 'submitted',
   });
+  await seedRequest('JRQ-PENDING-CHECKOUT', {
+    status: 'cancelled',
+    advancePaymentStatus: 'pending',
+  });
+  await db.collection('payments').doc('JRQ-PENDING-CHECKOUT').set({
+    requestId: 'JRQ-PENDING-CHECKOUT',
+    roomId: 'RM-1',
+    studentId: 'student-1',
+    ownerId: 'owner-1',
+    status: 'pending',
+    method: 'razorpay',
+    razorpayOrderId: 'order_PENDING_DEL',
+  });
 
-  const result = await invoke(
+  const originalUpdateUser = auth.updateUser;
+  const originalRevoke = auth.revokeRefreshTokens;
+  const originalDeleteUser = auth.deleteUser;
+  const originalGetStorage = storageSdk.getStorage;
+  auth.updateUser = async () => undefined;
+  auth.revokeRefreshTokens = async () => undefined;
+  auth.deleteUser = async () => undefined;
+  storageSdk.getStorage = () => ({
+    bucket: () => ({ getFiles: async () => [[]] }),
+  });
+  let firstDeletion;
+  try {
+    firstDeletion = await invoke(
+      deleteUserCompletely,
+      { uid: 'student-1' },
+      'admin-1',
+    );
+  } finally {
+    auth.updateUser = originalUpdateUser;
+    auth.revokeRefreshTokens = originalRevoke;
+    auth.deleteUser = originalDeleteUser;
+    storageSdk.getStorage = originalGetStorage;
+  }
+  check(
+    'a terminal request with a legacy submitted payment no longer blocks deletion',
+    firstDeletion.blocked,
+    false,
+  );
+  check('the deletion completed', firstDeletion.completed, true);
+  check(
+    'the pending checkout payment was removed with the account',
+    (await db.collection('payments').doc('JRQ-PENDING-CHECKOUT').get()).exists,
+    false,
+  );
+
+  // An open booking with a settled payment still protects live booking data.
+  await reset();
+  await seedUser('admin-1', 'admin');
+  await seedUser('student-1', 'student');
+  await seedUser('owner-1', 'owner');
+  await seedRoom('RM-1', 'owner-1');
+  await seedRequest('JRQ-LIVE-PAID', {
+    status: 'studentConfirmed',
+    advancePaid: true,
+    platformCutTaken: true,
+    advancePaymentStatus: 'verified',
+  });
+  await db.collection('payments').doc('JRQ-LIVE-PAID').set({
+    requestId: 'JRQ-LIVE-PAID',
+    roomId: 'RM-1',
+    studentId: 'student-1',
+    ownerId: 'owner-1',
+    status: 'verified',
+  });
+
+  const secondDeletion = await invoke(
     deleteUserCompletely,
     { uid: 'student-1' },
     'admin-1',
   );
-  check('the deletion is blocked', result.blocked, true);
-  check('the deletion did not complete', result.completed, false);
+  check('the deletion of an account with a settled open booking is blocked', secondDeletion.blocked, true);
+  check('the blocked deletion did not complete', secondDeletion.completed, false);
   check(
     'the profile of the blocked account is kept',
     (await db.collection('users').doc('student-1').get()).exists,
     true,
   );
   check(
-    'the unsettled payment is kept',
-    (await db.collection('payments').doc('JRQ-UNSETTLED').get()).exists,
+    'the settled payment is kept',
+    (await db.collection('payments').doc('JRQ-LIVE-PAID').get()).exists,
+    true,
+  );
+  check(
+    'the live paid request is kept',
+    (await db.collection('joinRequests').doc('JRQ-LIVE-PAID').get()).exists,
     true,
   );
 }
@@ -3690,8 +4187,8 @@ async function testRoomDeletionStopsWhenTheCallerLosesAuthority() {
   check('the request was not cancelled', request.get('status'), 'pending');
 }
 
-async function testPaymentSubmissionUsesTheFreshRequestSnapshot() {
-  section('a payment submission uses the fresh request snapshot');
+async function testOrderCreationUsesTheFreshRequestSnapshot() {
+  section('a Razorpay order uses the fresh request snapshot');
 
   await reset();
   await seedUser('owner-1', 'owner');
@@ -3710,9 +4207,9 @@ async function testPaymentSubmissionUsesTheFreshRequestSnapshot() {
   db.runTransaction = async (updateFunction) => {
     if (!requestUpdated) {
       requestUpdated = true;
-      // This update happens after submitPayment's preliminary read but before
-      // the transaction's own read. The committed payment must use these
-      // fresh terms rather than the stale preliminary snapshot.
+      // This update happens after createRazorpayOrder's preliminary read but
+      // before the transaction's own read. The order must use these fresh
+      // terms rather than the stale preliminary snapshot.
       await requestRef.update({
         monthlyRentAtJoin: 6000,
         commissionPercentageAtJoin: 10,
@@ -3722,14 +4219,11 @@ async function testPaymentSubmissionUsesTheFreshRequestSnapshot() {
     return originalRunTransaction.call(db, updateFunction);
   };
 
+  let result;
   try {
-    await invoke(
-      submitPayment,
-      {
-        requestId: 'JRQ-FRESH',
-        reference: 'UPI-FRESH-TERMS',
-        method: 'upi',
-      },
+    result = await invoke(
+      createRazorpayOrder,
+      { joinRequestId: 'JRQ-FRESH' },
       'owner-1',
     );
   } finally {
@@ -3738,119 +4232,150 @@ async function testPaymentSubmissionUsesTheFreshRequestSnapshot() {
 
   const payment = await db.collection('payments').doc('JRQ-FRESH').get();
   const request = await requestRef.get();
+  check('the checkout uses the fresh amount', result.amount, 600);
+  check('the checkout charges the fresh amount in paise', result.amountPaise, 60000);
+  check(
+    'the Razorpay order was created for the fresh amount',
+    mockRazorpay.state.orderRequests[0].amount,
+    60000,
+  );
   check('the payment records the fresh amount', payment.get('amount'), 600);
   check('the payment records the fresh percentage', payment.get('feePercentage'), 10);
-  check('the request records the fresh amount', request.get('advanceAmount'), 600);
+  check(
+    'the payment references the created order',
+    payment.get('razorpayOrderId'),
+    result.razorpayOrderId,
+  );
   check(
     'the request keeps the fresh agreed percentage',
     request.get('commissionPercentageAtJoin'),
     10,
   );
+  const orderDoc = await db
+    .collection('razorpayOrders')
+    .doc(result.razorpayOrderId)
+    .get();
+  check('the order mapping stores the fresh amount', orderDoc.get('amountPaise'), 60000);
+  check('the order mapping stores the fresh percentage', orderDoc.get('feePercentage'), 10);
 }
 
-async function testMalformedPaymentCannotBeVerified() {
-  section('a malformed payment cannot be verified');
+async function testMalformedPaymentTermsAndAmountsAreRejected() {
+  section('malformed payment terms and provider amounts are rejected');
 
   await reset();
-  await seedUser('admin-1', 'admin');
   await seedUser('owner-1', 'owner');
   await seedUser('student-1', 'student');
-  await seedRequest('JRQ-BAD-AMOUNT', { status: 'studentConfirmed' });
-  await db.collection('rooms').doc('RM-1').set({
-    roomId: 'RM-1',
-    ownerId: 'owner-1',
-    title: 'Room',
-    monthlyRent: 5000,
-    occupancy: 2,
-    currentOccupancy: 0,
-    status: 'available',
+  await seedRoom('RM-1', 'owner-1');
+  await seedRequest('JRQ-BAD-AMOUNT', {
+    status: 'studentConfirmed',
+    monthlyRentAtJoin: 'not-a-number',
+    commissionPercentageAtJoin: 30,
+    platformFeePayer: 'owner',
   });
-  await db.collection('payments').doc('JRQ-BAD-AMOUNT').set({
-    requestId: 'JRQ-BAD-AMOUNT',
-    studentId: 'student-1',
-    ownerId: 'owner-1',
-    roomId: 'RM-1',
-    // The amount is malformed and must not be treated as a waived fee.
-    amount: 'not-a-number',
-    feePercentage: 30,
-    reference: 'UPI-BAD-AMOUNT',
-    method: 'upi',
-    payer: 'owner',
-    feeWaived: false,
-    status: 'submitted',
-  });
-
-  await expectDenied(
-    'a malformed payment amount cannot be verified',
+  await expectPreconditionMessage(
+    'a malformed agreed rent cannot create a Razorpay order',
     () =>
       invoke(
-        verifyPayment,
-        { requestId: 'JRQ-BAD-AMOUNT', approve: true },
-        'admin-1',
+        createRazorpayOrder,
+        { joinRequestId: 'JRQ-BAD-AMOUNT' },
+        'owner-1',
       ),
-    'failed-precondition',
+    'agreed rent',
   );
   check(
-    'the malformed payment stays submitted',
-    (await db.collection('payments').doc('JRQ-BAD-AMOUNT').get()).get('status'),
-    'submitted',
+    'the malformed rent created no payment',
+    (await db.collection('payments').doc('JRQ-BAD-AMOUNT').get()).exists,
+    false,
   );
   check(
-    'the malformed payment does not activate the request',
-    (await db.collection('joinRequests').doc('JRQ-BAD-AMOUNT').get()).get('status'),
-    'studentConfirmed',
+    'the malformed rent created no Razorpay order',
+    mockRazorpay.state.orderRequests.length,
+    0,
   );
 
   await reset();
-  await seedUser('admin-1', 'admin');
   await seedUser('owner-1', 'owner');
   await seedUser('student-1', 'student');
+  await seedRoom('RM-1', 'owner-1');
+  await db.collection('settings').doc('platform').set({
+    commissionPercentage: 20,
+    feePayer: 'owner',
+  });
   await seedRequest('JRQ-BAD-PERCENT', {
     status: 'studentConfirmed',
     commissionPercentageAtJoin: 'not-a-number',
+    platformFeePayer: 'owner',
   });
-  await db.collection('rooms').doc('RM-1').set({
-    roomId: 'RM-1',
-    ownerId: 'owner-1',
-    title: 'Room',
-    monthlyRent: 5000,
-    occupancy: 2,
-    currentOccupancy: 0,
-    status: 'available',
-  });
-  await db.collection('payments').doc('JRQ-BAD-PERCENT').set({
-    requestId: 'JRQ-BAD-PERCENT',
-    studentId: 'student-1',
-    ownerId: 'owner-1',
-    roomId: 'RM-1',
-    amount: 1500,
-    feePercentage: 30,
-    reference: 'UPI-BAD-PERCENT',
-    method: 'upi',
-    payer: 'owner',
-    feeWaived: false,
-    status: 'submitted',
-  });
-
-  await expectDenied(
-    'a malformed commission percentage cannot be verified',
-    () =>
-      invoke(
-        verifyPayment,
-        { requestId: 'JRQ-BAD-PERCENT', approve: true },
-        'admin-1',
-      ),
-    'failed-precondition',
+  const fallback = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-BAD-PERCENT' },
+    'owner-1',
   );
   check(
-    'the malformed percentage does not activate the request',
-    (await db.collection('joinRequests').doc('JRQ-BAD-PERCENT').get()).get('status'),
+    'a malformed percentage falls back to the live platform setting',
+    fallback.feePercentage,
+    20,
+  );
+  check(
+    'the fallback amount is computed from the live setting',
+    fallback.amount,
+    1000,
+  );
+  check(
+    'the fallback order charges the computed amount',
+    mockRazorpay.state.orderRequests[0].amount,
+    100000,
+  );
+
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-1', 'owner-1');
+  await seedRequest('JRQ-BAD-PROVIDER-AMOUNT', {
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  const session = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-BAD-PROVIDER-AMOUNT' },
+    'owner-1',
+  );
+  const wrongAmountPayment = seedCapturedPayment(session.razorpayOrderId, {
+    amount: 100000,
+  });
+  await expectPreconditionMessage(
+    'a provider payment with the wrong amount cannot be verified',
+    () =>
+      invoke(
+        verifyRazorpayPayment,
+        verificationData(
+          'JRQ-BAD-PROVIDER-AMOUNT',
+          session.razorpayOrderId,
+          wrongAmountPayment.id,
+        ),
+        'owner-1',
+      ),
+    'amount does not match',
+  );
+  check(
+    'the wrong-amount payment stays pending in our records',
+    (await db.collection('payments').doc('JRQ-BAD-PROVIDER-AMOUNT').get()).get('status'),
+    'pending',
+  );
+  check(
+    'the wrong-amount payment does not activate the request',
+    (await db.collection('joinRequests').doc('JRQ-BAD-PROVIDER-AMOUNT').get()).get('status'),
     'studentConfirmed',
+  );
+  check(
+    'no refund is sent for a payment we never accepted',
+    mockRazorpay.state.refundAttempts.length,
+    0,
   );
 }
 
-async function testAdminCannotRejectASubmittedPayment() {
-  section('an admin cannot reject a request with a submitted payment');
+async function testAdminReviewCannotApproveUnpaidAndCanDeclinePending() {
+  section('admin review cannot approve an unpaid booking and can decline a pending checkout');
 
   await reset();
   await seedUser('admin-1', 'admin');
@@ -3862,39 +4387,57 @@ async function testAdminCannotRejectASubmittedPayment() {
     platformFeePayer: 'owner',
   });
 
-  await invoke(submitPayment, {
-    requestId: 'JRQ-PAID',
-    reference: 'UPI-PAID',
-    method: 'upi',
-  }, 'owner-1');
-
-  await expectDenied(
-    'the admin review refuses to reject the paid request',
-    () =>
-      invoke(adminReviewRequest, {
-        requestId: 'JRQ-PAID',
-        approve: false,
-        rejectionReason: 'Rejected by mistake',
-      }, 'admin-1'),
-    'failed-precondition',
+  const session = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-PAID' },
+    'owner-1',
   );
+  check('the owner started a pending checkout', session.youPay, true);
 
-  const request = await db.collection('joinRequests').doc('JRQ-PAID').get();
-  const payment = await db.collection('payments').doc('JRQ-PAID').get();
+  await expectPreconditionMessage(
+    'the admin review refuses to activate an unpaid request',
+    () =>
+      invoke(
+        adminReviewRequest,
+        { requestId: 'JRQ-PAID', approve: true },
+        'admin-1',
+      ),
+    'confirmed automatically when the platform fee is paid',
+  );
   check(
-    'the submitted request was not rejected',
-    request.get('status'),
+    'the unpaid request is still awaiting payment',
+    (await db.collection('joinRequests').doc('JRQ-PAID').get()).get('status'),
     'studentConfirmed',
   );
+
+  const declined = await invoke(
+    adminReviewRequest,
+    {
+      requestId: 'JRQ-PAID',
+      approve: false,
+      rejectionReason: 'Rejected by mistake',
+    },
+    'admin-1',
+  );
   check(
-    'the submitted payment is still waiting for verification',
-    payment.get('status'),
-    'submitted',
+    'the admin can decline a request with a pending checkout',
+    declined.status,
+    'rejected',
+  );
+  check(
+    'the declined request was not activated',
+    (await db.collection('joinRequests').doc('JRQ-PAID').get()).get('status'),
+    'rejected',
+  );
+  check(
+    'the pending payment is still pending after the decline',
+    (await db.collection('payments').doc('JRQ-PAID').get()).get('status'),
+    'pending',
   );
 }
 
 async function testPaymentPathsRevalidateRoomAvailability() {
-  section('payment intent and submission revalidate room availability');
+  section('payment order creation revalidates room availability');
 
   await reset();
   await seedUser('owner-1', 'owner');
@@ -3920,7 +4463,7 @@ async function testPaymentPathsRevalidateRoomAvailability() {
 
   for (const testCase of cases) {
     await seedRoom(testCase.id, 'owner-1', testCase.room);
-    const requestId = `JRQ-${testCase.id}`;
+    const requestId = 'JRQ-' + testCase.id;
     await seedRequest(requestId, {
       roomId: testCase.id,
       status: 'studentConfirmed',
@@ -3928,27 +4471,27 @@ async function testPaymentPathsRevalidateRoomAvailability() {
     });
 
     await expectDenied(
-      `${testCase.label} cannot create a payment intent`,
+      testCase.label + ' cannot create a payment order',
       () =>
-        invoke(createUpiPayment, { joinRequestId: requestId }, 'owner-1'),
-      'failed-precondition',
-    );
-    await expectDenied(
-      `${testCase.label} cannot record a payment`,
-      () =>
-        invoke(submitPayment, {
-          requestId,
-          reference: `UPI-${testCase.id}`,
-          method: 'upi',
-        }, 'owner-1'),
+        invoke(createRazorpayOrder, { joinRequestId: requestId }, 'owner-1'),
       'failed-precondition',
     );
     check(
-      `${testCase.label} did not create a payment record`,
+      testCase.label + ' did not create a payment record',
       (await db.collection('payments').doc(requestId).get()).exists,
       false,
     );
+    check(
+      testCase.label + ' did not create a Razorpay order mapping',
+      (await db.collection('razorpayOrders').get()).size,
+      0,
+    );
   }
+  check(
+    'no Razorpay order was created for unavailable rooms',
+    mockRazorpay.state.orderRequests.length,
+    0,
+  );
 }
 
 async function testApprovalAndConfirmationRevalidateTheRoom() {
@@ -3997,7 +4540,7 @@ async function testApprovalAndConfirmationRevalidateTheRoom() {
 }
 
 async function testAccountDeletionFenceBlocksBookingTransitions() {
-  section('the account-deletion fence blocks new booking transitions');
+  section('the account-deletion fence blocks new booking transitions and refunds captured payments');
 
   await reset();
   await seedUser('admin-1', 'admin');
@@ -4028,13 +4571,13 @@ async function testAccountDeletionFenceBlocksBookingTransitions() {
   );
 
   await expectDenied(
-    'a deleting owner cannot receive a new payment submission',
+    'a deleting owner cannot receive a new payment order',
     () =>
-      invoke(submitPayment, {
-        requestId: 'JRQ-FENCED',
-        reference: 'UPI-FENCED',
-        method: 'upi',
-      }, 'student-1'),
+      invoke(
+        createRazorpayOrder,
+        { joinRequestId: 'JRQ-FENCED' },
+        'student-1',
+      ),
     'permission-denied',
   );
   check(
@@ -4042,124 +4585,179 @@ async function testAccountDeletionFenceBlocksBookingTransitions() {
     (await db.collection('payments').doc('JRQ-FENCED').get()).exists,
     false,
   );
-
-  await db.collection('payments').doc('JRQ-FENCED').set({
-    requestId: 'JRQ-FENCED',
-    studentId: 'student-1',
-    ownerId: 'owner-1',
-    roomId: 'RM-1',
-    amount: 1500,
-    feePercentage: 30,
-    reference: 'UPI-FENCED',
-    method: 'upi',
-    payer: 'student',
-    feeWaived: false,
-    status: 'submitted',
-  });
-
-  await expectDenied(
-    'a deleting owner cannot activate a submitted payment',
-    () =>
-      invoke(verifyPayment, {
-        requestId: 'JRQ-FENCED',
-        approve: true,
-      }, 'admin-1'),
-    'permission-denied',
+  check(
+    'the fenced owner did not gain a Razorpay order',
+    mockRazorpay.state.orderRequests.length,
+    0,
   );
+
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-1', 'owner-1');
+  await seedRequest('JRQ-FENCED-PAY', {
+    status: 'studentConfirmed',
+    platformFeePayer: 'student',
+  });
+  const session = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-FENCED-PAY' },
+    'student-1',
+  );
+  await db.collection('users').doc('owner-1').update({ isActive: false });
+  const payment = seedCapturedPayment(session.razorpayOrderId);
+  const result = await invoke(
+    verifyRazorpayPayment,
+    verificationData('JRQ-FENCED-PAY', session.razorpayOrderId, payment.id),
+    'student-1',
+  );
+  check('a captured payment for a fenced owner is refunded', result.status, 'refunded');
+  check('the fenced activation did not confirm the booking', result.bookingConfirmed, false);
   check(
     'the fenced activation did not change the occupancy',
     (await db.collection('rooms').doc('RM-1').get()).get('currentOccupancy'),
     0,
   );
   check(
-    'the fenced payment is still submitted',
-    (await db.collection('payments').doc('JRQ-FENCED').get()).get('status'),
-    'submitted',
+    'the fenced payment record is marked refunded',
+    (await db.collection('payments').doc('JRQ-FENCED-PAY').get()).get('status'),
+    'refunded',
   );
-
-  await invoke(verifyPayment, {
-    requestId: 'JRQ-FENCED',
-    approve: false,
-    note: 'Money did not arrive',
-  }, 'admin-1');
   check(
-    'the payment can still be rejected while the deletion is fenced',
-    (await db.collection('payments').doc('JRQ-FENCED').get()).get('status'),
-    'rejected',
+    'the fenced request recorded the refunded status',
+    (await db.collection('joinRequests').doc('JRQ-FENCED-PAY').get()).get('advancePaymentStatus'),
+    'refunded',
+  );
+  const refundRecord = await db
+    .collection('paymentRefunds')
+    .doc(payment.id)
+    .get();
+  check(
+    'the refund record explains the inactive account',
+    refundRecord.get('reason'),
+    'account_inactive',
   );
 }
 
-async function testPaymentVerificationChecksTheAdminInsideTheTransaction() {
-  section('payment verification checks the live admin inside its transaction');
+async function testRazorpayVerifyChecksSignatureAndCapturedStatus() {
+  section('Razorpay verification checks the signature, order ownership and captured status');
 
   await reset();
-  await seedUser('admin-1', 'admin');
   await seedUser('owner-1', 'owner');
   await seedUser('student-1', 'student');
+  await seedUser('outsider-1', 'student');
   await seedRoom('RM-1', 'owner-1');
-  await seedRequest('JRQ-ADMIN-RACE', { status: 'studentConfirmed' });
-  await db.collection('payments').doc('JRQ-ADMIN-RACE').set({
-    requestId: 'JRQ-ADMIN-RACE',
-    studentId: 'student-1',
-    ownerId: 'owner-1',
-    roomId: 'RM-1',
-    amount: 1500,
-    feePercentage: 30,
-    reference: 'UPI-ADMIN-RACE',
-    method: 'upi',
-    payer: 'owner',
-    feeWaived: false,
-    status: 'submitted',
+  await seedRequest('JRQ-VERIFY-CHECK', {
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
   });
+  const session = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-VERIFY-CHECK' },
+    'owner-1',
+  );
+  const payment = seedCapturedPayment(session.razorpayOrderId);
 
-  const originalRunTransaction = db.runTransaction;
-  let demoted = false;
-  db.runTransaction = async (updateFunction) => {
-    if (!demoted) {
-      demoted = true;
-      // The outside pre-check has already succeeded. The demotion commits
-      // immediately before the protected transaction reads the admin profile.
-      await db.collection('users').doc('admin-1').update({ role: 'student' });
-    }
-    return originalRunTransaction.call(db, updateFunction);
-  };
-
-  try {
-    await expectDenied(
-      'a demoted admin cannot verify the payment',
-      () =>
-        invoke(verifyPayment, {
-          requestId: 'JRQ-ADMIN-RACE',
-          approve: true,
-        }, 'admin-1'),
-      'permission-denied',
-    );
-  } finally {
-    db.runTransaction = originalRunTransaction;
-  }
-
+  await expectPreconditionMessage(
+    'a tampered checkout signature is rejected before contacting Razorpay',
+    () =>
+      invoke(
+        verifyRazorpayPayment,
+        verificationData(
+          'JRQ-VERIFY-CHECK',
+          session.razorpayOrderId,
+          payment.id,
+          { razorpaySignature: 'deadbeef' },
+        ),
+        'owner-1',
+      ),
+    'could not verify this payment',
+  );
   check(
-    'the demoted admin did not activate the request',
-    (await db.collection('joinRequests').doc('JRQ-ADMIN-RACE').get()).get('status'),
+    'the tampered signature did not fetch the payment',
+    mockRazorpay.state.paymentFetchRequests.length,
+    0,
+  );
+  check(
+    'the tampered signature left the payment pending',
+    (await db.collection('payments').doc('JRQ-VERIFY-CHECK').get()).get('status'),
+    'pending',
+  );
+  check(
+    'the tampered signature left the request unconfirmed',
+    (await db.collection('joinRequests').doc('JRQ-VERIFY-CHECK').get()).get('status'),
     'studentConfirmed',
   );
+
+  await expectDenied(
+    'verification requires all payment details',
+    () =>
+      invoke(
+        verifyRazorpayPayment,
+        {
+          requestId: 'JRQ-VERIFY-CHECK',
+          razorpayOrderId: session.razorpayOrderId,
+        },
+        'owner-1',
+      ),
+    'invalid-argument',
+  );
+
+  await expectDenied(
+    'an unknown order id is rejected',
+    () =>
+      invoke(
+        verifyRazorpayPayment,
+        verificationData(
+          'JRQ-VERIFY-CHECK',
+          'order_DOES_NOT_EXIST',
+          payment.id,
+        ),
+        'owner-1',
+      ),
+    'failed-precondition',
+  );
+
+  const authorized = seedCapturedPayment(session.razorpayOrderId, {
+    status: 'authorized',
+  });
+  const captured = await invoke(
+    verifyRazorpayPayment,
+    verificationData(
+      'JRQ-VERIFY-CHECK',
+      session.razorpayOrderId,
+      authorized.id,
+    ),
+    'owner-1',
+  );
+  check('an authorized payment is captured and confirmed', captured.status, 'verified');
+  check('the authorized payment confirms the booking', captured.bookingConfirmed, true);
   check(
-    'the demoted admin did not verify the payment',
-    (await db.collection('payments').doc('JRQ-ADMIN-RACE').get()).get('status'),
-    'submitted',
+    'the verify call captured the authorized payment explicitly',
+    mockRazorpay.state.captureRequests.map((request) => request.paymentId),
+    [authorized.id],
   );
   check(
-    'the demoted admin did not change the occupancy',
+    'the request was activated',
+    (await db.collection('joinRequests').doc('JRQ-VERIFY-CHECK').get()).get('status'),
+    'adminReviewed',
+  );
+  check(
+    'the room occupancy was incremented',
     (await db.collection('rooms').doc('RM-1').get()).get('currentOccupancy'),
-    0,
+    1,
+  );
+  check(
+    'the payment record is verified',
+    (await db.collection('payments').doc('JRQ-VERIFY-CHECK').get()).get('status'),
+    'verified',
   );
 }
 
-async function testPaymentVerificationRejectsAnInvalidRequestRent() {
-  section('payment verification rejects an invalid request rent');
+async function testCapturedPaymentWithMismatchedTermsIsRefunded() {
+  section('a captured payment whose terms no longer match is refunded');
 
   await reset();
-  await seedUser('admin-1', 'admin');
   await seedUser('owner-1', 'owner');
   await seedUser('student-1', 'student');
   await seedRoom('RM-1', 'owner-1');
@@ -4167,38 +4765,105 @@ async function testPaymentVerificationRejectsAnInvalidRequestRent() {
     status: 'studentConfirmed',
     monthlyRentAtJoin: 999,
   });
-  await db.collection('payments').doc('JRQ-BAD-RENT').set({
-    requestId: 'JRQ-BAD-RENT',
+  await expectPreconditionMessage(
+    'an out-of-range agreed rent cannot create a Razorpay order',
+    () =>
+      invoke(
+        createRazorpayOrder,
+        { joinRequestId: 'JRQ-BAD-RENT' },
+        'owner-1',
+      ),
+    'agreed rent',
+  );
+  check(
+    'the invalid rent created no order',
+    mockRazorpay.state.orderRequests.length,
+    0,
+  );
+
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-1', 'owner-1');
+  await seedRequest('JRQ-BAD-TERMS', {
+    status: 'studentConfirmed',
+    monthlyRentAtJoin: 5000,
+    commissionPercentageAtJoin: 30,
+    platformFeePayer: 'owner',
+  });
+  const orderId = 'order_BAD_TERMS';
+  await db.collection('razorpayOrders').doc(orderId).set({
+    orderId,
+    requestId: 'JRQ-BAD-TERMS',
+    studentId: 'student-1',
+    ownerId: 'owner-1',
+    roomId: 'RM-1',
+    amountPaise: 30000,
+    amount: 300,
+    feePercentage: 30,
+    payer: 'owner',
+    currency: 'INR',
+    receipt: 'ss_bad_terms',
+    createdAt: firestore.FieldValue.serverTimestamp(),
+    createdBy: 'owner-1',
+  });
+  await db.collection('payments').doc('JRQ-BAD-TERMS').set({
+    requestId: 'JRQ-BAD-TERMS',
     studentId: 'student-1',
     ownerId: 'owner-1',
     roomId: 'RM-1',
     amount: 300,
     feePercentage: 30,
-    reference: 'UPI-BAD-RENT',
-    method: 'upi',
     payer: 'owner',
+    currency: 'INR',
+    method: 'razorpay',
     feeWaived: false,
-    status: 'submitted',
+    status: 'pending',
+    razorpayOrderId: orderId,
   });
-
-  await expectDenied(
-    'an invalid agreed rent cannot be activated',
-    () =>
-      invoke(verifyPayment, {
-        requestId: 'JRQ-BAD-RENT',
-        approve: true,
-      }, 'admin-1'),
-    'failed-precondition',
+  const payment = seedCapturedPayment(orderId, { amount: 30000 });
+  const result = await invoke(
+    verifyRazorpayPayment,
+    verificationData('JRQ-BAD-TERMS', orderId, payment.id),
+    'owner-1',
   );
+  check('the mismatched payment is refunded', result.status, 'refunded');
+  check('the mismatched payment never confirms the booking', result.bookingConfirmed, false);
   check(
-    'the invalid-rent request was not activated',
-    (await db.collection('joinRequests').doc('JRQ-BAD-RENT').get()).get('status'),
+    'the invalid-terms request was not activated',
+    (await db.collection('joinRequests').doc('JRQ-BAD-TERMS').get()).get('status'),
     'studentConfirmed',
   );
   check(
-    'the invalid-rent payment stays submitted',
-    (await db.collection('payments').doc('JRQ-BAD-RENT').get()).get('status'),
-    'submitted',
+    'the invalid-terms request moved to refunded',
+    (await db.collection('joinRequests').doc('JRQ-BAD-TERMS').get()).get('advancePaymentStatus'),
+    'refunded',
+  );
+  check(
+    'the invalid-terms payment is refunded',
+    (await db.collection('payments').doc('JRQ-BAD-TERMS').get()).get('status'),
+    'refunded',
+  );
+  const refund = await db.collection('paymentRefunds').doc(payment.id).get();
+  check(
+    'the refund record carries the terms_mismatch reason',
+    refund.get('reason'),
+    'terms_mismatch',
+  );
+  check(
+    'the mock refund was sent once',
+    mockRazorpay.state.refundAttempts.length,
+    1,
+  );
+  check(
+    'no invoice was created',
+    (await db.collection('commissionInvoices').get()).size,
+    0,
+  );
+  check(
+    'the occupancy was not changed',
+    (await db.collection('rooms').doc('RM-1').get()).get('currentOccupancy'),
+    0,
   );
 }
 
@@ -4516,15 +5181,11 @@ async function testStudentDeletionFenceIsCheckedInsideTheTransaction() {
 
   try {
     await expectDenied(
-      'a deleting student cannot submit a payment',
+      'a deleting student cannot start a payment checkout',
       () =>
         invoke(
-          submitPayment,
-          {
-            requestId: 'JRQ-STUDENT-FENCE',
-            reference: 'UPI-STUDENT-FENCE',
-            method: 'upi',
-          },
+          createRazorpayOrder,
+          { joinRequestId: 'JRQ-STUDENT-FENCE' },
           'student-1',
         ),
       'permission-denied',
@@ -4537,6 +5198,11 @@ async function testStudentDeletionFenceIsCheckedInsideTheTransaction() {
     'the fenced student did not gain a payment record',
     (await db.collection('payments').doc('JRQ-STUDENT-FENCE').get()).exists,
     false,
+  );
+  check(
+    'the fenced student did not create a Razorpay order',
+    mockRazorpay.state.orderRequests.length,
+    0,
   );
 }
 
@@ -6683,8 +7349,8 @@ async function testChatNotificationIsBoundToOneSentMessage() {
   );
 }
 
-async function testSubmittedPaymentCannotBeReplaced() {
-  section('a submitted payment reference cannot be replaced');
+async function testPendingOrderIsReusedNotReplaced() {
+  section('a pending Razorpay order is reused instead of replaced');
 
   await reset();
   await seedUser('owner-1', 'owner');
@@ -6697,53 +7363,132 @@ async function testSubmittedPaymentCannotBeReplaced() {
     platformFeePayer: 'owner',
   });
 
-  await invoke(
-    submitPayment,
-    {
-      requestId: 'JRQ-SUBMITTED-ONCE',
-      reference: 'UPI-FIRST-REFERENCE',
-      method: 'upi',
-    },
+  const first = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-SUBMITTED-ONCE' },
     'owner-1',
   );
+  check('the first checkout order is created', first.youPay, true);
+  check('one Razorpay order was created', mockRazorpay.state.orderRequests.length, 1);
 
-  await expectDenied(
-    'a second submitted payment is refused',
-    () =>
-      invoke(
-        submitPayment,
-        {
-          requestId: 'JRQ-SUBMITTED-ONCE',
-          reference: 'UPI-SECOND-REFERENCE',
-          method: 'upi',
-        },
-        'owner-1',
-      ),
-    'failed-precondition',
-  );
-
-  const payment = await db
-    .collection('payments')
-    .doc('JRQ-SUBMITTED-ONCE')
-    .get();
-  const request = await db
-    .collection('joinRequests')
-    .doc('JRQ-SUBMITTED-ONCE')
-    .get();
-  check(
-    'the first payment reference was preserved',
-    payment.get('reference'),
-    'UPI-FIRST-REFERENCE',
+  const second = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-SUBMITTED-ONCE' },
+    'owner-1',
   );
   check(
-    'the request keeps the first payment reference',
-    request.get('advancePaymentReference'),
-    'UPI-FIRST-REFERENCE',
+    'a second checkout reuses the pending order',
+    second.razorpayOrderId,
+    first.razorpayOrderId,
   );
   check(
-    'the rejected second reference created no reference lock',
-    (await db.collection('paymentReferences').get()).size,
+    'reusing the pending order does not call Razorpay again',
+    mockRazorpay.state.orderRequests.length,
     1,
+  );
+  check(
+    'only one order mapping exists',
+    (await db.collection('razorpayOrders').get()).size,
+    1,
+  );
+  check(
+    'the payment record keeps the first order id',
+    (await db.collection('payments').doc('JRQ-SUBMITTED-ONCE').get()).get('razorpayOrderId'),
+    first.razorpayOrderId,
+  );
+
+  await db.collection('payments').doc('JRQ-SUBMITTED-ONCE').update({
+    status: 'failed',
+    lastFailure: { paymentId: 'pay_attempt_failed', errorCode: 'BAD_REQUEST_ERROR' },
+  });
+  await db.collection('joinRequests').doc('JRQ-SUBMITTED-ONCE').update({
+    advancePaymentStatus: 'failed',
+  });
+  const retried = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-SUBMITTED-ONCE' },
+    'owner-1',
+  );
+  check(
+    'a retry after a failed attempt reuses the same order',
+    retried.razorpayOrderId,
+    first.razorpayOrderId,
+  );
+  check(
+    'the retry does not create another Razorpay order',
+    mockRazorpay.state.orderRequests.length,
+    1,
+  );
+  check(
+    'the retry re-arms the payment as pending',
+    (await db.collection('payments').doc('JRQ-SUBMITTED-ONCE').get()).get('status'),
+    'pending',
+  );
+  check(
+    'the retry re-arms the request payment status',
+    (await db.collection('joinRequests').doc('JRQ-SUBMITTED-ONCE').get()).get('advancePaymentStatus'),
+    'pending',
+  );
+
+  const payment = seedCapturedPayment(first.razorpayOrderId);
+  await invoke(
+    verifyRazorpayPayment,
+    verificationData('JRQ-SUBMITTED-ONCE', first.razorpayOrderId, payment.id),
+    'owner-1',
+  );
+  const afterPaid = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-SUBMITTED-ONCE' },
+    'owner-1',
+  );
+  check('a paid booking reports already settled', afterPaid.alreadySettled, true);
+  check(
+    'a paid booking never creates a second order',
+    mockRazorpay.state.orderRequests.length,
+    1,
+  );
+
+  // A changed fee agreement no longer matches the stored order and gets a
+  // fresh order.
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-1', 'owner-1');
+  await seedRequest('JRQ-TERMS-CHANGED', {
+    status: 'studentConfirmed',
+    monthlyRentAtJoin: 5000,
+    commissionPercentageAtJoin: 30,
+    platformFeePayer: 'owner',
+  });
+  const oldOrder = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-TERMS-CHANGED' },
+    'owner-1',
+  );
+  await db.collection('joinRequests').doc('JRQ-TERMS-CHANGED').update({
+    monthlyRentAtJoin: 6000,
+    commissionPercentageAtJoin: 10,
+  });
+  const changed = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-TERMS-CHANGED' },
+    'owner-1',
+  );
+  check(
+    'changed terms create a new order',
+    changed.razorpayOrderId !== oldOrder.razorpayOrderId,
+    true,
+  );
+  check('the changed order uses the new amount', changed.amount, 600);
+  check(
+    'two mock orders were created in total',
+    mockRazorpay.state.orderRequests.length,
+    2,
+  );
+  check(
+    'the payment record points at the new order',
+    (await db.collection('payments').doc('JRQ-TERMS-CHANGED').get()).get('razorpayOrderId'),
+    changed.razorpayOrderId,
   );
 }
 
@@ -8432,25 +9177,11 @@ async function testBlocksStopBookingProgressionButAllowClosure() {
   );
 
   await expectDenied(
-    'a blocked party cannot create a payment intent',
+    'a blocked party cannot start a payment checkout',
     () =>
       invoke(
-        createUpiPayment,
+        createRazorpayOrder,
         { joinRequestId: 'JRQ-PAYMENT' },
-        'owner-1',
-      ),
-    'failed-precondition',
-  );
-  await expectDenied(
-    'a blocked party cannot submit a payment',
-    () =>
-      invoke(
-        submitPayment,
-        {
-          requestId: 'JRQ-PAYMENT',
-          reference: 'UPI-BLOCKED',
-          method: 'upi',
-        },
         'owner-1',
       ),
     'failed-precondition',
@@ -8460,13 +9191,17 @@ async function testBlocksStopBookingProgressionButAllowClosure() {
     (await db.collection('payments').doc('JRQ-PAYMENT').get()).exists,
     false,
   );
+  check(
+    'the blocked pair created no Razorpay order',
+    mockRazorpay.state.orderRequests.length,
+    0,
+  );
 }
 
-async function testBlockedPaymentCanStillBeRejectedByTheAdmin() {
-  section('an admin can still reject a submitted payment while the pair is blocked');
+async function testBlockedPairCannotStartCheckoutAndCapturedPaymentIsRefunded() {
+  section('a blocked pair cannot start a checkout and a captured payment is refunded');
 
   await reset();
-  await seedUser('admin-1', 'admin');
   await seedUser('owner-1', 'owner');
   await seedUser('student-1', 'student');
   await seedRoom('RM-PAYMENT-BLOCK', 'owner-1');
@@ -8477,45 +9212,36 @@ async function testBlockedPaymentCanStillBeRejectedByTheAdmin() {
     commissionPercentageAtJoin: 30,
     platformFeePayer: 'owner',
   });
-  await db.collection('payments').doc('JRQ-REJECT-BLOCKED').set({
-    requestId: 'JRQ-REJECT-BLOCKED',
-    studentId: 'student-1',
-    ownerId: 'owner-1',
-    roomId: 'RM-PAYMENT-BLOCK',
-    amount: 1500,
-    feePercentage: 30,
-    reference: 'UPI-REJECT-BLOCKED',
-    method: 'upi',
-    payer: 'owner',
-    feeWaived: false,
-    status: 'submitted',
-  });
   await invoke(
     blockUser,
     { otherUserId: 'owner-1', requestId: 'JRQ-REJECT-BLOCKED' },
     'student-1',
   );
-
-  await invoke(
-    verifyPayment,
-    {
-      requestId: 'JRQ-REJECT-BLOCKED',
-      approve: false,
-      note: 'The money did not arrive',
-    },
-    'admin-1',
+  await expectDenied(
+    'a blocked payer cannot create a checkout order',
+    () =>
+      invoke(
+        createRazorpayOrder,
+        { joinRequestId: 'JRQ-REJECT-BLOCKED' },
+        'owner-1',
+      ),
+    'failed-precondition',
   );
   check(
-    'the admin rejected the blocked payment',
-    (await db.collection('payments').doc('JRQ-REJECT-BLOCKED').get()).get('status'),
-    'rejected',
+    'the blocked pair created no payment record',
+    (await db.collection('payments').doc('JRQ-REJECT-BLOCKED').get()).exists,
+    false,
   );
   check(
-    'the rejected blocked booking was not activated',
-    (await db.collection('joinRequests').doc('JRQ-REJECT-BLOCKED').get()).get('status'),
-    'studentConfirmed',
+    'the blocked pair created no Razorpay order',
+    mockRazorpay.state.orderRequests.length,
+    0,
   );
 
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-PAYMENT-BLOCK', 'owner-1');
   await seedRequest('JRQ-APPROVE-BLOCKED', {
     roomId: 'RM-PAYMENT-BLOCK',
     status: 'studentConfirmed',
@@ -8523,38 +9249,45 @@ async function testBlockedPaymentCanStillBeRejectedByTheAdmin() {
     commissionPercentageAtJoin: 30,
     platformFeePayer: 'owner',
   });
-  await db.collection('payments').doc('JRQ-APPROVE-BLOCKED').set({
-    requestId: 'JRQ-APPROVE-BLOCKED',
-    studentId: 'student-1',
-    ownerId: 'owner-1',
-    roomId: 'RM-PAYMENT-BLOCK',
-    amount: 1500,
-    feePercentage: 30,
-    reference: 'UPI-APPROVE-BLOCKED',
-    method: 'upi',
-    payer: 'owner',
-    feeWaived: false,
-    status: 'submitted',
-  });
-  await expectDenied(
-    'an admin cannot activate a submitted payment while the pair is blocked',
-    () =>
-      invoke(
-        verifyPayment,
-        { requestId: 'JRQ-APPROVE-BLOCKED', approve: true },
-        'admin-1',
-      ),
-    'failed-precondition',
+  const session = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-APPROVE-BLOCKED' },
+    'owner-1',
   );
+  await invoke(
+    blockUser,
+    { otherUserId: 'owner-1', requestId: 'JRQ-APPROVE-BLOCKED' },
+    'student-1',
+  );
+  const payment = seedCapturedPayment(session.razorpayOrderId);
+  const result = await invoke(
+    verifyRazorpayPayment,
+    verificationData('JRQ-APPROVE-BLOCKED', session.razorpayOrderId, payment.id),
+    'owner-1',
+  );
+  check('a captured payment while blocked is refunded', result.status, 'refunded');
+  check('the blocked payment never confirms the booking', result.bookingConfirmed, false);
   check(
-    'the blocked submitted payment was not activated',
+    'the blocked request stays student-confirmed',
     (await db.collection('joinRequests').doc('JRQ-APPROVE-BLOCKED').get()).get('status'),
     'studentConfirmed',
   );
   check(
-    'the blocked submitted payment is still awaiting a decision',
+    'the blocked payment record is refunded',
     (await db.collection('payments').doc('JRQ-APPROVE-BLOCKED').get()).get('status'),
-    'submitted',
+    'refunded',
+  );
+  const refund = await db.collection('paymentRefunds').doc(payment.id).get();
+  check('the refund record records the block reason', refund.get('reason'), 'blocked');
+  check(
+    'the blocked request recorded the refunded payment status',
+    (await db.collection('joinRequests').doc('JRQ-APPROVE-BLOCKED').get()).get('advancePaymentStatus'),
+    'refunded',
+  );
+  check(
+    'the occupancy was not changed',
+    (await db.collection('rooms').doc('RM-PAYMENT-BLOCK').get()).get('currentOccupancy'),
+    0,
   );
 }
 
@@ -13058,6 +13791,16 @@ async function testAutoCloseSweepClosesExpiredUnpaidRequests() {
     requestId: 'JRQ-SWEEP-SUBMITTED-DOC',
     status: 'submitted',
   });
+  await seedRequest('JRQ-SWEEP-VERIFIED', {
+    status: 'studentConfirmed',
+    ownerConfirmedAt: expiredAt,
+    createdAt: oldCreated,
+    advancePaymentStatus: 'verified',
+  });
+  await db.collection('payments').doc('JRQ-SWEEP-VERIFIED').set({
+    requestId: 'JRQ-SWEEP-VERIFIED',
+    status: 'verified',
+  });
   await seedRequest('JRQ-SWEEP-ACTIVE', {
     status: 'adminReviewed',
     ownerConfirmedAt: expiredAt,
@@ -13118,13 +13861,18 @@ async function testAutoCloseSweepClosesExpiredUnpaidRequests() {
     'pending',
   );
   check(
-    'a request with a submitted payment field is protected',
+    'a legacy submitted payment field no longer stops the timeout',
     await statusOf('JRQ-SWEEP-SUBMITTED-FIELD'),
-    'studentConfirmed',
+    'autoClosed',
   );
   check(
-    'a request with a submitted payment document is protected',
+    'a legacy submitted payment document no longer stops the timeout',
     await statusOf('JRQ-SWEEP-SUBMITTED-DOC'),
+    'autoClosed',
+  );
+  check(
+    'a verified payment document protects its request',
+    await statusOf('JRQ-SWEEP-VERIFIED'),
     'studentConfirmed',
   );
   check(
@@ -13311,29 +14059,34 @@ async function testExpiredRequestLazyAutoCloseGuards() {
     ownerConfirmedAt: expiredAt,
     createdAt: oldCreated,
   });
-  await expectDenied(
-    'an expired request cannot create a payment intent',
-    () => invoke(createUpiPayment, { joinRequestId: 'JRQ-LAZY-UPI' }, 'owner-2'),
-    'failed-precondition',
+  await expectPreconditionMessage(
+    'an expired request cannot create a Razorpay order',
+    () => invoke(createRazorpayOrder, { joinRequestId: 'JRQ-LAZY-UPI' }, 'owner-2'),
+    'closed automatically',
   );
   const lazyUpi = await db.collection('joinRequests').doc('JRQ-LAZY-UPI').get();
   check(
-    'the payment-intent attempt closed the request',
+    'the checkout attempt closed the request',
     lazyUpi.get('status'),
     'autoClosed',
   );
   check(
-    'the payment-intent close reason is timeout',
+    'the checkout close reason is timeout',
     lazyUpi.get('autoCloseReason'),
     'timeout',
   );
   check(
-    'no payment intent was stored',
+    'no payment record was stored',
     (await db.collection('payments').doc('JRQ-LAZY-UPI').get()).exists,
     false,
   );
   check(
-    'the payment-intent timeout notified both parties',
+    'no Razorpay order was requested for the expired booking',
+    mockRazorpay.state.orderRequests.length,
+    0,
+  );
+  check(
+    'the checkout timeout notified both parties',
     (await notificationsFor('JRQ-LAZY-UPI')).length,
     2,
   );
@@ -13345,30 +14098,37 @@ async function testExpiredRequestLazyAutoCloseGuards() {
     status: 'studentConfirmed',
     ownerConfirmedAt: expiredAt,
     createdAt: oldCreated,
+    advancePaymentStatus: 'verified',
   });
   await db.collection('payments').doc('JRQ-LAZY-UPI-PROTECTED').set({
     requestId: 'JRQ-LAZY-UPI-PROTECTED',
-    status: 'submitted',
+    status: 'verified',
+    method: 'razorpay',
   });
   const protectedIntent = await invoke(
-    createUpiPayment,
+    createRazorpayOrder,
     { joinRequestId: 'JRQ-LAZY-UPI-PROTECTED' },
     'owner-2',
   );
   check(
-    'a submitted payment still gets a payment response',
-    protectedIntent.youPay,
+    'a verified payment is already settled when checkout is requested',
+    protectedIntent.alreadySettled,
     true,
   );
   check(
-    'a submitted payment protects the request from the lazy timeout',
+    'a verified payment needs no checkout',
+    protectedIntent.youPay,
+    false,
+  );
+  check(
+    'a verified payment protects the request from the lazy timeout',
     (await db.collection('joinRequests').doc('JRQ-LAZY-UPI-PROTECTED').get()).get(
       'status',
     ),
     'studentConfirmed',
   );
 
-  await seedRequest('JRQ-LAZY-SUBMIT', {
+  await seedRequest('JRQ-LAZY-PENDING', {
     roomId: 'RM-SUBMIT',
     ownerId: 'owner-3',
     studentId: 'student-3',
@@ -13376,46 +14136,51 @@ async function testExpiredRequestLazyAutoCloseGuards() {
     ownerConfirmedAt: expiredAt,
     createdAt: oldCreated,
   });
-  await expectDenied(
-    'an expired request cannot submit a late payment',
+  await db.collection('payments').doc('JRQ-LAZY-PENDING').set({
+    requestId: 'JRQ-LAZY-PENDING',
+    studentId: 'student-3',
+    ownerId: 'owner-3',
+    roomId: 'RM-SUBMIT',
+    status: 'pending',
+    method: 'razorpay',
+    razorpayOrderId: 'order_LAZY_ABANDONED',
+  });
+  await expectPreconditionMessage(
+    'an abandoned pending checkout does not protect an expired request',
     () =>
       invoke(
-        submitPayment,
-        {
-          requestId: 'JRQ-LAZY-SUBMIT',
-          reference: 'UPI-LATE',
-          method: 'upi',
-        },
+        createRazorpayOrder,
+        { joinRequestId: 'JRQ-LAZY-PENDING' },
         'owner-3',
       ),
-    'failed-precondition',
+    'closed automatically',
   );
-  const lazySubmit = await db
+  const lazyPending = await db
     .collection('joinRequests')
-    .doc('JRQ-LAZY-SUBMIT')
+    .doc('JRQ-LAZY-PENDING')
     .get();
   check(
-    'the late payment attempt closed the request',
-    lazySubmit.get('status'),
+    'the abandoned checkout request closed as a timeout',
+    lazyPending.get('status'),
     'autoClosed',
   );
   check(
-    'the late payment close reason is timeout',
-    lazySubmit.get('autoCloseReason'),
+    'the abandoned checkout close reason is timeout',
+    lazyPending.get('autoCloseReason'),
     'timeout',
   );
   check(
-    'the late payment was not stored',
-    (await db.collection('payments').doc('JRQ-LAZY-SUBMIT').get()).exists,
-    false,
-  );
-  check(
-    'the late payment timeout notified both parties',
-    (await notificationsFor('JRQ-LAZY-SUBMIT')).length,
+    'the abandoned checkout attempt notified both parties',
+    (await notificationsFor('JRQ-LAZY-PENDING')).length,
     2,
   );
+  check(
+    'the abandoned checkout payment record is left untouched',
+    (await db.collection('payments').doc('JRQ-LAZY-PENDING').get()).get('status'),
+    'pending',
+  );
 
-  await seedRequest('JRQ-LAZY-SUBMIT-NOREF', {
+  await seedRequest('JRQ-LAZY-FAILED', {
     roomId: 'RM-SUBMIT',
     ownerId: 'owner-3',
     studentId: 'student-3',
@@ -13423,24 +14188,24 @@ async function testExpiredRequestLazyAutoCloseGuards() {
     ownerConfirmedAt: expiredAt,
     createdAt: oldCreated,
   });
-  await expectDenied(
-    'an expired request closes even when a late payment has no reference',
+  await db.collection('payments').doc('JRQ-LAZY-FAILED').set({
+    requestId: 'JRQ-LAZY-FAILED',
+    status: 'failed',
+    method: 'razorpay',
+  });
+  await expectPreconditionMessage(
+    'a failed payment attempt closes an expired request on the next checkout attempt',
     () =>
       invoke(
-        submitPayment,
-        { requestId: 'JRQ-LAZY-SUBMIT-NOREF', reference: '', method: 'upi' },
+        createRazorpayOrder,
+        { joinRequestId: 'JRQ-LAZY-FAILED' },
         'owner-3',
       ),
-    'failed-precondition',
+    'closed automatically',
   );
   check(
-    'the reference-less late payment attempt closed the request',
-    (
-      await db
-        .collection('joinRequests')
-        .doc('JRQ-LAZY-SUBMIT-NOREF')
-        .get()
-    ).get('status'),
+    'the failed-payment request closed as a timeout',
+    (await db.collection('joinRequests').doc('JRQ-LAZY-FAILED').get()).get('status'),
     'autoClosed',
   );
 
@@ -13487,10 +14252,9 @@ async function testExpiredRequestLazyAutoCloseGuards() {
 }
 
 async function testRoomTakenAutoCloseOnPaymentVerification() {
-  section('verifying a payment closes other accepted requests when the room fills');
+  section('capturing a payment closes other accepted requests when the room fills');
 
   await reset();
-  await seedUser('admin-1', 'admin');
   await seedUser('owner-1', 'owner');
   await seedUser('student-1', 'student');
   await seedUser('student-2', 'student');
@@ -13500,19 +14264,6 @@ async function testRoomTakenAutoCloseOnPaymentVerification() {
   await seedRoom('RM-OTHER', 'owner-1');
   const minutesAgo = (minutes) =>
     firestore.Timestamp.fromMillis(Date.now() - minutes * 60 * 1000);
-  const submittedPayment = (requestId, studentId, reference) => ({
-    requestId,
-    studentId,
-    ownerId: 'owner-1',
-    roomId: 'RM-ONE',
-    amount: 1500,
-    feePercentage: 30,
-    reference,
-    method: 'upi',
-    payer: 'owner',
-    feeWaived: false,
-    status: 'submitted',
-  });
 
   await seedRequest('JRQ-ROOM-A', {
     roomId: 'RM-ONE',
@@ -13555,16 +14306,27 @@ async function testRoomTakenAutoCloseOnPaymentVerification() {
     createdAt: minutesAgo(6),
     ownerConfirmedAt: minutesAgo(6),
   });
-  await db
-    .collection('payments')
-    .doc('JRQ-ROOM-A')
-    .set(submittedPayment('JRQ-ROOM-A', 'student-1', 'UPI-ROOM-A'));
-  await db
-    .collection('payments')
-    .doc('JRQ-ROOM-C')
-    .set(submittedPayment('JRQ-ROOM-C', 'student-3', 'UPI-ROOM-C'));
 
-  await invoke(verifyPayment, { requestId: 'JRQ-ROOM-A', approve: true }, 'admin-1');
+  const orderA = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-ROOM-A' },
+    'owner-1',
+  );
+  const orderC = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-ROOM-C' },
+    'owner-1',
+  );
+  check('the first checkout order was created', orderA.youPay, true);
+  check('the second checkout order was created', orderC.youPay, true);
+
+  const paymentA = seedCapturedPayment(orderA.razorpayOrderId);
+  const verifiedA = await invoke(
+    verifyRazorpayPayment,
+    verificationData('JRQ-ROOM-A', orderA.razorpayOrderId, paymentA.id),
+    'owner-1',
+  );
+  check('the first captured payment activated its booking', verifiedA.bookingConfirmed, true);
 
   check(
     'the room is now occupied',
@@ -13582,14 +14344,14 @@ async function testRoomTakenAutoCloseOnPaymentVerification() {
   check('the auto-close time is recorded', Boolean(b.get('autoClosedAt')), true);
   const c = await db.collection('joinRequests').doc('JRQ-ROOM-C').get();
   check(
-    'an accepted request with a submitted payment is also closed',
+    'an accepted request with a pending checkout is also closed',
     c.get('status'),
     'autoClosed',
   );
   check(
-    'its submitted payment stays submitted for the admin',
+    'its pending payment record is left pending',
     (await db.collection('payments').doc('JRQ-ROOM-C').get()).get('status'),
-    'submitted',
+    'pending',
   );
   check(
     'an accepted legacy request is closed as well',
@@ -13621,78 +14383,51 @@ async function testRoomTakenAutoCloseOnPaymentVerification() {
     true,
   );
   check(
-    'the request with a submitted payment is also notified',
+    'the request with a pending checkout is also notified',
     (await notificationsFor('JRQ-ROOM-C')).length,
     2,
   );
 
-  await expectPreconditionMessage(
-    'an auto-closed request cannot be activated',
-    () =>
-      invoke(verifyPayment, { requestId: 'JRQ-ROOM-C', approve: true }, 'admin-1'),
-    'reject the payment instead',
+  const paymentC = seedCapturedPayment(orderC.razorpayOrderId);
+  const lateC = await invoke(
+    verifyRazorpayPayment,
+    verificationData('JRQ-ROOM-C', orderC.razorpayOrderId, paymentC.id),
+    'owner-1',
   );
+  check('a captured payment for the auto-closed request is refunded', lateC.status, 'refunded');
+  check('the refunded payment never activates the booking', lateC.bookingConfirmed, false);
   check(
-    'the refused activation left the request auto-closed',
+    'the auto-closed request stays auto-closed',
     (await db.collection('joinRequests').doc('JRQ-ROOM-C').get()).get('status'),
     'autoClosed',
   );
   check(
-    'the refused activation left the payment submitted',
+    'the auto-closed request records the refunded payment state',
+    (await db.collection('joinRequests').doc('JRQ-ROOM-C').get()).get('advancePaymentStatus'),
+    'refunded',
+  );
+  check(
+    'the late payment record is marked refunded',
     (await db.collection('payments').doc('JRQ-ROOM-C').get()).get('status'),
-    'submitted',
+    'refunded',
   );
-
-  await invoke(
-    verifyPayment,
-    {
-      requestId: 'JRQ-ROOM-C',
-      approve: false,
-      note: 'The room was already taken',
-    },
-    'admin-1',
-  );
-  const cRejected = await db
-    .collection('joinRequests')
-    .doc('JRQ-ROOM-C')
+  const cRefund = await db
+    .collection('paymentRefunds')
+    .doc(paymentC.id)
     .get();
   check(
-    'the auto-closed request stays auto-closed after rejecting its payment',
-    cRejected.get('status'),
-    'autoClosed',
+    'the refund records the booking_not_payable reason',
+    cRefund.get('reason'),
+    'booking_not_payable',
   );
+  check('the refund was processed', cRefund.get('state'), 'processed');
   check(
-    'the rejected payment fields are cleared',
-    cRejected.get('advancePaymentStatus'),
-    'rejected',
-  );
-  check('the request is not marked paid', cRejected.get('advancePaid'), false);
-  check(
-    'the platform cut is not taken',
-    cRejected.get('platformCutTaken'),
-    false,
-  );
-  check(
-    'the payment reference is cleared',
-    cRejected.get('advancePaymentReference'),
-    null,
-  );
-  check(
-    'the payment is rejected',
-    (await db.collection('payments').doc('JRQ-ROOM-C').get()).get('status'),
-    'rejected',
-  );
-  const stayedClosed = (await notificationsFor('JRQ-ROOM-C')).filter((doc) =>
-    String(doc.get('body') || '').includes('remains closed'),
-  );
-  check(
-    'both parties are told the closed request remains closed',
-    stayedClosed.length,
-    2,
+    'the room occupancy was not changed by the refunded payment',
+    (await db.collection('rooms').doc('RM-ONE').get()).get('currentOccupancy'),
+    1,
   );
 
   await reset();
-  await seedUser('admin-1', 'admin');
   await seedUser('owner-1', 'owner');
   await seedUser('student-1', 'student');
   await seedUser('student-2', 'student');
@@ -13719,22 +14454,22 @@ async function testRoomTakenAutoCloseOnPaymentVerification() {
     createdAt: minutesAgo(3),
     ownerConfirmedAt: minutesAgo(3),
   });
-  await db
-    .collection('payments')
-    .doc('JRQ-SLOT-A')
-    .set({
-      ...submittedPayment('JRQ-SLOT-A', 'student-1', 'UPI-SLOT-A'),
-      roomId: 'RM-SLOTS',
-    });
-  await db
-    .collection('payments')
-    .doc('JRQ-SLOT-B')
-    .set({
-      ...submittedPayment('JRQ-SLOT-B', 'student-2', 'UPI-SLOT-B'),
-      roomId: 'RM-SLOTS',
-    });
-
-  await invoke(verifyPayment, { requestId: 'JRQ-SLOT-A', approve: true }, 'admin-1');
+  const slotOrderA = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-SLOT-A' },
+    'owner-1',
+  );
+  const slotOrderB = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-SLOT-B' },
+    'owner-1',
+  );
+  const slotPaymentA = seedCapturedPayment(slotOrderA.razorpayOrderId);
+  await invoke(
+    verifyRazorpayPayment,
+    verificationData('JRQ-SLOT-A', slotOrderA.razorpayOrderId, slotPaymentA.id),
+    'owner-1',
+  );
   check(
     'the first payment only fills the first slot',
     (await db.collection('rooms').doc('RM-SLOTS').get()).get('currentOccupancy'),
@@ -13751,7 +14486,12 @@ async function testRoomTakenAutoCloseOnPaymentVerification() {
     'ownerConfirmed',
   );
 
-  await invoke(verifyPayment, { requestId: 'JRQ-SLOT-B', approve: true }, 'admin-1');
+  const slotPaymentB = seedCapturedPayment(slotOrderB.razorpayOrderId);
+  await invoke(
+    verifyRazorpayPayment,
+    verificationData('JRQ-SLOT-B', slotOrderB.razorpayOrderId, slotPaymentB.id),
+    'owner-1',
+  );
   check(
     'the second payment fills the room',
     (await db.collection('rooms').doc('RM-SLOTS').get()).get('currentOccupancy'),
@@ -13860,7 +14600,435 @@ async function testAdminReviewAutoCloseAndNotificationSwitch() {
   );
 }
 
+async function testRazorpayWebhookAndRefundRetry() {
+  section('Razorpay webhook verification, idempotency and refund retries');
+
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-WEBHOOK', 'owner-1');
+  await seedRequest('JRQ-WEBHOOK', {
+    roomId: 'RM-WEBHOOK',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+
+  // Method and configuration guards.
+  const wrongMethod = await invokeWebhook({ event: 'payment.captured' }, { method: 'GET' });
+  check('a non-POST webhook is rejected with 405', wrongMethod.status, 405);
+  check('the method guard reports method_not_allowed', wrongMethod.body.error, 'method_not_allowed');
+
+  const savedWebhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  delete process.env.RAZORPAY_WEBHOOK_SECRET;
+  try {
+    const unconfigured = await invokeWebhook({ event: 'payment.captured' });
+    check('a webhook without a configured secret is unavailable', unconfigured.status, 503);
+    check('the missing secret reports webhook_not_configured', unconfigured.body.error, 'webhook_not_configured');
+  } finally {
+    process.env.RAZORPAY_WEBHOOK_SECRET = savedWebhookSecret;
+  }
+
+  const badSignature = await invokeWebhook(
+    { event: 'payment.captured', payload: {} },
+    { signature: 'not-a-valid-signature' },
+  );
+  check('a bad webhook signature is rejected with 400', badSignature.status, 400);
+  check('the signature failure reports invalid_signature', badSignature.body.error, 'invalid_signature');
+
+  const invalidJson = await invokeWebhook(
+    {},
+    { rawBody: 'not-json' },
+  );
+  check('a signed but malformed webhook body is rejected with 400', invalidJson.status, 400);
+  check('the malformed body reports invalid_payload', invalidJson.body.error, 'invalid_payload');
+
+  const ignored = await invokeWebhook({ event: 'customer.created', payload: {} });
+  check('an unhandled event is acknowledged with 200', ignored.status, 200);
+  check('the unhandled event is marked not handled', ignored.body.handled, false);
+  check('the unhandled event records the reason', ignored.body.reason, 'unhandled_event');
+
+  // Captured payment via webhook activates the booking without a checkout call.
+  const session = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-WEBHOOK' },
+    'owner-1',
+  );
+  const payment = seedCapturedPayment(session.razorpayOrderId);
+  const capturedEvent = (paymentId) => ({
+    event: 'payment.captured',
+    payload: {
+      payment: {
+        entity: {
+          id: paymentId,
+          order_id: session.razorpayOrderId,
+          amount: session.amountPaise,
+          currency: 'INR',
+          status: 'captured',
+          method: 'card',
+        },
+      },
+    },
+  });
+
+  const captured = await invokeWebhook(capturedEvent(payment.id));
+  check('the captured webhook is acknowledged', captured.status, 200);
+  check('the captured webhook settled the payment', captured.body.outcome, 'settled');
+  check(
+    'the captured webhook activated the booking',
+    (await db.collection('joinRequests').doc('JRQ-WEBHOOK').get()).get('status'),
+    'adminReviewed',
+  );
+  check(
+    'the captured webhook incremented the room occupancy',
+    (await db.collection('rooms').doc('RM-WEBHOOK').get()).get('currentOccupancy'),
+    1,
+  );
+  const capturedPayment = await db.collection('payments').doc('JRQ-WEBHOOK').get();
+  check('the payment record is verified', capturedPayment.get('status'), 'verified');
+  check('the webhook marked the verifiedBy as the webhook', capturedPayment.get('verifiedBy'), 'razorpay_webhook');
+  check(
+    'the order mapping is marked paid',
+    (await db.collection('razorpayOrders').doc(session.razorpayOrderId).get()).get('status'),
+    'paid',
+  );
+  const firstNotices = (await notificationsFor('JRQ-WEBHOOK')).length;
+  check('both parties were notified about the confirmation once', firstNotices, 2);
+
+  // Duplicate delivery and the order.paid alias must be idempotent.
+  const duplicate = await invokeWebhook(capturedEvent(payment.id));
+  check('a duplicate captured webhook is acknowledged', duplicate.status, 200);
+  check('the duplicate webhook is recognized as already settled', duplicate.body.outcome, 'already-settled');
+  const orderPaid = await invokeWebhook({
+    event: 'order.paid',
+    payload: {
+      order: { entity: { id: session.razorpayOrderId, amount: session.amountPaise, currency: 'INR' } },
+    },
+  });
+  check('an order.paid webhook without a payment entity is ignored', orderPaid.status, 200);
+  check('the order.paid webhook reports why it was ignored', orderPaid.body.reason, 'no_payment_entity');
+  check(
+    'duplicate deliveries did not activate the booking twice',
+    (await db.collection('rooms').doc('RM-WEBHOOK').get()).get('currentOccupancy'),
+    1,
+  );
+  check(
+    'duplicate deliveries did not notify a second time',
+    (await notificationsFor('JRQ-WEBHOOK')).length,
+    firstNotices,
+  );
+  check(
+    'duplicate deliveries did not create another invoice',
+    (await db.collection('commissionInvoices').get()).size,
+    1,
+  );
+
+  // A second captured payment for the same, already paid, booking is refunded.
+  const duplicatePayment = seedCapturedPayment(session.razorpayOrderId, {
+    id: 'pay_MOCK_DUPLICATE_1',
+  });
+  const duplicateResult = await invokeWebhook(
+    {
+      event: 'payment.captured',
+      payload: {
+        payment: {
+          entity: {
+            id: duplicatePayment.id,
+            order_id: session.razorpayOrderId,
+            amount: session.amountPaise,
+            currency: 'INR',
+            status: 'captured',
+            method: 'upi',
+          },
+        },
+      },
+    },
+  );
+  check('a duplicate captured payment is acknowledged', duplicateResult.status, 200);
+  check('the duplicate captured payment was refunded', duplicateResult.body.outcome, 'refund');
+  const duplicateRefund = await db.collection('paymentRefunds').doc(duplicatePayment.id).get();
+  check('the duplicate payment refund records duplicate_payment', duplicateRefund.get('reason'), 'duplicate_payment');
+  check(
+    'the duplicate payment refund was processed with the mock provider',
+    duplicateRefund.get('state'),
+    'processed',
+  );
+  check(
+    'the verified payment record was not overwritten by the duplicate',
+    (await db.collection('payments').doc('JRQ-WEBHOOK').get()).get('razorpayPaymentId'),
+    payment.id,
+  );
+  check(
+    'the duplicate payment created a refund call',
+    mockRazorpay.state.refundAttempts.length,
+    1,
+  );
+
+  // A failed payment attempt is recorded without blocking a retry.
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-FAIL', 'owner-1');
+  await seedRequest('JRQ-FAIL', {
+    roomId: 'RM-FAIL',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  const failSession = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-FAIL' },
+    'owner-1',
+  );
+  const failedEvent = {
+    event: 'payment.failed',
+    payload: {
+      payment: {
+        entity: {
+          id: 'pay_MOCK_FAILED_1',
+          order_id: failSession.razorpayOrderId,
+          error_code: 'BAD_REQUEST_ERROR',
+          error_description: 'Insufficient funds',
+          error_reason: 'payment_failed',
+          method: 'card',
+        },
+      },
+    },
+  };
+  const failed = await invokeWebhook(failedEvent);
+  check('the failed payment webhook is acknowledged', failed.status, 200);
+  check('the failed payment webhook recorded the attempt', failed.body.outcome, 'failed_recorded');
+  const failedPayment = await db.collection('payments').doc('JRQ-FAIL').get();
+  check('the failed attempt marks the payment as failed', failedPayment.get('status'), 'failed');
+  check(
+    'the failed attempt keeps the original order id',
+    failedPayment.get('razorpayOrderId'),
+    failSession.razorpayOrderId,
+  );
+  check(
+    'the failed attempt stores the provider error code',
+    failedPayment.get('lastFailure').errorCode,
+    'BAD_REQUEST_ERROR',
+  );
+  check(
+    'the failed attempt is mirrored on the request',
+    (await db.collection('joinRequests').doc('JRQ-FAIL').get()).get('advancePaymentStatus'),
+    'failed',
+  );
+  check(
+    'a failed attempt leaves the room and request inactive',
+    (await db.collection('rooms').doc('RM-FAIL').get()).get('currentOccupancy'),
+    0,
+  );
+  const retry = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-FAIL' },
+    'owner-1',
+  );
+  check(
+    'a retry after a failed webhook reuses the same order',
+    retry.razorpayOrderId,
+    failSession.razorpayOrderId,
+  );
+  check(
+    'the retry did not create a new provider order',
+    mockRazorpay.state.orderRequests.length,
+    1,
+  );
+  check(
+    'the retry re-arms the payment to pending',
+    (await db.collection('payments').doc('JRQ-FAIL').get()).get('status'),
+    'pending',
+  );
+
+  // A captured payment for a request which can no longer be activated is
+  // refunded; a provider outage keeps the refund pending for the retry job.
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-RETRY', 'owner-1');
+  await seedRequest('JRQ-RETRY', {
+    roomId: 'RM-RETRY',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  const retrySession = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-RETRY' },
+    'owner-1',
+  );
+  await db.collection('joinRequests').doc('JRQ-RETRY').update({
+    status: 'rejected',
+    rejectionReason: 'No longer available',
+  });
+  mockRazorpay.queueFailure('refund', {
+    status: 503,
+    code: 'SERVER_ERROR',
+    description: 'Mock outage',
+  });
+  const latePayment = seedCapturedPayment(retrySession.razorpayOrderId);
+  const lateEvent = {
+    event: 'payment.captured',
+    payload: {
+      payment: {
+        entity: {
+          id: latePayment.id,
+          order_id: retrySession.razorpayOrderId,
+          amount: retrySession.amountPaise,
+          currency: 'INR',
+          status: 'captured',
+          method: 'upi',
+        },
+      },
+    },
+  };
+  const lateResult = await invokeWebhook(lateEvent);
+  check('a late captured payment is acknowledged even when the refund fails', lateResult.status, 200);
+  check('the late captured payment is recorded as a refund', lateResult.body.outcome, 'refund');
+  const pendingRefund = await db.collection('paymentRefunds').doc(latePayment.id).get();
+  check('the failed refund stays pending for the retry job', pendingRefund.get('state'), 'pending');
+  check('the pending refund records the reason', pendingRefund.get('reason'), 'booking_not_payable');
+  check(
+    'the pending refund records the provider error',
+    String(pendingRefund.get('lastError') || '').length > 0,
+    true,
+  );
+  check(
+    'the late payment record keeps the pending refund status',
+    (await db.collection('payments').doc('JRQ-RETRY').get()).get('refundStatus'),
+    'pending',
+  );
+  check(
+    'the declined request stayed declined',
+    (await db.collection('joinRequests').doc('JRQ-RETRY').get()).get('status'),
+    'rejected',
+  );
+
+  // A refund.created webhook records the provider refund id without marking
+  // the refund processed before the provider confirms it.
+  const createdWebhook = await invokeWebhook({
+    event: 'refund.created',
+    payload: {
+      refund: {
+        entity: {
+          id: 'rfnd_MOCK_CREATED_1',
+          payment_id: latePayment.id,
+          status: 'created',
+        },
+      },
+    },
+  });
+  check('the refund.created webhook is acknowledged', createdWebhook.status, 200);
+  check('the refund.created webhook reports its outcome', createdWebhook.body.outcome, 'refund.created');
+  const createdRefund = await db.collection('paymentRefunds').doc(latePayment.id).get();
+  check('the refund stays pending after refund.created', createdRefund.get('state'), 'pending');
+  check('the refund records the created refund id', createdRefund.get('refundId'), 'rfnd_MOCK_CREATED_1');
+
+  const beforeRetry = mockRazorpay.state.refundAttempts.length;
+  const retried = await retryPendingRazorpayRefunds.run({});
+  check('the refund retry job found the pending refund', retried.processed, 1);
+  check(
+    'the refund retry reused the same idempotency key',
+    mockRazorpay.state.refundAttempts[beforeRetry].idempotencyKey,
+    mockRazorpay.state.refundAttempts[0].idempotencyKey,
+  );
+  check(
+    'the refund retry records the same amount',
+    mockRazorpay.state.refundAttempts[beforeRetry].amount,
+    mockRazorpay.state.refundAttempts[0].amount,
+  );
+  const processedRefund = await db.collection('paymentRefunds').doc(latePayment.id).get();
+  check('the retried refund is now processed', processedRefund.get('state'), 'processed');
+  check('the retried refund has a provider refund id', typeof processedRefund.get('refundId'), 'string');
+  check('the retried refund clears the last error', processedRefund.get('lastError'), null);
+  check(
+    'the payment record is marked refunded and processed',
+    (await db.collection('payments').doc('JRQ-RETRY').get()).get('status'),
+    'refunded',
+  );
+  check(
+    'the payment record carries the processed refund status',
+    (await db.collection('payments').doc('JRQ-RETRY').get()).get('refundStatus'),
+    'processed',
+  );
+  check(
+    'the declined request recorded the refunded payment state',
+    (await db.collection('joinRequests').doc('JRQ-RETRY').get()).get('advancePaymentStatus'),
+    'refunded',
+  );
+  check(
+    'the pending refund notified both parties once',
+    (await notificationsFor('JRQ-RETRY')).filter(
+      (doc) => doc.get('title') === 'Payment refunded',
+    ).length,
+    2,
+  );
+
+  const retryRefundId = processedRefund.get('refundId');
+  const processedWebhook = await invokeWebhook({
+    event: 'refund.processed',
+    payload: {
+      refund: {
+        entity: {
+          id: retryRefundId,
+          payment_id: latePayment.id,
+          status: 'processed',
+        },
+      },
+    },
+  });
+  check('the refund.processed webhook is acknowledged', processedWebhook.status, 200);
+  check('the refund.processed webhook reports its outcome', processedWebhook.body.outcome, 'refund.processed');
+  check(
+    'the processed refund keeps the provider refund id',
+    (await db.collection('paymentRefunds').doc(latePayment.id).get()).get('refundId'),
+    retryRefundId,
+  );
+  check(
+    'the payment record stays processed after the webhook',
+    (await db.collection('payments').doc('JRQ-RETRY').get()).get('refundStatus'),
+    'processed',
+  );
+
+  const once = await retryPendingRazorpayRefunds.run({});
+  check('a second retry job has nothing left to process', once.processed, 0);
+  check(
+    'no additional refund call was made by the second retry',
+    mockRazorpay.state.refundAttempts.length,
+    beforeRetry + 1,
+  );
+  check(
+    'the refund webhooks did not notify the parties again',
+    (await notificationsFor('JRQ-RETRY')).filter(
+      (doc) => doc.get('title') === 'Payment refunded',
+    ).length,
+    2,
+  );
+
+  // A captured payment for an unknown order is recorded as a pending refund
+  // and never throws out of the webhook.
+  const unknown = await invokeWebhook({
+    event: 'payment.captured',
+    payload: {
+      payment: {
+        entity: {
+          id: 'pay_MOCK_UNKNOWN_1',
+          order_id: 'order_MOCK_UNKNOWN_1',
+          amount: 4200,
+          currency: 'INR',
+          status: 'captured',
+          method: 'upi',
+        },
+      },
+    },
+  });
+  check('a captured payment for an unknown order is acknowledged', unknown.status, 200);
+  check('the unknown order payment is refunded', unknown.body.outcome, 'refund');
+  const unknownRefund = await db.collection('paymentRefunds').doc('pay_MOCK_UNKNOWN_1').get();
+  check('the unknown order refund records the unknown_order reason', unknownRefund.get('reason'), 'unknown_order');
+  check('the unknown order refund stays pending after the provider rejects it', unknownRefund.get('state'), 'pending');
+}
+
 async function main() {
+  mockRazorpay = await startMockRazorpay();
   await testPhoneAndGoogleRegistrationIdentities();
   await testUserProfileBootstrapRepairsMalformedFcmDocument();
   await testAuthProfileSyncAndEmailLink();
@@ -13883,22 +15051,23 @@ async function main() {
   await testDirectionalBlocksProtectBothRoles();
   await testBlockBeforeConversationAndDeletionFence();
   await testBlocksStopBookingProgressionButAllowClosure();
-  await testBlockedPaymentCanStillBeRejectedByTheAdmin();
+  await testBlockedPairCannotStartCheckoutAndCapturedPaymentIsRefunded();
   await testOwnerApprovalAndCancellationUseLiveRole();
   await testAdminCanCancelOpenBookingRequests();
   await testRoleChangeCancelsOwnerSideRequests();
   await testWaivedPaymentStillRequiresAParty();
-  await testRejectedPaymentCannotResurrectTerminalRequest();
-  await testMismatchedPaymentCanBeRejectedWithoutChangingRequest();
-  await testAlreadyActiveApprovalDoesNotRequireStudentRole();
-  await testPaymentSubmissionUsesTheFreshRequestSnapshot();
-  await testMalformedPaymentCannotBeVerified();
-  await testAdminCannotRejectASubmittedPayment();
+  await testLateCapturedPaymentCannotResurrectCancelledRequest();
+  await testOrderMustBelongToTheRequestBeingVerified();
+  await testLegacyPaidBookingReturnsAlreadySettled();
+  await testOrderCreationUsesTheFreshRequestSnapshot();
+  await testMalformedPaymentTermsAndAmountsAreRejected();
+  await testAdminReviewCannotApproveUnpaidAndCanDeclinePending();
+  await testRazorpayWebhookAndRefundRetry();
   await testPaymentPathsRevalidateRoomAvailability();
   await testApprovalAndConfirmationRevalidateTheRoom();
   await testAccountDeletionFenceBlocksBookingTransitions();
-  await testPaymentVerificationChecksTheAdminInsideTheTransaction();
-  await testPaymentVerificationRejectsAnInvalidRequestRent();
+  await testRazorpayVerifyChecksSignatureAndCapturedStatus();
+  await testCapturedPaymentWithMismatchedTermsIsRefunded();
   await testAutoCloseSweepClosesExpiredUnpaidRequests();
   await testExpiredRequestLazyAutoCloseGuards();
   await testRoomTakenAutoCloseOnPaymentVerification();
@@ -13942,7 +15111,7 @@ async function main() {
   await testAccountDeletionPreservesPendingRegistrationRollback();
   await testAccountDeletionDoesNotEraseLiveBookings();
   await testAccountDeletionErasesSettledCancelledBookings();
-  await testAccountDeletionStillWaitsForAnUnsettledPayment();
+  await testAccountDeletionNoLongerWaitsForPendingPaymentButWaitsForSettledOne();
   await testAdminDeletionDistinguishesBlockedAndTransientFailures();
   await testScheduledCancellationAndClaimRace();
   await testScheduledDeletionScanLeavesFutureAccountsAlone();
@@ -13972,7 +15141,7 @@ async function main() {
   await testAccountDeletionCancelsAndNotifiesOpenRequests();
   await testDelayedNotificationCannotCrossTheDeletionFence();
   await testChatNotificationIsBoundToOneSentMessage();
-  await testSubmittedPaymentCannotBeReplaced();
+  await testPendingOrderIsReusedNotReplaced();
   await testListingDeletionRemovesOrphanReviews();
   await testPhotoCleanupKeepsAReAddedImage();
   await testListingDeletionPagesRequestsAndKeepsTheirIds();
@@ -13982,6 +15151,8 @@ async function main() {
   await testAvailabilityReleaseRejectsUnauthorizedCallers();
   await testAdminAvailabilityReleaseEndsBookings();
   await testCallableEnvelopeAndVersionGate();
+
+  await mockRazorpay.close();
 
   console.log(`\n${pass} passed, ${fail} failed`);
   if (fail) {

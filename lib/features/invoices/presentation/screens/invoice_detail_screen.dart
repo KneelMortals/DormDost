@@ -138,7 +138,7 @@ class _InvoiceBody extends ConsumerWidget {
             if (invoice.paymentReference != null)
               _row(context, 'Reference', invoice.paymentReference!),
             if (invoice.upiTransactionId != null)
-              _row(context, 'UPI Transaction', invoice.upiTransactionId!),
+              _row(context, 'Transaction ID', invoice.upiTransactionId!),
           ]),
         ],
         const SizedBox(height: AppSpacing.lg),

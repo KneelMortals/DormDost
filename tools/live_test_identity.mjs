@@ -31,6 +31,7 @@ import {
   maskPhoneNumber,
   maskSensitiveText,
 } from './mask_pii.mjs';
+import { callableRequestBody } from './callable_envelope.mjs';
 
 import nodeFs from 'node:fs';
 import os from 'node:os';
@@ -268,7 +269,7 @@ export async function syncVerifiedPhoneProfile({
   const response = await jsonRequest(`${functionsBase}/syncAuthProfile`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ data: {} }),
+    body: JSON.stringify(callableRequestBody({})),
   });
   if (response.status !== 200) {
     throw new Error(

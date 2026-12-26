@@ -170,8 +170,9 @@ DEFAULT_COUNTRY_CODE=91
 TWILIO_ACCOUNT_SID=ACxxxx
 TWILIO_AUTH_TOKEN=xxxx
 TWILIO_FROM_NUMBER=+15551234567
-PLATFORM_UPI_VPA=shauryaprataprai461-2@oksbi
-PLATFORM_UPI_NAME=StayServe
+RAZORPAY_KEY_ID=rzp_test_xxxxxxxxxxxx
+RAZORPAY_KEY_SECRET=xxxxxxxxxxxxxxxxxxxxxxxx
+RAZORPAY_WEBHOOK_SECRET=xxxxxxxxxxxxxxxxxxxxxxxx
 PLATFORM_FEE_PERCENTAGE=30
 ```
 
@@ -181,29 +182,44 @@ PLATFORM_FEE_PERCENTAGE=30
 > `functions:config:set` still works for older runtimes, but `.env` is the
 > supported way on the Functions v2 runtime.
 
-### 3.5 Payment environment variables
+### 3.5 Payment environment variables (Razorpay)
 
-The payment functions build the UPI intent **server side**, so the payee and
-the amount cannot be tampered with by a modified client. Configure them with:
+Razorpay Checkout is available on Android, iOS and web. The server creates the
+Razorpay order from its own fee calculation, so neither the amount nor the
+receiving account can be changed by a modified client. Configure:
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `PLATFORM_UPI_VPA` | `shauryaprataprai461-2@oksbi` | The UPI address that receives **every** payment collected through the app |
-| `PLATFORM_UPI_NAME` | `StayServe` | Payee name shown inside the UPI app |
-| `PLATFORM_FEE_PERCENTAGE` | `30` | Percentage of the monthly rent charged as the platform fee |
+| Variable | Required | Description |
+|----------|----------|-------------|
+| `RAZORPAY_KEY_ID` | yes | Key id from Razorpay Dashboard → Account & Settings → API Keys (`rzp_test_…` or `rzp_live_…`) |
+| `RAZORPAY_KEY_SECRET` | yes | Key secret paired with the key id; used for the REST API and checkout signature verification |
+| `RAZORPAY_WEBHOOK_SECRET` | yes for webhooks | Secret configured on the Razorpay webhook; used to verify `X-Razorpay-Signature` |
+| `PLATFORM_FEE_PERCENTAGE` | no (default `30`) | Fallback percentage of the monthly rent when `settings/platform` has no value |
 
 ```bash
 # functions/.env
-PLATFORM_UPI_VPA=shauryaprataprai461-2@oksbi
-PLATFORM_UPI_NAME=StayServe
+RAZORPAY_KEY_ID=rzp_test_xxxxxxxxxxxx
+RAZORPAY_KEY_SECRET=xxxxxxxxxxxxxxxxxxxxxxxx
+RAZORPAY_WEBHOOK_SECRET=xxxxxxxxxxxxxxxxxxxxxxxx
 PLATFORM_FEE_PERCENTAGE=30
 ```
 
-> **Keep `PLATFORM_UPI_VPA` in sync with `AppConstants.platformUpiVpa`** in
-> `lib/core/constants/app_constants.dart`. The client asserts that the VPA
-> returned by the server matches its own constant and aborts the payment if it
-> does not — a misconfigured server therefore fails loudly instead of
-> silently redirecting the money.
+> `functions/.env` is git-ignored. The three Razorpay values can also be
+> stored in Google Secret Manager and bound to the functions. Never commit
+> real keys.
+
+In the Razorpay Dashboard create a webhook with:
+
+* URL: `https://us-central1-myfirstapp-fa30f52b.cloudfunctions.net/razorpayWebhook`
+* Secret: the same value as `RAZORPAY_WEBHOOK_SECRET`
+* Events: `payment.captured`, `order.paid`, `payment.failed`,
+  `refund.created`, `refund.processed`
+
+Without `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` the server refuses to create
+an order with "Online payments are not available right now. Please try again
+later." — there is no fallback to manual UPI. `RAZORPAY_WEBHOOK_SECRET` is
+checked on every webhook call; an unset secret answers HTTP 503 and a wrong
+signature HTTP 400. The optional `RAZORPAY_API_BASE_URL` exists only for the
+local mock-server tests and must stay unset in production.
 
 ### 3.6 Deploy
 
@@ -227,15 +243,18 @@ Or only the OTP + payment surface, while iterating:
 ```bash
 firebase deploy --only \
   functions:sendOtp,functions:verifyOtp,functions:registerUserRole,functions:completeRegistration,\
-  functions:createUpiPayment,functions:submitPayment,functions:verifyPayment
+  functions:createRazorpayOrder,functions:verifyRazorpayPayment,functions:razorpayWebhook,\
+  functions:retryPendingRazorpayRefunds
 ```
 
 > The `predeploy` hook in `firebase.json` runs `npm --prefix functions run
-> build`, so the TypeScript is compiled automatically. The new composite
-> indexes for the `payments` collection are **required** — without them the
-> admin payments list and the student payments list fail with
-> "The query requires an index". Deploy them with
-> `firebase deploy --only firestore:indexes`.
+> build`, so the TypeScript is compiled automatically. The composite indexes
+> for the `payments` collection are still **required** by the payment-history
+> lists (`studentId`/`ownerId`/`status` + `submittedAt`) — without them
+> those queries fail with "The query requires an index". Deploy them with
+> `firebase deploy --only firestore:indexes`. The new
+> `razorpayOrders` and `paymentRefunds` collections need no composite index
+> (they are read by document id or a single equality filter).
 
 ### 3.7 Firebase App Check (staged rollout)
 
@@ -451,56 +470,82 @@ Auth, the name of the default Hosting site and the messages of the backend.
 
 ### 4.1 What the payment functions do
 
-| Function | Callable | Purpose |
-|----------|----------|---------|
-| `createUpiPayment` | yes | Builds the UPI intent — **the server decides the payee and the amount** |
-| `submitPayment` | yes | Records the UTR the student paid with, in the `submitted` state |
-| `verifyPayment` | yes | **Admin only.** The single place where `advancePaid` becomes `true` |
+| Function | Type | Purpose |
+|----------|------|---------|
+| `createRazorpayOrder` | callable | Creates (or reuses) the server-priced Razorpay order for the configured payer and returns the Checkout session; confirms fee-waived (0 %) bookings immediately |
+| `verifyRazorpayPayment` | callable | Verifies the Checkout signature, fetches the payment from Razorpay, requires a captured payment matching the order, amount and currency, and activates the booking atomically |
+| `razorpayWebhook` | HTTPS request | Verifies `X-Razorpay-Signature` over the raw body; settles captured payments (`payment.captured`, `order.paid`), records failures (`payment.failed`) and tracks refunds (`refund.created`, `refund.processed`) |
+| `retryPendingRazorpayRefunds` | scheduled (every 15 minutes) | Retries refunds that failed at the provider, with the same idempotency key |
 
 The full money and booking flow is:
 
 ```
-student requests room      → joinRequests.status = pending
-owner accepts              → joinRequests.status = ownerConfirmed
-student confirms           → joinRequests.status = studentConfirmed
-payer submits the fee      → payments.status      = submitted
-admin verifies the UTR     → payments.status      = verified
-                             joinRequests.status  = adminReviewed
-                             joinRequests.advancePaid = true (when money is due)
-                             commission invoice created
-                             room currentOccupancy incremented
+student requests room       → joinRequests.status = pending
+owner accepts               → joinRequests.status = ownerConfirmed
+student confirms            → joinRequests.status = studentConfirmed
+payer starts checkout       → createRazorpayOrder
+                              razorpayOrders/{orderId} created
+                              payments.status = pending
+Razorpay captures payment   → verifyRazorpayPayment and/or razorpayWebhook
+                              payments.status = verified
+                              joinRequests.status = adminReviewed
+                              joinRequests.advancePaid = true (when money is due)
+                              commission invoice created
+                              room currentOccupancy incremented
 ```
 
-`adminReviewed` is the joined-room state. **Payment submission alone does not
-activate a booking.** It records a reference for an admin to verify; it does
-not create an invoice, change occupancy or make the room appear in the
-student's joined rooms. `verifyPayment(approve=true)` is the single normal
-activation transition and performs the request, payment, invoice and occupancy
-changes atomically. Rejecting a submitted payment restores the payable state;
-only a legacy booking that was already active releases occupancy when it is
-rejected.
+`adminReviewed` is the internal name of the joined-room state; the app shows
+it as **Confirmed**. There is **no admin payment verification** any more: the
+Admin → Payments verify/reject screen and the server-side approval path are
+gone. `adminReviewRequest` cannot approve an unpaid request ("Bookings are
+confirmed automatically when the platform fee is paid. No admin approval is
+needed."); it remains for declining an unpaid `ownerConfirmed` /
+`studentConfirmed` request and for legacy acknowledgements. An
+`ownerConfirmed` / `studentConfirmed` request whose fee was already settled
+cannot be declined through it.
+
+Both the Checkout result and the webhook converge on the same idempotent
+settlement transaction. A booking is activated only when the captured payment
+is for the expected order, has the expected amount and currency (in paise),
+and the request is still `studentConfirmed`, the room still has a free slot
+and its terms still match. If any check fails after the money was captured
+(another student paid first, the request was cancelled, declined or
+auto-closed, the room disappeared, the account was disabled, the terms
+changed), the payment is recorded as `refunded` and a refund is created at
+Razorpay automatically; failed refund calls are kept in `paymentRefunds` as
+`pending` and retried by `retryPendingRazorpayRefunds`. Duplicate webhook
+deliveries and duplicate Checkout verifications are idempotent.
 
 Security properties:
 
-* The **amount** is recomputed by the server from `monthlyRentAtJoin` — the
-  client cannot choose what it pays.
-* The **payee** comes from `PLATFORM_UPI_VPA` — the client cannot redirect
-  the money to another account.
-* `submitPayment` never marks a payment as paid; it only records the
-  reference in the `submitted` state. A transaction reference may only be used
-  once.
-* `verifyPayment` checks the caller's **live** Firestore administrator
-  profile (`role == admin`, `isActive == true` and a completed registration).
-  A stale `admin` custom claim alone is not sufficient.
+* The **amount** is recomputed by the server from `monthlyRentAtJoin` and the
+  fee percentage snapshot — the client cannot choose what it pays. Razorpay
+  orders are created with the server's own key secret.
+* The **Razorpay order → request** mapping lives in the server-only
+  `razorpayOrders/{orderId}` collection. Clients cannot create, read or modify
+  it, nor the `paymentRefunds/{paymentId}` tracker.
+* `verifyRazorpayPayment` checks the Checkout signature
+  (`HMAC-SHA256(orderId|paymentId, key secret)`), then fetches the payment from
+  Razorpay and requires `captured`, the matching order, and the exact amount
+  and currency. It also requires the caller and the other booking party to
+  have live verified phone identities.
+* `razorpayWebhook` verifies `X-Razorpay-Signature` (HMAC-SHA256 of the raw
+  body with `RAZORPAY_WEBHOOK_SECRET`) before processing; it acknowledges
+  unknown events without changing data.
+* A second captured payment for an already verified booking is refunded; the
+  original verified payment record is never overwritten.
+* `payment.failed` is recorded on the payment and the request but never blocks
+  a retry or the 24-hour auto-close. Pending, failed or legacy `submitted`
+  payments do not block student cancellation, room deletion or account
+  deletion; only a settled (`verified`) payment does.
+* A fee-waived booking (0 % platform fee) is confirmed immediately by
+  `createRazorpayOrder` without calling Razorpay; its payment document uses
+  `method: 'waived'`.
 * `firestore.rules` blocks clients from writing the payment fields on
   `joinRequests` (`advancePaid`, `advanceAmount`, `advancePaymentReference`,
   `advancePaymentMethod`, `advanceUpiTransactionId`, `advancePaidAt`,
-  `advancePaymentStatus`) and makes the `payments` collection
-  write-only for the Cloud Functions.
-* `adminReviewRequest` cannot activate a booking. It is only an idempotent
-  acknowledgement for an already active booking or a rejection path for a
-  request that was never paid.
-
+  `advancePaymentStatus`), denies every client write on `payments`, and denies
+  all reads and writes on `razorpayOrders` and `paymentRefunds`.
 
 ### 4.2 Testing without a delivery provider
 
@@ -600,7 +645,8 @@ firebase deploy --only firestore:rules
 ```
 
 Key collections: `users`, `rooms`, `joinRequests`, `payments`,
-`commissionInvoices`, `notifications`, `conversations` (+ `messages`
+`razorpayOrders`, `paymentRefunds`, `commissionInvoices`,
+`notifications`, `conversations` (+ `messages`
 subcollection), `settings`, `publicSettings`, `roomReviews`, `otpCodes`,
 `otpSendQuota`, `paymentReferences`, `joinRequestLocks`, `system`.
 
@@ -616,20 +662,25 @@ membership. The corresponding work happens in a Cloud Function that checks the
 | `rooms/{roomId}` | create a listing as a **draft** (`status: draft`, `currentOccupancy: 0`), edit the listing fields | the publication of the listing (`status: available`), every other `status` / `currentOccupancy` value, the document **delete** |
 | `joinRequests/{id}` | read own/own-room requests | **everything** — create, update and delete |
 | `payments/{id}` | read own/own-room payments | **everything** — write |
+| `razorpayOrders/{orderId}` | nothing | **everything** — server-only order → request mapping |
+| `paymentRefunds/{paymentId}` | nothing | **everything** — server-only idempotent refund tracker |
 | `commissionInvoices/{id}` | live admin may set `status` + bookkeeping | create, delete, amount, rent, parties |
 | `notifications/{id}` | read own, set the read bookkeeping | create, content, routing, **delete** |
 | `conversations/{id}` | two-party conversations, own messages | the participant list, the conversation id, the creation time |
 
-The callables that replace those client writes:
+The callables (and other server entry points) that replace those client writes:
 
 | Callable | Who may call it | What it does |
 |---|---|---|
 | `publishRoomListing` | live owner of the listing | publishes a finished draft (`status: available`); refuses a draft whose private location is missing or whose photos are not committed |
 | `setRoomListingAvailability` | live owner of the listing | changes `rooms.status` only (never publishes a draft) |
 | `adminSetRoomListingStatus` | live admin | changes `rooms.status` of any listing |
-| `deleteRoomListing` | live owner (own listing) or live admin | cancels the open requests, keeps their history, removes the listing; refuses an active booking or a pending payment |
+| `deleteRoomListing` | live owner (own listing) or live admin | cancels the open requests, keeps their history, removes the listing; refuses an active booking or a settled payment (pending/failed checkouts do not block) |
 | `deleteNotification` | the owner of the notification | removes one notification |
-| `verifyPayment` | live admin | activates the booking (request, payment, invoice, occupancy) atomically |
+| `createRazorpayOrder` | live participant of the request (the configured payer) | creates or reuses the Razorpay order and returns the Checkout session; confirms fee-waived bookings immediately |
+| `verifyRazorpayPayment` | live participant of the request | verifies the Checkout signature and captured payment, activates the booking (request, payment, invoice, occupancy) atomically, or refunds an unpayable captured payment |
+| `razorpayWebhook` | Razorpay (signature-verified HTTPS) | settles captured payments, records failures and tracks refunds |
+| `retryPendingRazorpayRefunds` | scheduler | retries pending refunds with the same idempotency key |
 | `unbanUser` / `banUser` / `revokeUserTokens` | live admin | account state and token revocation |
 
 Every one of them re-reads the profile of the caller, so a demoted or banned
@@ -2015,8 +2066,9 @@ automatically by running a harmless `firebase projects:list` first.
 > method (that only exists in the Admin SDK, which would need a
 > service-account key), so the script cannot force it — sign out and in again.
 >
-> **Only promote an account whose password you control.** An admin can approve
-> bookings, verify payments and read every profile in the project.
+> **Only promote an account whose password you control.** An admin can manage
+> bookings and rooms, configure the platform fee and read every profile in the
+> project.
 
 Check the result with:
 
@@ -2044,16 +2096,19 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
    has a valid token. The Android release build uses Play Integrity, which
    only returns a token for an app which is installed from Google Play, so
    the switch must not be turned on before the Play rollout.
-3. **The UPI VPA is duplicated in two places** — the `PLATFORM_UPI_VPA`
-   environment variable of the Cloud Function and
-   `AppConstants.platformUpiVpa` in the app. The client asserts that both
-   match, so a mismatch fails loudly instead of redirecting money, but the
-   value still has to be updated in both places.
-4. **UPI payment confirmation is admin-mediated.** The app records the
-   transaction reference the user typed in and an admin confirms it; there is
-   no payment-gateway webhook to confirm the money actually arrived
-   automatically. A gateway webhook (e.g. Razorpay/Cashfree) would remove
-   the manual step.
+3. **Live Razorpay credentials still have to be configured before production
+   checkout works.** `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and
+   `RAZORPAY_WEBHOOK_SECRET` must be set in `functions/.env` or Secret
+   Manager, and the webhook URL must be registered in the Razorpay Dashboard
+   with the events listed in §3.5. Without the API keys
+   `createRazorpayOrder` refuses checkout with "Online payments are not
+   available right now", while fee-waived (0 %) bookings still confirm; no
+   manual/UPI fallback exists.
+4. **Razorpay webhook delivery is asynchronous.** The Checkout callback
+   (`verifyRazorpayPayment`) settles the payment immediately, but if the app
+   is killed before it returns, the booking waits for `razorpayWebhook`
+   (`payment.captured` / `order.paid`) or a later retry. Refund calls that
+   fail are retried every 15 minutes by `retryPendingRazorpayRefunds`.
 5. **OTP delivery is not end-to-end encrypted** — the code is hashed at rest
    in Firestore, but it travels over the provider's own channel (email/SMS).
    Consider adding a second factor for admin accounts.
@@ -2070,8 +2125,8 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
    `firebase-tools` still asks for `^7.5.21`; the API which `firebase-tools`
    uses (`tar.create`) is unchanged in 8.x.
 7. **Some end-to-end paths still depend on external services.** The local
-   suite contains 684 Dart/widget tests (2026-12-22), 1003 backend callable
-   state-machine/security checks, 170 Firestore-rules assertions and 30
+   suite contains 715 Dart/widget tests (2026-12-26), 1282 backend callable
+   state-machine/security checks, 294 Firestore-rules assertions and 30
    Storage-rules assertions. The private-location operator CLI has its own
    regression suite. Against production, the deployed-rules check reports 46
    passing assertions and the isolated core-flow smoke test reports 25; both

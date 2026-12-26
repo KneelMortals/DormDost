@@ -24,9 +24,9 @@ export const ACTIVE_BOOKING_STATUSES = [
  * The states of a join request in which the **owner has accepted** it.
  *
  * The owner accepts a request by moving it to `ownerConfirmed`. The student
- * then confirms it (`studentConfirmed`) and payment verification activates
- * the booking (`adminReviewed`). All three mean the same thing for the two
- * features that are built on top of that acceptance:
+ * then confirms it (`studentConfirmed`) and the verified Razorpay payment
+ * activates the booking (`adminReviewed`). All three mean the same thing for
+ * the two features that are built on top of that acceptance:
  *
  *  - the student may **review** the room, and
  *  - the student may see **where** the room is.
@@ -150,13 +150,13 @@ export function ownerHasAccepted(status: string): boolean {
 }
 
 /**
- * Whether a booking has reached a payment state that must be settled by an
- * admin instead of being cancelled by one of the two parties.
+ * Whether the platform fee for a booking has been paid and settled.
  *
- * A submitted reference is not proof that the money arrived, but it is a
- * live payment attempt. The request therefore cannot be cancelled underneath
- * the admin: verification activates it, while rejection restores the payable
- * state.
+ * Only a captured Razorpay payment (or a legacy verified payment) counts.
+ * A pending checkout order, a failed attempt or a refunded payment is not
+ * money in hand: the booking can still be cancelled, declined or closed
+ * automatically while such an attempt exists. If a payment is captured after
+ * the booking closed, the server refunds it automatically.
  *
  * The status alone is not enough: the payment fields are what really matter,
  * and the status is only the summary of them.
@@ -166,7 +166,7 @@ export function paymentAlreadyMade(request: Record<string, any>): boolean {
   if (request.platformCutTaken === true) return true;
 
   const status = String(request.advancePaymentStatus || '');
-  return status === 'submitted' || status === 'verified';
+  return status === 'verified';
 }
 
 /**
@@ -256,9 +256,10 @@ export function paymentDeadlineAnchorMs(
  * Whether a booking request is past its 24-hour payment window and still
  * unpaid.
  *
- * Only accepted, not-yet-active requests with no payment activity qualify.
- * A submitted or verified payment is handled by the administrator and must
- * never be auto-closed by the payment timeout.
+ * Only accepted, not-yet-active requests with no settled payment qualify.
+ * A pending checkout order does not stop the timeout: an abandoned checkout
+ * must not keep a room blocked forever. A captured payment for a request
+ * which was closed in the meantime is refunded automatically.
  */
 export function isRequestExpiredUnpaid(
   request: Record<string, any>,
@@ -274,16 +275,20 @@ export function isRequestExpiredUnpaid(
 }
 
 /**
- * Whether a payment document is still waiting for the administrator (or has
- * already been settled). Such a payment must not be closed by the timeout
- * sweep or by a lazy expiry guard.
+ * Whether a payment document is already settled (verified).
+ *
+ * Pending, failed and refunded checkout attempts are deliberately **not**
+ * awaiting settlement: there is no administrator who has to decide them any
+ * more, so they must not stop the timeout sweep or an expiry guard. A
+ * captured payment for a request which already closed is refunded by the
+ * payment settlement path.
  */
 export function paymentIsAwaitingSettlement(
   payment: Record<string, any> | null | undefined,
 ): boolean {
   if (!payment) return false;
   const status = String(payment.status || '').trim();
-  return status === 'submitted' || status === 'verified';
+  return status === 'verified';
 }
 
 /**
@@ -294,17 +299,12 @@ export function paymentIsAwaitingSettlement(
  *  - An active booking (`adminReviewed`) still occupies a room. It blocks the
  *    deletion until the booking is released.
  *  - A request which is still open (`pending`, `ownerConfirmed`,
- *    `studentConfirmed`) and which carries payment activity still needs an
- *    administrator to settle it. The documents have to survive that decision.
- *  - A **cancelled** or **declined** request whose payment was already
- *    settled is history. The money changed hands, the platform cut was taken
- *    and the booking itself is over — there is nothing left to settle and
- *    nothing live to protect. Such a request must not block the deletion of
- *    the account forever; the deletion removes the request and its payment
- *    record together with the rest of the personal data.
- *  - A cancelled request whose payment is still **submitted** is different:
- *    the administrator has not decided what to do with that money yet, so the
- *    payment still has to be settled before the data may disappear.
+ *    `studentConfirmed`) and which already carries a settled payment still
+ *    needs its booking data protected.
+ *  - A **cancelled** or **declined** request whose payment was settled is
+ *    history. There is no administrator verification queue any more: a
+ *    pending checkout attempt does not block deletion either, because a
+ *    captured payment for a closed booking is refunded automatically.
  */
 export function requestBlocksAccountDeletion(
   request: Record<string, any>,
@@ -318,29 +318,29 @@ export function requestBlocksAccountDeletion(
 
   const terminal = TERMINAL_BOOKING_STATUSES.indexOf(status) >= 0;
   if (terminal) {
-    // Only a payment which is still waiting for its settlement blocks the
-    // deletion of a finished booking.
-    return String(request.advancePaymentStatus || '').trim() === 'submitted';
+    // Terminal requests are history. A late captured payment is refunded
+    // through the payment webhook even if the payment document disappears
+    // with the account.
+    return false;
   }
 
-  // An open request with payment activity still needs a decision.
+  // An open request with a settled payment still protects the booking data.
   return paymentAlreadyMade(request);
 }
 
 /**
  * Whether a payment record still keeps an account from being deleted.
  *
- * A `submitted` payment is waiting for the administrator: it has to be
- * verified or rejected before the booking data may disappear. A `verified`
- * payment is already settled — it is part of the history of a booking which
- * the account deletion removes together with the rest of the personal data.
- * The booking itself is protected by [requestBlocksAccountDeletion], which
- * blocks an account which still owns a live room.
+ * With Razorpay there is no administrator verification queue: pending,
+ * failed and refunded attempts are transient, and a captured payment is
+ * settled automatically. The booking itself is protected by
+ * [requestBlocksAccountDeletion], which blocks an account which still owns a
+ * live room or an open request with a settled payment.
  */
 export function paymentBlocksAccountDeletion(
-  payment: Record<string, any>,
+  _payment: Record<string, any>,
 ): boolean {
-  return String(payment.status || '').trim() === 'submitted';
+  return false;
 }
 
 /**
@@ -367,8 +367,9 @@ const STUDENT_CANCELLABLE_STATUSES = [
  * room: only the room owner or an administrator may end it, and doing so must
  * go through the room-status release path.
  *
- * A payment attempt always blocks a direct cancellation, even in one of the
- * pre-join states above.
+ * Only a **settled** (captured) payment blocks a direct cancellation. A
+ * pending Razorpay checkout can still be abandoned; if the student completes
+ * the payment after cancelling, the server refunds it automatically.
  */
 export function canStudentCancelBooking(
   status: string,

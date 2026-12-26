@@ -198,15 +198,35 @@ void main() {
       );
     });
 
-    test('a request with a submitted payment cannot be cancelled', () {
-      // The payment is recorded as *submitted* the moment the student sends
-      // the reference — from that moment on the money is out.
+    test('a legacy submitted payment does not block cancellation', () {
+      // Manual UPI submissions no longer await an admin; a pending or legacy
+      // payment attempt is not captured money and may still be withdrawn.
       expect(
         request(
           status: JoinRequestStatus.studentConfirmed,
           paymentStatus: PaymentStatus.submitted,
         ).canBeCancelled,
-        isFalse,
+        isTrue,
+      );
+    });
+
+    test('a pending Razorpay checkout does not block cancellation', () {
+      expect(
+        request(
+          status: JoinRequestStatus.studentConfirmed,
+          paymentStatus: PaymentStatus.pending,
+        ).canBeCancelled,
+        isTrue,
+      );
+    });
+
+    test('a failed Razorpay attempt does not block cancellation', () {
+      expect(
+        request(
+          status: JoinRequestStatus.studentConfirmed,
+          paymentStatus: PaymentStatus.failed,
+        ).canBeCancelled,
+        isTrue,
       );
     });
 

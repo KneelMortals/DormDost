@@ -3006,6 +3006,79 @@ async function main() {
     }),
     false,
   );
+
+  // Razorpay order mappings and the refund tracker are server-only state:
+  // neither clients nor administrators may read or write them directly.
+  check(
+    'a student cannot create a Razorpay order mapping',
+    await create(TOKENS.student, 'razorpayOrders', 'order_client', {
+      orderId: string('order_client'),
+      requestId: string('JRQ-TEST-1'),
+    }),
+    false,
+  );
+  check(
+    'an owner cannot read a Razorpay order mapping',
+    await readAllowed(TOKENS.owner, '/razorpayOrders/order_client'),
+    false,
+  );
+  check(
+    'a student cannot list Razorpay order mappings',
+    await call(TOKENS.student, 'GET', '/razorpayOrders'),
+    false,
+  );
+  check(
+    'an administrator cannot read a Razorpay order mapping',
+    await readAllowed(TOKENS.admin, '/razorpayOrders/order_client'),
+    false,
+  );
+  check(
+    'an administrator cannot update a Razorpay order mapping',
+    await update(TOKENS.admin, 'razorpayOrders', 'order_client', {
+      status: string('paid'),
+    }),
+    false,
+  );
+  check(
+    'a student cannot delete a Razorpay order mapping',
+    await call(TOKENS.student, 'DELETE', '/razorpayOrders/order_client'),
+    false,
+  );
+  check(
+    'a student cannot create a refund record',
+    await create(TOKENS.student, 'paymentRefunds', 'pay_client', {
+      paymentId: string('pay_client'),
+      state: string('processed'),
+    }),
+    false,
+  );
+  check(
+    'an owner cannot read a refund record',
+    await readAllowed(TOKENS.owner, '/paymentRefunds/pay_client'),
+    false,
+  );
+  check(
+    'a student cannot list refund records',
+    await call(TOKENS.student, 'GET', '/paymentRefunds'),
+    false,
+  );
+  check(
+    'an administrator cannot read a refund record',
+    await readAllowed(TOKENS.admin, '/paymentRefunds/pay_client'),
+    false,
+  );
+  check(
+    'an administrator cannot update a refund record',
+    await update(TOKENS.admin, 'paymentRefunds', 'pay_client', {
+      state: string('processed'),
+    }),
+    false,
+  );
+  check(
+    'a student cannot delete a refund record',
+    await call(TOKENS.student, 'DELETE', '/paymentRefunds/pay_client'),
+    false,
+  );
   check(
     'student cannot write a room review',
     await create(TOKENS.student, 'roomReviews', 'REV-CLIENT', {

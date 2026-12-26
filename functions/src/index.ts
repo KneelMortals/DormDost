@@ -327,8 +327,14 @@ export {
   rollbackIncompleteRegistration,
 } from './authProfile';
 
-// Platform-fee payments (server-authoritative payee, amount and verification).
-export { createUpiPayment, submitPayment, verifyPayment } from './payments';
+// Platform-fee payments through Razorpay (server-authoritative orders,
+// signature verification, webhook settlement and automatic refunds).
+export {
+  createRazorpayOrder,
+  verifyRazorpayPayment,
+  razorpayWebhook,
+  retryPendingRazorpayRefunds,
+} from './payments';
 
 // Booking requests and client notifications.
 //
@@ -1659,6 +1665,16 @@ export const cleanOldNotifications = functions.pubsub
       console.log(
         `Deleted ${deletedReferences} old transaction reference locks`,
       );
+
+      // The Razorpay order mappings of old bookings are no longer needed
+      // after 90 days. They are only kept as long as a late webhook or refund
+      // could still arrive for the order.
+      const deletedRazorpayOrders = await deleteWhere(() =>
+        db.collection('razorpayOrders')
+          .where('createdAt', '<', ninetyDaysAgoTimestamp)
+          .orderBy('createdAt'),
+      );
+      console.log(`Deleted ${deletedRazorpayOrders} old Razorpay order mappings`);
 
       // ---------------------------------------------------------------
       // The quota of the OTP sources.

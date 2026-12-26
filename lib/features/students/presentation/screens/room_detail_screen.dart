@@ -1373,17 +1373,13 @@ class _BookingDialogState extends ConsumerState<_BookingDialog> {
                     Text(
                       ownerPaysFee
                           ? '• The room owner then pays the ${feePercentage.toStringAsFixed(0)}% platform fee '
-                                '(${AppFormatters.formatCurrency(platformFee)}) via UPI to ${AppConstants.platformUpiName}'
+                                '(${AppFormatters.formatCurrency(platformFee)}) securely through Razorpay'
                           : '• You then pay the ${feePercentage.toStringAsFixed(0)}% platform fee '
-                                '(${AppFormatters.formatCurrency(platformFee)}) via UPI to ${AppConstants.platformUpiName}',
+                                '(${AppFormatters.formatCurrency(platformFee)}) securely through Razorpay',
                       style: theme.textTheme.bodySmall,
                     ),
                     Text(
-                      '• UPI: ${AppConstants.platformUpiVpa}',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    Text(
-                      '• The room is activated once our team verifies the payment',
+                      '• The booking is confirmed automatically as soon as the payment is received',
                       style: theme.textTheme.bodySmall,
                     ),
                   ],

@@ -108,8 +108,18 @@ check(
   { allowed: false, reason: 'active-booking' },
 );
 check(
-  'a room with a submitted payment may not be deleted',
+  'a room with only a legacy submitted payment may be deleted',
   decideRoomDeletion(0, [{ status: 'studentConfirmed', advancePaymentStatus: 'submitted' }]),
+  { allowed: true },
+);
+check(
+  'a room with only a pending Razorpay checkout may be deleted',
+  decideRoomDeletion(0, [{ status: 'studentConfirmed', advancePaymentStatus: 'pending' }]),
+  { allowed: true },
+);
+check(
+  'a room with an open request whose payment was verified may not be deleted',
+  decideRoomDeletion(0, [{ status: 'studentConfirmed', advancePaymentStatus: 'verified' }]),
   { allowed: false, reason: 'payment-in-progress' },
 );
 check(
@@ -150,7 +160,7 @@ check(
   { allowed: true },
 );
 check(
-  'a cancelled booking whose payment still waits for the administrator blocks the deletion',
+  'a cancelled booking with only a legacy submitted payment is history',
   decideRoomDeletion(0, [
     {
       status: 'cancelled',
@@ -159,7 +169,7 @@ check(
       advancePaymentStatus: 'submitted',
     },
   ]),
-  { allowed: false, reason: 'payment-in-progress' },
+  { allowed: true },
 );
 check(
   'an open request with a verified payment blocks the deletion',

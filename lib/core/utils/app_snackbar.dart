@@ -73,8 +73,8 @@ extension AppSnackBarX on BuildContext {
 SnackBar bookingRequestSentSnackBar({VoidCallback? onViewRequests}) {
   return SnackBar(
     content: const Text(
-      'Request sent! The owner will review it. You can pay the platform fee '
-      'once they approve.',
+      'Request sent! The owner will review it. After they approve, confirm '
+      'the request to pay the platform fee.',
     ),
     backgroundColor: Colors.green,
     persist: false,

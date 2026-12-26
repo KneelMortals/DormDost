@@ -101,26 +101,36 @@ check(
   false,
 );
 
-console.log('\n=== a payment which still waits for its settlement blocks ===');
+console.log('\n=== only a settled payment on an open request blocks ===');
 check(
-  'a cancelled request with a submitted payment blocks the deletion',
+  'a cancelled request with a legacy submitted payment does not block the deletion',
   requestBlocksAccountDeletion({
     status: 'cancelled',
     advancePaid: false,
     platformCutTaken: false,
     advancePaymentStatus: 'submitted',
   }),
-  true,
+  false,
 );
 check(
-  'an open request with a submitted payment blocks the deletion',
+  'an open request with only a legacy submitted payment does not block the deletion',
   requestBlocksAccountDeletion({
     status: 'ownerConfirmed',
     advancePaid: false,
     platformCutTaken: false,
     advancePaymentStatus: 'submitted',
   }),
-  true,
+  false,
+);
+check(
+  'an open request with only a pending Razorpay checkout does not block the deletion',
+  requestBlocksAccountDeletion({
+    status: 'studentConfirmed',
+    advancePaid: false,
+    platformCutTaken: false,
+    advancePaymentStatus: 'pending',
+  }),
+  false,
 );
 check(
   'an open request with a verified payment blocks the deletion',
@@ -140,9 +150,14 @@ check(
 
 console.log('\n=== the payment record ===');
 check(
-  'a submitted payment blocks the deletion',
+  'a legacy submitted payment does not block the deletion',
   paymentBlocksAccountDeletion({ status: 'submitted' }),
-  true,
+  false,
+);
+check(
+  'a pending payment does not block the deletion',
+  paymentBlocksAccountDeletion({ status: 'pending' }),
+  false,
 );
 check(
   'a verified payment is settled and does not block the deletion',

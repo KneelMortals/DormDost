@@ -18,6 +18,7 @@ import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 
 import { appCheckHeaders, assertAppCheckConfigured } from './app_check.mjs';
+import { callableRequestBody } from './callable_envelope.mjs';
 import { prepareVerifiedPhoneIdentity } from './live_test_identity.mjs';
 
 const require = createRequire(import.meta.url);
@@ -147,7 +148,7 @@ async function callable(name, token, data = {}) {
   return jsonRequest(`${FUNCTIONS_BASE}/${name}`, {
     method: 'POST',
     headers,
-    body: JSON.stringify({ data }),
+    body: JSON.stringify(callableRequestBody(data)),
   });
 }
 

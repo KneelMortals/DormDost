@@ -12,6 +12,7 @@
 import { accessToken as cliAccessToken, refreshWithFirebaseCli } from './firebase_cli_token.mjs';
 
 import { appCheckHeaders, assertAppCheckConfigured } from './app_check.mjs';
+import { callableRequestBody } from './callable_envelope.mjs';
 
 const PROJECT = 'myfirstapp-fa30f52b';
 const FN = `https://us-central1-${PROJECT}.cloudfunctions.net`;
@@ -102,7 +103,7 @@ async function main() {
   const send = await json(`${FN}/sendOtp`, {
     method: 'POST',
     headers: appCheckHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ data: { channel: 'mobile', identifier: phone } }),
+    body: JSON.stringify(callableRequestBody({ channel: 'mobile', identifier: phone })),
   });
   console.log('  response:', JSON.stringify(send.body));
 
@@ -135,7 +136,7 @@ async function main() {
   const verify = await json(`${FN}/verifyOtp`, {
     method: 'POST',
     headers: appCheckHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify({ data: { channel: 'mobile', identifier: normalised, otp: code } }),
+    body: JSON.stringify(callableRequestBody({ channel: 'mobile', identifier: normalised, otp: code })),
   });
   console.log('  response:', JSON.stringify(verify.body));
   const ok = verify.body?.result?.verified === true;

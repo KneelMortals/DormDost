@@ -71,30 +71,5 @@
             <data android:mimeType="text/plain"/>
         </intent>
 
-        <!-- Package visibility (Android 11+ / API 30).
-             Without these entries `canLaunchUrl('upi://…')` always returns
-             false, so the payment dialog told every student that no UPI app
-             was installed and the platform fee could never be paid. -->
-        <intent>
-            <action android:name="android.intent.action.VIEW"/>
-            <data android:scheme="upi"/>
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW"/>
-            <data android:scheme="tez"/>
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW"/>
-            <data android:scheme="gpay"/>
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.VIEW"/>
-            <data android:scheme="paytmmp"/>
-        </intent>
-        <!-- The UPI apps that register themselves with these package names. -->
-        <package android:name="com.google.android.apps.nbu.paisa.user"/>
-        <package android:name="com.phonepe.app"/>
-        <package android:name="net.one97.paytm"/>
-        <package android:name="com.paytm"/>
     </queries>
 </manifest>

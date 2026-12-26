@@ -973,12 +973,7 @@ void main() {
         ),
         findsOneWidget,
       );
-      expect(
-        find.textContaining(
-          'A payment you submitted is awaiting rejection by the admin.',
-        ),
-        findsOneWidget,
-      );
+      expect(find.textContaining('refunded automatically'), findsNothing);
       expect(find.textContaining('No further payment is due'), findsOneWidget);
       expect(find.widgetWithText(AppButton, 'Confirm Request'), findsNothing);
       expect(find.widgetWithText(AppButton, 'Pay Platform Fee'), findsNothing);
@@ -1082,8 +1077,9 @@ void main() {
         find.textContaining(
           'A payment submitted before closure will be rejected by the admin.',
         ),
-        findsOneWidget,
+        findsNothing,
       );
+      expect(find.textContaining('No platform fee is due'), findsOneWidget);
       expect(find.text('Pay platform fee'), findsNothing);
       expect(find.text('Payment details'), findsNothing);
       expect(find.text('Hold to cancel the request'), findsNothing);

@@ -603,10 +603,10 @@ class AdminRepository {
   /// tampered with) and it did **not** send a notification — the student
   /// and the owner never heard what happened.
   ///
-  /// **A booking is not activated here.** The activation (request, payment,
-  /// invoice and occupancy) belongs to `verifyPayment` — the only normal
-  /// activation transition. This call is the decline path and the
-  /// acknowledgement of a booking that is already active.
+  /// **A booking is not activated here.** Bookings are confirmed
+  /// automatically by Razorpay settlement (request, payment, invoice and
+  /// occupancy are written by the server). This call is the decline path and
+  /// the acknowledgement of a booking that is already active.
   Future<void> adminReviewRequest(
     String requestId, {
     required bool approve,
@@ -858,11 +858,10 @@ class AdminRepository {
 
   /// Who settles the platform fee of a booking — `owner` or `student`.
   ///
-  /// The cut is taken **once**, on the first payment of a booking. When the
-  /// owner pays it, the owner is notified when a student books a room and
-  /// settles the fee on the platform's own UPI — the owner never has to
-  /// upload a UPI of their own. When the student pays it, the student pays
-  /// the fee when they confirm the booking.
+  /// The cut is taken **once**, on the first payment of a booking through
+  /// Razorpay Checkout. When the owner pays it, the owner is notified after
+  /// the student confirms the booking. When the student pays it, the student
+  /// pays after the owner accepts and the student confirms the booking.
   Future<void> setFeePayer(String payer) async {
     if (payer != 'owner' && payer != 'student') {
       throw Exception('The fee payer has to be "owner" or "student"');
