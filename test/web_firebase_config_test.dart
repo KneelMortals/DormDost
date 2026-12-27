@@ -7,16 +7,17 @@ void main() {
   test('the registered Firebase apps are configured', () {
     expect(
       DefaultFirebaseOptions.android.appId,
-      '1:96035616668:android:cfc3cf3dab21aa9488fa59',
+      '1:96035616668:android:ddc59d559d0bc64b88fa59',
     );
     expect(
       DefaultFirebaseOptions.ios.appId,
-      '1:96035616668:ios:e77e14184c868cd688fa59',
+      '1:96035616668:ios:7db692a1f4daeb5888fa59',
     );
     expect(
       DefaultFirebaseOptions.ios.apiKey,
       'AIzaSyD0T834EW7hL_kbvpLitImc2SF5OyKNzOQ',
     );
+    expect(DefaultFirebaseOptions.ios.iosBundleId, 'com.dormdost.dormdost');
     expect(
       DefaultFirebaseOptions.web.appId,
       '1:96035616668:web:21b41ac4b3224e4d88fa59',

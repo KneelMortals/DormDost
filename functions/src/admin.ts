@@ -1325,7 +1325,7 @@ export async function deleteUserEverywhere(uid: string): Promise<void> {
   }
 
   // The phone-verification proof holds the exact phone number of the deleted
-  // account. It is the durable source of the signed `stayServeVerifiedPhone`
+  // account. It is the durable source of the signed `dormDostVerifiedPhone`
   // claim, so it has to go with the account: a deleted user must never keep
   // a phone number in a server-only collection.
   await db.collection(PHONE_VERIFICATION_PROOFS).doc(uid).delete();

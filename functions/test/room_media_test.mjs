@@ -103,7 +103,7 @@ auth.getUser = async (uid) => ({
   phoneNumber: '+919876500001',
   // The server-issued proof that the account completed Firebase's phone
   // challenge. A linked phone without this fact is not verified.
-  customClaims: { stayServeVerifiedPhone: '+919876500001' },
+  customClaims: { dormDostVerifiedPhone: '+919876500001' },
   providerData: [
     { providerId: 'password', uid },
     { providerId: 'phone', uid, phoneNumber: '+919876500001' },
@@ -141,7 +141,7 @@ async function invoke(callable, data, uid = 'owner-media') {
             email: `${uid}@example.test`,
             email_verified: true,
             phone_number: '+919876500001',
-            stayServeVerifiedPhone: '+919876500001',
+            dormDostVerifiedPhone: '+919876500001',
           },
         }
       : undefined,

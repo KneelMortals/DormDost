@@ -232,7 +232,7 @@ export async function pushToDevice(
       android: {
         priority: 'high',
         notification: {
-          channelId: 'stayserve_notifications',
+          channelId: 'dormdost_notifications',
           clickAction: 'FLUTTER_NOTIFICATION_CLICK',
         },
       },

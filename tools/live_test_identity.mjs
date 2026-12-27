@@ -247,7 +247,7 @@ export async function refreshIdentityToken({ apiKey, email, password }) {
  * challenge, so the probe uses it as well.
  *
  * The probe must never write the durable proof or the signed
- * `stayServeVerifiedPhone` claim itself — a claim which an administrator
+ * `dormDostVerifiedPhone` claim itself — a claim which an administrator
  * invented is exactly what the server has to distrust.
  */
 export async function syncVerifiedPhoneProfile({
@@ -297,7 +297,7 @@ export async function syncVerifiedPhoneProfile({
  *      operator who owns the test number),
  *   3. the server records the proof and publishes the signed claims,
  *   4. the account signs in again, so the returned token carries the
- *      `stayServeVerifiedPhone` claim which the Firestore and Storage rules
+ *      `dormDostVerifiedPhone` claim which the Firestore and Storage rules
  *      evaluate.
  */
 export async function prepareVerifiedPhoneIdentity({

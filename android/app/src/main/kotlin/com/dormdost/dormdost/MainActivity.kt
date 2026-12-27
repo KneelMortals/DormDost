@@ -17,8 +17,8 @@ class MainActivity : FlutterActivity() {
      * Creates the channel the push messages are posted to.
      *
      * The server sends every push message with
-     * `channelId: "stayserve_notifications"` — kept for update compatibility —
-     * but a channel is **not**
+     * `channelId: "dormdost_notifications"` — the same id the app and the
+     * server share — but a channel is **not**
      * something the system creates on its own. Without this method the
      * channel never existed, and Android dropped every message into the
      * fallback channel of the Firebase SDK: no name, no description and the
@@ -57,6 +57,6 @@ class MainActivity : FlutterActivity() {
          * The id of the channel — the **same** id the server uses
          * (`functions/src/notifications.ts`).
          */
-        const val NOTIFICATION_CHANNEL_ID = "stayserve_notifications"
+        const val NOTIFICATION_CHANNEL_ID = "dormdost_notifications"
     }
 }

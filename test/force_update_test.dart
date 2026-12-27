@@ -21,7 +21,7 @@ ForceUpdateResult _forceUpdateResult({
   bool isUpdateRequired = true,
   bool isForceUpdate = true,
   String updateUrlAndroid =
-      'https://play.google.com/store/apps/details?id=com.stayserve.stayserve',
+      'https://play.google.com/store/apps/details?id=com.dormdost.dormdost',
   String updateUrlIos = 'https://apps.apple.com/app/dormdost/id0000000000',
 }) {
   return ForceUpdateResult(

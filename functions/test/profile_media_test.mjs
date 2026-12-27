@@ -107,7 +107,7 @@ auth.getUser = async (uid) => {
     throw error;
   }
   const customClaims = verifiedPhoneUsers.has(uid)
-    ? { stayServeVerifiedPhone: '+919876500001' }
+    ? { dormDostVerifiedPhone: '+919876500001' }
     : {};
   return {
     uid,
@@ -168,7 +168,7 @@ async function invoke(callable, data, uid = 'profile-media') {
             email: `${uid}@example.test`,
             email_verified: true,
             phone_number: '+919876500001',
-            stayServeVerifiedPhone: '+919876500001',
+            dormDostVerifiedPhone: '+919876500001',
           },
         }
       : undefined,

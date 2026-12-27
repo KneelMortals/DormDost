@@ -12,7 +12,7 @@
 //   2. it makes both of them live accounts through the server-side channel
 //      (the same state `completeRegistration` produces) and completes the
 //      **real** Firebase phone challenge for them, so their tokens carry the
-//      signed `stayServeVerifiedPhone` claim which the rules evaluate;
+//      signed `dormDostVerifiedPhone` claim which the rules evaluate;
 //   3. the owner creates one listing **without** the server-owned state —
 //      which the rules now refuse — and one listing as a **draft** (what the
 //      app does now);
@@ -269,7 +269,7 @@ async function makeLive(account, role) {
  * The phone facts are never written through the Admin channel: a number
  * which an administrator attaches is not a verification proof. The server
  * records the proof itself and publishes the signed claims, so the refreshed
- * token carries `stayServeVerifiedPhone`.
+ * token carries `dormDostVerifiedPhone`.
  */
 async function prepareVerifiedPhone(account, phoneNumber) {
   const live = await prepareVerifiedPhoneIdentity({

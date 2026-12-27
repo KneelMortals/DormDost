@@ -7,17 +7,25 @@
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:96035616668:android:cfc3cf3dab21aa9488fa59",
+        "mobilesdk_app_id": "1:96035616668:android:ddc59d559d0bc64b88fa59",
         "android_client_info": {
-          "package_name": "com.stayserve.stayserve"
+          "package_name": "com.dormdost.dormdost"
         }
       },
       "oauth_client": [
         {
-          "client_id": "96035616668-rm2d2f86fj1pgmsqjbr6onss5bshfcos.apps.googleusercontent.com",
+          "client_id": "96035616668-6ad8dcs7pn6t0ckpkcm4kim9rrqp5jb3.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
-            "package_name": "com.stayserve.stayserve",
+            "package_name": "com.dormdost.dormdost",
+            "certificate_hash": "0b8f3233c74949ebf4d470db998ca528b37aee41"
+          }
+        },
+        {
+          "client_id": "96035616668-pqu2qlkd6ivlcsedneehf0ac55sjkdkh.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.dormdost.dormdost",
             "certificate_hash": "9c527124d069e9a5c8a4121568513af3fa3c8d09"
           }
         },
@@ -39,10 +47,10 @@
               "client_type": 3
             },
             {
-              "client_id": "96035616668-vlen8u59amj2i9m44h9cqq05snrta7pq.apps.googleusercontent.com",
+              "client_id": "96035616668-hva1cpop5q78q2cr3aa950cb0su5g248.apps.googleusercontent.com",
               "client_type": 2,
               "ios_info": {
-                "bundle_id": "com.stayserve.stayserve"
+                "bundle_id": "com.dormdost.dormdost"
               }
             }
           ]

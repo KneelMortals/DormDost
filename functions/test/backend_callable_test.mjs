@@ -179,7 +179,7 @@ auth.getUser = async (uid) => ({
   // The signed proof that the account completed Firebase's phone challenge.
   // A number without this server-issued fact is not verified, even when the
   // live Auth record carries it.
-  customClaims: { stayServeVerifiedPhone: '+919876500000' },
+  customClaims: { dormDostVerifiedPhone: '+919876500000' },
   providerData: [
     { providerId: 'password' },
     { providerId: 'phone', phoneNumber: '+919876500000' },
@@ -12107,7 +12107,7 @@ async function testLegacyAdminSupportPrivacyMigration() {
     uid: 'student-1',
     claims: {
       phone_number: '+919876500001',
-      stayServeVerifiedPhone: '+919876500001',
+      dormDostVerifiedPhone: '+919876500001',
     },
   });
   check(
@@ -12121,7 +12121,7 @@ async function testLegacyAdminSupportPrivacyMigration() {
     uid: 'student-1',
     claims: {
       phone_number: '+919876500001',
-      stayServeVerifiedPhone: '+919876500001',
+      dormDostVerifiedPhone: '+919876500001',
     },
   });
   check(
@@ -12218,7 +12218,7 @@ async function testLegacyAdminSupportPrivacyMigration() {
     uid: 'student-1',
     claims: {
       phone_number: '+919876500001',
-      stayServeVerifiedPhone: '+919876500001',
+      dormDostVerifiedPhone: '+919876500001',
     },
   });
   check(
@@ -12237,7 +12237,7 @@ async function testLegacyAdminSupportPrivacyMigration() {
     uid: 'student-1',
     claims: {
       phone_number: '+919876500001',
-      stayServeVerifiedPhone: '+919876500001',
+      dormDostVerifiedPhone: '+919876500001',
     },
   });
   check(
@@ -12281,7 +12281,7 @@ async function testReviewAndAdminMessagingEnforceLiveVerifiedPhone() {
         : '+919876500001',
     customClaims:
       uid === 'owner-1'
-        ? { stayServeVerifiedPhone: '+919876500001' }
+        ? { dormDostVerifiedPhone: '+919876500001' }
         : {},
     providerData:
       uid === 'owner-1'
@@ -12956,7 +12956,7 @@ async function testUserProfileBootstrapRepairsMalformedFcmDocument() {
     email: 'proven-bootstrap@example.test',
     emailVerified: true,
     phoneNumber: '+919876500002',
-    customClaims: { stayServeVerifiedPhone: '+919876500002' },
+    customClaims: { dormDostVerifiedPhone: '+919876500002' },
     providerData: [
       { providerId: 'google.com' },
       { providerId: 'phone', phoneNumber: '+919876500002' },
@@ -13676,24 +13676,29 @@ async function testCallableEnvelopeAndVersionGate() {
     seen: { hello: 'world' },
   });
 
-  const legacyEnvelope = await echo.run(
+  const unknownEnvelope = await echo.run(
     {
-      __stayserve: { clientVersion: '1.0.4', platform: 'android' },
-      data: { hello: 'legacy-envelope' },
+      __unknown: { clientVersion: '1.0.4', platform: 'android' },
+      data: { hello: 'unknown-envelope' },
     },
     { rawRequest: {} },
   );
   check(
-    'the legacy 1.0.4 envelope is still unwrapped',
-    legacyEnvelope,
-    { seen: { hello: 'legacy-envelope' } },
+    'an unrecognised envelope is not stripped',
+    unknownEnvelope,
+    {
+      seen: {
+        __unknown: { clientVersion: '1.0.4', platform: 'android' },
+        data: { hello: 'unknown-envelope' },
+      },
+    },
   );
 
-  const legacy = await echo.run({ hello: 'legacy' }, { rawRequest: {} });
+  const raw = await echo.run({ hello: 'raw' }, { rawRequest: {} });
   check(
-    'legacy raw payloads still reach the handler when the gate is off',
-    legacy,
-    { seen: { hello: 'legacy' } },
+    'raw payloads without an envelope reach the handler when the gate is off',
+    raw,
+    { seen: { hello: 'raw' } },
   );
 
   const previous = process.env.MIN_APP_VERSION;

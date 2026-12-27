@@ -1364,16 +1364,19 @@ check(
   },
 );
 check(
-  'the legacy 1.0.4 envelope is still unwrapped',
+  'an unrecognised envelope is not unwrapped',
   unwrapCallableRequest({
-    __stayserve: { clientVersion: '1.0.4', platform: 'android' },
+    __unknown: { clientVersion: '1.0.4', platform: 'android' },
     data: { roomId: 'room-1' },
   }),
   {
-    payload: { roomId: 'room-1' },
-    clientVersion: '1.0.4',
-    platform: 'android',
-    wrapped: true,
+    payload: {
+      __unknown: { clientVersion: '1.0.4', platform: 'android' },
+      data: { roomId: 'room-1' },
+    },
+    clientVersion: null,
+    platform: null,
+    wrapped: false,
   },
 );
 check(

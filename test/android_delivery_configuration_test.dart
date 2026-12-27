@@ -63,7 +63,7 @@ void main() {
       final applicationId = RegExp(
         r'applicationId\s*=\s*"([^"]+)"',
       ).firstMatch(buildFile)?.group(1);
-      expect(applicationId, isNotNull);
+      expect(applicationId, 'com.dormdost.dormdost');
 
       final clients = (googleServices['client'] as List<dynamic>)
           .cast<Map<String, dynamic>>();
@@ -76,7 +76,8 @@ void main() {
         );
         return androidClientInfo['package_name'] == applicationId;
       }).toList();
-      expect(matchingClients, isNotEmpty);
+      expect(matchingClients, hasLength(1));
+      expect(clients, hasLength(1));
 
       final client = matchingClients.first;
       final oauthClients = (client['oauth_client'] as List<dynamic>)

@@ -135,7 +135,7 @@ async function testLivePhoneIsAuthoritative() {
     email: `${uid}@example.test`,
     emailVerified: true,
     phoneNumber: '+919876500001',
-    customClaims: { stayServeVerifiedPhone: '+919876500001' },
+    customClaims: { dormDostVerifiedPhone: '+919876500001' },
     providerData: [
       { providerId: 'password' },
       { providerId: 'phone', phoneNumber: '+919876500001' },
@@ -186,7 +186,7 @@ async function testLivePhoneIsAuthoritative() {
       email: `${uid}@example.test`,
       emailVerified: true,
       phoneNumber: '+919876500010',
-      customClaims: { stayServeVerifiedPhone: '+919876500001' },
+      customClaims: { dormDostVerifiedPhone: '+919876500001' },
       providerData: [
         { providerId: 'password' },
         { providerId: 'phone', phoneNumber: '+919876500010' },
@@ -239,7 +239,7 @@ async function testLiveOwnerAndAdminState() {
     email: `${uid}@example.test`,
     emailVerified: true,
     phoneNumber: '+919876500004',
-    customClaims: { stayServeVerifiedPhone: '+919876500004' },
+    customClaims: { dormDostVerifiedPhone: '+919876500004' },
     providerData: [
       { providerId: 'password' },
       { providerId: 'phone', phoneNumber: '+919876500004' },

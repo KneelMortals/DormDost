@@ -18,7 +18,7 @@ const db = firestore.getFirestore();
  * granting access after an administrator replaced the number on the account;
  * the bound number stops as soon as the live Auth phone differs.
  */
-export const VERIFIED_PHONE_CLAIM = 'stayServeVerifiedPhone';
+export const VERIFIED_PHONE_CLAIM = 'dormDostVerifiedPhone';
 
 /**
  * The server-only durable proof collection.

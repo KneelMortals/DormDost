@@ -258,7 +258,7 @@ async function makeLiveProfile(account, role, phoneNumber) {
 
   // The phone challenge is completed with the real Firebase endpoint, the
   // server records the proof itself and publishes the signed claims. The
-  // refreshed token therefore carries `stayServeVerifiedPhone`, which the
+  // refreshed token therefore carries `dormDostVerifiedPhone`, which the
   // Firestore and Storage rules evaluate.
   const liveIdentity = await prepareVerifiedPhoneIdentity({
     projectId: PROJECT_ID,

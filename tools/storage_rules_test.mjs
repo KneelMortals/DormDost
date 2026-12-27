@@ -36,7 +36,7 @@ function jwt(claims) {
 /**
  * A tenant token with the signed verified-phone proof.
  *
- * The Storage rules require the server-issued `stayServeVerifiedPhone` claim
+ * The Storage rules require the server-issued `dormDostVerifiedPhone` claim
  * to match the live `phone_number` claim. A token which only carries a phone
  * number is not enough: the Admin SDK can attach a number without the SMS
  * challenge ever being completed.
@@ -47,7 +47,7 @@ function tenantToken(uid, role, phoneNumber) {
     user_id: uid,
     role,
     phone_number: phoneNumber,
-    stayServeVerifiedPhone: phoneNumber,
+    dormDostVerifiedPhone: phoneNumber,
   });
 }
 

@@ -7,10 +7,10 @@ import type { UserRecord } from 'firebase-admin/auth';
  * `emailVerified` fact. Keeping it under a separate name prevents a stale
  * legacy flag from granting the same authority as a live Auth verification.
  *
- * The stored marker predates the DormDost rename and is read from existing
- * profiles, so its value is kept as a compatibility identifier.
+ * The stored marker is owned by DormDost and must match the marker written
+ * by the email OTP flow.
  */
-export const LEGACY_EMAIL_PROOF_SOURCE = 'stayServeOtp';
+export const LEGACY_EMAIL_PROOF_SOURCE = 'dormDostOtp';
 
 /**
  * The identity facts which DormDost copies from Firebase Auth.

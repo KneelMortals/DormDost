@@ -110,7 +110,7 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
       if (!mounted) return;
 
       // The server attached the custom claims (`role`,
-      // `stayServeVerifiedPhone`) to the account while it wrote the profile.
+      // `dormDostVerifiedPhone`) to the account while it wrote the profile.
       // The token which was issued at sign-in time does not carry them yet, so
       // it has to be refreshed. Without the refresh the Firestore rules do not
       // see a verified phone and refuse the owner-only reads — the exact

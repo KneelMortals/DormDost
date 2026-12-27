@@ -21,7 +21,7 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 
 ROLE="${1:-student}"
-BUNDLE_ID="com.stayserve.stayserve"
+BUNDLE_ID="com.dormdost.dormdost"
 PINCODE="${DORMDOST_TEST_PINCODE:-226028}"
 REPORT="$ROOT/build/ios_simulator_report.txt"
 LOG="$ROOT/build/ios_simulator_run.log"

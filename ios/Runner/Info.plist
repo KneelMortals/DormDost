@@ -30,10 +30,10 @@
 				<key>CFBundleTypeRole</key>
 				<string>Editor</string>
 				<key>CFBundleURLName</key>
-				<string>com.stayserve.stayserve</string>
+				<string>com.dormdost.dormdost</string>
 				<key>CFBundleURLSchemes</key>
 				<array>
-					<string>com.googleusercontent.apps.96035616668-vlen8u59amj2i9m44h9cqq05snrta7pq</string>
+					<string>com.googleusercontent.apps.96035616668-hva1cpop5q78q2cr3aa950cb0su5g248</string>
 				</array>
 			</dict>
 		</array>

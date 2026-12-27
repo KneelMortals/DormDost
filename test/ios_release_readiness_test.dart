@@ -96,7 +96,7 @@ void main() {
       final bundleId = RegExp(
         r'PRODUCT_BUNDLE_IDENTIFIER = ([^;]+);',
       ).firstMatch(project)?.group(1);
-      expect(bundleId, 'com.stayserve.stayserve');
+      expect(bundleId, 'com.dormdost.dormdost');
 
       final firebaseBundleId = RegExp(
         r'<key>BUNDLE_ID</key>\s*<string>([^<]+)</string>',

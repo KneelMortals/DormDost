@@ -20,7 +20,7 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
 
-    // The signed `stayServeVerifiedPhone` claim is the server's proof that
+    // The signed `dormDostVerifiedPhone` claim is the server's proof that
     // the account completed Firebase's phone challenge for one exact number.
     // The claim stores the number itself, so it stops matching the token as
     // soon as the live Auth phone is unlinked or replaced. A token which only
@@ -32,7 +32,7 @@ service firebase.storage {
     function hasVerifiedPhoneToken() {
       return request.auth != null &&
         request.auth.token.get('phone_number', '') != '' &&
-        request.auth.token.get('stayServeVerifiedPhone', '') ==
+        request.auth.token.get('dormDostVerifiedPhone', '') ==
         request.auth.token.get('phone_number', '');
     }
 

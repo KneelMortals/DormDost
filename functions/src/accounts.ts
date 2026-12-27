@@ -22,7 +22,7 @@ const db = firestore.getFirestore();
  * of the two happened. The number is therefore only accepted when the server
  * holds a proof that the owner completed Firebase's phone challenge for
  * exactly this number. The proof is either the durable server-only document
- * or the signed `stayServeVerifiedPhone` claim, and both are bound to the
+ * or the signed `dormDostVerifiedPhone` claim, and both are bound to the
  * live number.
  *
  * The Firestore profile is a server-owned cache of that decision. It is

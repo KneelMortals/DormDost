@@ -32,16 +32,12 @@ export const appCheckEnforcementEnabled = appCheckEnforcementRequested(
  *
  * Shape: `{ __dormdost: { clientVersion, platform }, data: <callable data> }`
  *
- * Existing 1.0.4 builds still send the legacy `__stayserve` key, so the
- * server unwraps both names while the update gate is active.
- *
  * The wrapper below removes the envelope before the callable's handler runs,
  * so handlers keep receiving the exact payload they always received (including
- * `null` for calls without parameters). Requests made by older app versions
- * or direct tools have no envelope and are passed through unchanged.
+ * `null` for calls without parameters). Requests without this envelope are
+ * passed through unchanged.
  */
 export const CALLABLE_ENVELOPE_KEY = '__dormdost';
-export const LEGACY_CALLABLE_ENVELOPE_KEY = '__stayserve';
 
 const CLIENT_UPDATE_REQUIRED_MESSAGE =
   'This version of DormDost is no longer supported. Please update to the ' +
@@ -93,28 +89,26 @@ export interface CallableRequestEnvelope {
 /** Splits the DormDost metadata envelope from the real callable payload. */
 export function unwrapCallableRequest(data: any): CallableRequestEnvelope {
   if (data !== null && typeof data === 'object' && !Array.isArray(data)) {
-    for (const key of [CALLABLE_ENVELOPE_KEY, LEGACY_CALLABLE_ENVELOPE_KEY]) {
-      if (!Object.prototype.hasOwnProperty.call(data, key)) continue;
-      const meta = data[key];
-      if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) {
-        continue;
+    if (Object.prototype.hasOwnProperty.call(data, CALLABLE_ENVELOPE_KEY)) {
+      const meta = data[CALLABLE_ENVELOPE_KEY];
+      if (meta !== null && typeof meta === 'object' && !Array.isArray(meta)) {
+        const clientVersion =
+          typeof meta.clientVersion === 'string' && meta.clientVersion.trim()
+            ? meta.clientVersion.trim()
+            : null;
+        const platform =
+          typeof meta.platform === 'string' && meta.platform.trim()
+            ? meta.platform.trim().toLowerCase()
+            : null;
+        return {
+          payload: Object.prototype.hasOwnProperty.call(data, 'data')
+            ? data.data
+            : null,
+          clientVersion,
+          platform,
+          wrapped: true,
+        };
       }
-      const clientVersion =
-        typeof meta.clientVersion === 'string' && meta.clientVersion.trim()
-          ? meta.clientVersion.trim()
-          : null;
-      const platform =
-        typeof meta.platform === 'string' && meta.platform.trim()
-          ? meta.platform.trim().toLowerCase()
-          : null;
-      return {
-        payload: Object.prototype.hasOwnProperty.call(data, 'data')
-          ? data.data
-          : null,
-        clientVersion,
-        platform,
-        wrapped: true,
-      };
     }
   }
   return {

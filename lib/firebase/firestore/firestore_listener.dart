@@ -108,7 +108,7 @@ void logFirestoreIdentity(FirebaseAuth? auth, String description) {
           AppLogger.warning(
             'The refused listener "$description" ran as ${user.uid} '
             '(phone: ${claims['phone_number'] ?? '-'}, '
-            'verified phone claim: ${claims['stayServeVerifiedPhone'] ?? '-'}, '
+            'verified phone claim: ${claims['dormDostVerifiedPhone'] ?? '-'}, '
             'role: ${claims['role'] ?? '-'})',
           );
         })

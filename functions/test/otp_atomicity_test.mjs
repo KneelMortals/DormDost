@@ -592,7 +592,7 @@ section('a registration challenge is consumed by only one account');
   check(
     'the legacy email proof is retained under its separate source marker',
     registeredProfile?.legacyEmailProofSource,
-    'stayServeOtp',
+    'dormDostOtp',
   );
   check(
     'the legacy proof marker names the address which it proved',

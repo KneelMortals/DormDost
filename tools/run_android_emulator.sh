@@ -20,7 +20,7 @@ ROOT="$(pwd)"
 
 ROLE="${1:-student}"
 AVD="${DORMDOST_AVD:-Pixel_8}"
-PACKAGE="com.stayserve.stayserve"
+PACKAGE="com.dormdost.dormdost"
 PINCODE="${DORMDOST_TEST_PINCODE:-226028}"
 REPORT="$ROOT/build/android_emulator_report.txt"
 LOG="$ROOT/build/android_emulator_run.log"

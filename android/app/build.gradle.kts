@@ -65,10 +65,9 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        // Unchanged so existing installs update in place and Firebase OAuth
-        // clients keep matching the release signing certificate.
-        applicationId = "com.stayserve.stayserve"
+        // Registered as the DormDost Android Firebase app; the two Android
+        // OAuth clients match this package plus the debug/upload certificates.
+        applicationId = "com.dormdost.dormdost"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

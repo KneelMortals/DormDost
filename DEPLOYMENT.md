@@ -16,7 +16,9 @@ delivery.
 | Firebase CLI | 15.36.0 | Root `npm ci` installs the pinned local copy |
 
 Firebase project: **`myfirstapp-fa30f52b`**
-Android app id: `1:96035616668:android:cfc3cf3dab21aa9488fa59`
+Android app id: `1:96035616668:android:ddc59d559d0bc64b88fa59`
+iOS app id: `1:96035616668:ios:7db692a1f4daeb5888fa59`
+Web app id: `1:96035616668:web:21b41ac4b3224e4d88fa59`
 
 The commands below are shown as `firebase`. If Firebase CLI is installed only by
 the root `npm ci`, run them as `npx firebase ...` from the repository root.
@@ -33,6 +35,26 @@ The project has separate Android, iOS and Web Firebase apps. The Web app is
 `kIsWeb` in `lib/firebase/firebase_config.dart`. Browser App Check remains
 disabled until a reCAPTCHA v3 site key is configured, but authentication and
 the normal Firebase services are ready for the published Hosting site.
+
+The Android and iOS apps are registered as `com.dormdost.dormdost`:
+`android/app/google-services.json`, `ios/Runner/GoogleService-Info.plist`,
+the Xcode project and `ios/Runner/Info.plist` (including the Google callback
+scheme) all match the new app ids. No pre-rebrand compatibility aliases remain
+in the repository:
+
+- verified-phone auth claim: `dormDostVerifiedPhone`
+- email OTP proof source: `dormDostOtp`
+- Android notification channel: `dormdost_notifications`
+- callable metadata envelope: `__dormdost` only
+
+Those identifier changes are intentionally breaking for pre-rebrand builds and
+existing auth metadata. Do not deploy this Functions/rules code while 1.0.4
+clients still have to be served unchanged: release 1.0.5 and the gated backend
+together, expect existing sessions to republish their claims or re-verify, and
+treat a pre-rebrand install as a separate app. The previous pre-rebrand
+Android/iOS Firebase app registrations are retained in the project only while
+production stays on 1.0.4; delete them after 1.0.5 is live and no older client
+is supported.
 
 ### 2.1 The web app is served by Firebase Hosting
 
@@ -294,7 +316,7 @@ before login:
 | `force_update` | `true` | With `min_app_version`, turns the dialog into a non-dismissible **Update Required** gate (barrier tap and Android system back are blocked). |
 | `latest_version` | `1.0.4` | Informational latest version. |
 | `update_message` | `Please update…` | Text shown in the update dialog. |
-| `update_url_android` | `https://play.google.com/store/apps/details?id=com.stayserve.stayserve` | Opened by **Update Now** on Android only. Never used on iOS. |
+| `update_url_android` | `https://play.google.com/store/apps/details?id=com.dormdost.dormdost` | Opened by **Update Now** on Android only. Never used on iOS. |
 | `update_url_ios` | `https://apps.apple.com/app/id…` | Opened by **Update Now** on iOS only. Never used on Android. |
 | `maintenance_mode` / `maintenance_message` | `false` / `…` | Shows the "Under Maintenance" dialog when `true`. |
 
@@ -939,7 +961,7 @@ It creates one disposable live owner, one disposable live student, one
 server-mediated room photo, one public/private listing, one booking request,
 one verified conversation and one message. The disposable accounts complete the
 **real** Firebase phone challenge (`PhoneAuthProvider`): the server records
-the proof itself and publishes the signed `stayServeVerifiedPhone` claim
+the proof itself and publishes the signed `dormDostVerifiedPhone` claim
 which the Firestore and Storage rules evaluate. An Admin-provisioned phone
 number is **not** a proof and is never accepted. The listing is created as a
 draft and published by the `publishRoomListing` callable, which verifies that
@@ -1184,12 +1206,14 @@ runs only its own part, so the space it takes on the phone is the same.
 phone: it is the file for Google Play (the Play Console splits it into the
 right file for every phone itself).
 
-The package name is `com.stayserve.stayserve`, the version is `1.0.4+5`, and
+The package name is `com.dormdost.dormdost`, the version is `1.0.4+5`, and
 the name on the home screen is **DormDost**.
 
-A phone which already has an earlier build of DormDost accepts the new file
-over it (the signature is the same); Android asks first, and the answer has to
-be **Install anyway**.
+The application id is now `com.dormdost.dormdost`, so a phone with a
+pre-rebrand install treats DormDost as a separate app: install DormDost
+normally, sign in again, and remove the old app after switching. Later
+DormDost builds with the same signing key update in place (Android asks first,
+and the answer has to be **Install anyway**).
 
 The per-device download size is checked with bundletool, exactly like the CI
 does it:
@@ -1275,7 +1299,7 @@ about **59 MB**.
 
 | Part | State |
 |---|---|
-| the bundle id | `com.stayserve.stayserve` — the same in the Xcode project and in `GoogleService-Info.plist` |
+| the bundle id | `com.dormdost.dormdost` — the same in the Xcode project and in `GoogleService-Info.plist` |
 | the app icons | every slot of `AppIcon.appiconset` with the exact size, **without** an alpha channel (App Store Connect refuses an icon with one) |
 | the name under the icon | `DormDost` |
 | the permissions | the location and the photo library are explained in `Info.plist` |
@@ -1293,7 +1317,7 @@ about **59 MB**.
    App Store release needs it.
 2. **Open the project in Xcode** (`open ios/Runner.xcworkspace`), select the
    `Runner` target and choose the **Team** under *Signing & Capabilities*.
-   Xcode then registers the bundle id `com.stayserve.stayserve` and creates
+   Xcode then registers the bundle id `com.dormdost.dormdost` and creates
    the provisioning profile.
 3. **Build the archive** on a machine with the team:
 
@@ -1654,7 +1678,7 @@ The app recovers from this on its own:
 
 If the message is still there after the last attempt, the **Retry** button
 rebuilds the list. The log line of the refusal says which account the read
-was made with; a wrong uid or a missing `stayServeVerifiedPhone` claim is
+was made with; a wrong uid or a missing `dormDostVerifiedPhone` claim is
 the reason in that case.
 
 ### 7.4 The words of a screen are drawn on top of each other

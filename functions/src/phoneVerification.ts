@@ -30,7 +30,7 @@ import {
  *
  *   * in the server-only `phoneVerificationProofs` document, which is the
  *     durable source of truth, and
- *   * in the signed `stayServeVerifiedPhone` custom claim, which the
+ *   * in the signed `dormDostVerifiedPhone` custom claim, which the
  *     Firestore and Storage rules evaluate.
  *
  * The function is idempotent and returns the verified number, or an empty
@@ -109,7 +109,7 @@ export async function revokeStaleVerifiedPhone(
   const proofPhone = await readPhoneVerificationProof(uid);
   const rawClaim = String(
     (user?.customClaims as Record<string, unknown> | null | undefined)?.[
-      'stayServeVerifiedPhone'
+      'dormDostVerifiedPhone'
     ] || '',
   ).trim();
 

@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
 	<key>CLIENT_ID</key>
-	<string>96035616668-vlen8u59amj2i9m44h9cqq05snrta7pq.apps.googleusercontent.com</string>
+	<string>96035616668-hva1cpop5q78q2cr3aa950cb0su5g248.apps.googleusercontent.com</string>
 	<key>REVERSED_CLIENT_ID</key>
-	<string>com.googleusercontent.apps.96035616668-vlen8u59amj2i9m44h9cqq05snrta7pq</string>
+	<string>com.googleusercontent.apps.96035616668-hva1cpop5q78q2cr3aa950cb0su5g248</string>
 	<key>ANDROID_CLIENT_ID</key>
-	<string>96035616668-rm2d2f86fj1pgmsqjbr6onss5bshfcos.apps.googleusercontent.com</string>
+	<string>96035616668-6ad8dcs7pn6t0ckpkcm4kim9rrqp5jb3.apps.googleusercontent.com</string>
 	<key>API_KEY</key>
 	<string>AIzaSyD0T834EW7hL_kbvpLitImc2SF5OyKNzOQ</string>
 	<key>GCM_SENDER_ID</key>
@@ -15,7 +15,7 @@
 	<key>PLIST_VERSION</key>
 	<string>1</string>
 	<key>BUNDLE_ID</key>
-	<string>com.stayserve.stayserve</string>
+	<string>com.dormdost.dormdost</string>
 	<key>PROJECT_ID</key>
 	<string>myfirstapp-fa30f52b</string>
 	<key>STORAGE_BUCKET</key>
@@ -31,6 +31,6 @@
 	<key>IS_SIGNIN_ENABLED</key>
 	<true></true>
 	<key>GOOGLE_APP_ID</key>
-	<string>1:96035616668:ios:e77e14184c868cd688fa59</string>
+	<string>1:96035616668:ios:7db692a1f4daeb5888fa59</string>
 </dict>
 </plist>

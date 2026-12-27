@@ -263,7 +263,7 @@ The upload key of this project lives outside the repository:
 ```
 
 Its fingerprints are registered with the Firebase Android app
-(`1:96035616668:android:cfc3cf3dab21aa9488fa59`):
+(`1:96035616668:android:ddc59d559d0bc64b88fa59`):
 
 ```text
 SHA-1   0B:8F:32:33:C7:49:49:EB:F4:D4:70:DB:99:8C:A5:28:B3:7A:EE:41

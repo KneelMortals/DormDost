@@ -115,7 +115,7 @@ auth.getUser = async (uid) => {
     // challenge. Without it the number is not verified, even though the live
     // Auth record carries one.
     customClaims: phoneNumber
-      ? { stayServeVerifiedPhone: phoneNumber }
+      ? { dormDostVerifiedPhone: phoneNumber }
       : {},
     providerData: [
       { providerId: 'password' },

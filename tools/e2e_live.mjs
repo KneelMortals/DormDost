@@ -330,7 +330,7 @@ async function main() {
 
   // The phone challenge is completed with the real Firebase endpoint, the
   // server records the proof itself and publishes the signed claims. The
-  // refreshed token therefore carries `stayServeVerifiedPhone`.
+  // refreshed token therefore carries `dormDostVerifiedPhone`.
   const liveOwner = await prepareVerifiedPhoneIdentity({
     projectId: PROJ,
     apiKey: KEY,

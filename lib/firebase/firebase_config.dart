@@ -4,9 +4,9 @@ import 'package:flutter/foundation.dart'
 
 /// The Firebase configuration of the DormDost app.
 ///
-/// The project (`myfirstapp-fa30f52b`) has one Android app, one iOS app and
-/// one web app. Each platform has its own app id and API key, so the options
-/// are picked per platform. Reusing one platform's app id on another platform
+/// The project (`myfirstapp-fa30f52b`) has registered DormDost apps on
+/// Android, iOS and Web. Each platform has its own app id and API key, so the
+/// options are picked per platform. Reusing one platform's app id on another platform
 /// can make `Firebase.initializeApp` fail or leave browser authentication
 /// unusable.
 ///
@@ -39,7 +39,7 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions android = FirebaseOptions(
     apiKey: 'AIzaSyDXm8VBnXgwKHajc-0GRwVHb5mk95agIUM',
-    appId: '1:96035616668:android:cfc3cf3dab21aa9488fa59',
+    appId: '1:96035616668:android:ddc59d559d0bc64b88fa59',
     messagingSenderId: '96035616668',
     projectId: 'myfirstapp-fa30f52b',
     storageBucket: 'myfirstapp-fa30f52b.firebasestorage.app',
@@ -47,11 +47,11 @@ class DefaultFirebaseOptions {
 
   static const FirebaseOptions ios = FirebaseOptions(
     apiKey: 'AIzaSyD0T834EW7hL_kbvpLitImc2SF5OyKNzOQ',
-    appId: '1:96035616668:ios:e77e14184c868cd688fa59',
+    appId: '1:96035616668:ios:7db692a1f4daeb5888fa59',
     messagingSenderId: '96035616668',
     projectId: 'myfirstapp-fa30f52b',
     storageBucket: 'myfirstapp-fa30f52b.firebasestorage.app',
-    iosBundleId: 'com.stayserve.stayserve',
+    iosBundleId: 'com.dormdost.dormdost',
   );
 
   static const FirebaseOptions web = FirebaseOptions(
