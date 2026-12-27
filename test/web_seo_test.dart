@@ -35,6 +35,11 @@ void main() {
     expect(landing, contains('<h1>Find your next student room'));
     expect(landing, contains('href="/terms/"'));
     expect(landing, contains('href="/privacy-policy/"'));
+    expect(landing, contains('href="/about/"'));
+    expect(landing, contains('href="/contact/"'));
+    expect(landing, contains('href="/pricing/"'));
+    expect(landing, contains('href="/refund-policy/"'));
+    expect(landing, contains('href="/sample-invoice/"'));
 
     final landingStructuredDataMatch = RegExp(
       r'<script type="application/ld\+json">\s*([\s\S]*?)\s*</script>',
@@ -60,16 +65,28 @@ void main() {
     expect(structuredData['@type'], 'WebSite');
     expect(structuredData['url'], '$origin/');
 
-    final terms = await File('web/terms/index.html').readAsString();
-    expect(terms, contains('<link rel="canonical" href="$origin/terms/">'));
-    expect(terms, contains('name="robots" content="index, follow"'));
-
-    final privacy = await File('web/privacy-policy/index.html').readAsString();
-    expect(
-      privacy,
-      contains('<link rel="canonical" href="$origin/privacy-policy/">'),
-    );
-    expect(privacy, contains('name="robots" content="index, follow"'));
+    for (final pagePath in [
+      '/terms/',
+      '/privacy-policy/',
+      '/about/',
+      '/contact/',
+      '/pricing/',
+      '/refund-policy/',
+      '/sample-invoice/',
+    ]) {
+      final page = await File('web${pagePath}index.html').readAsString();
+      expect(
+        page,
+        contains('<link rel="canonical" href="$origin$pagePath">'),
+        reason: '$pagePath canonical URL',
+      );
+      expect(
+        page,
+        contains('<meta property="og:url" content="$origin$pagePath">'),
+        reason: '$pagePath Open Graph URL',
+      );
+      expect(page, contains('name="robots" content="index, follow"'));
+    }
   });
 
   test('the sitemap contains only public canonical URLs', () async {
@@ -85,9 +102,14 @@ void main() {
       r'<loc>([^<]+)</loc>',
     ).allMatches(sitemap).map((match) => Uri.parse(match.group(1)!)).toList();
 
-    expect(locations, hasLength(3));
+    expect(locations, hasLength(8));
     expect(locations.map((uri) => uri.path).toSet(), {
       '/home/',
+      '/about/',
+      '/contact/',
+      '/pricing/',
+      '/refund-policy/',
+      '/sample-invoice/',
       '/terms/',
       '/privacy-policy/',
     });

@@ -23,7 +23,7 @@
     "phone:test-numbers": "node tools/firebase_phone_test_numbers.mjs",
     "phone:test-numbers:probe": "node tools/firebase_phone_test_numbers.mjs --probe",
     "phone:branding": "node tools/firebase_auth_branding.mjs",
-    "web:html:check": "html-validate web/index.html web/home/index.html web/terms/index.html web/privacy-policy/index.html",
+    "web:html:check": "html-validate web/index.html web/home/index.html web/about/index.html web/contact/index.html web/pricing/index.html web/refund-policy/index.html web/sample-invoice/index.html web/terms/index.html web/privacy-policy/index.html",
     "web:seo:check": "node tools/verify_web_seo.mjs build/web",
     "domain:status": "node tools/domain_cutover.mjs status",
     "domain:attach": "node tools/domain_cutover.mjs attach",

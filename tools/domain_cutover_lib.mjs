@@ -4,6 +4,11 @@ import path from 'node:path';
 export const PUBLIC_ORIGIN_FILES = Object.freeze([
   'web/index.html',
   'web/home/index.html',
+  'web/about/index.html',
+  'web/contact/index.html',
+  'web/pricing/index.html',
+  'web/refund-policy/index.html',
+  'web/sample-invoice/index.html',
   'web/terms/index.html',
   'web/privacy-policy/index.html',
   'web/robots.txt',
@@ -14,6 +19,11 @@ export const CORS_FILE = 'storage.cors.json';
 
 export const PUBLIC_SITEMAP_PATHS = Object.freeze([
   '/home/',
+  '/about/',
+  '/contact/',
+  '/pricing/',
+  '/refund-policy/',
+  '/sample-invoice/',
   '/terms/',
   '/privacy-policy/',
 ]);
@@ -21,6 +31,11 @@ export const PUBLIC_SITEMAP_PATHS = Object.freeze([
 const EXPECTED_CANONICAL_PATHS = Object.freeze({
   'web/index.html': '/',
   'web/home/index.html': '/home/',
+  'web/about/index.html': '/about/',
+  'web/contact/index.html': '/contact/',
+  'web/pricing/index.html': '/pricing/',
+  'web/refund-policy/index.html': '/refund-policy/',
+  'web/sample-invoice/index.html': '/sample-invoice/',
   'web/terms/index.html': '/terms/',
   'web/privacy-policy/index.html': '/privacy-policy/',
 });

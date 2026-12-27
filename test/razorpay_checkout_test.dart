@@ -1,8 +1,13 @@
 import 'package:cloud_functions/cloud_functions.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/features/payments/presentation/widgets/platform_fee_sheet.dart';
 import 'package:dormdost/firebase/functions/functions_service.dart';
 import 'package:dormdost/firebase/payments/payment_repository.dart';
+import 'package:dormdost/models/join_request_model.dart';
 import 'package:dormdost/services/payment_service.dart';
 import 'package:dormdost/services/razorpay_checkout_models.dart';
 
@@ -45,6 +50,72 @@ class _RecordingLauncher implements RazorpayCheckoutLauncher {
     if (error != null) throw error!;
     return result;
   }
+}
+
+class _SequenceLauncher implements RazorpayCheckoutLauncher {
+  _SequenceLauncher(this.outcomes);
+
+  final List<Object> outcomes;
+  int calls = 0;
+
+  @override
+  Future<RazorpayCheckoutResult> open(RazorpayCheckoutOptions options) async {
+    final outcome =
+        outcomes[calls < outcomes.length ? calls : outcomes.length - 1];
+    calls += 1;
+    if (outcome is RazorpayCheckoutResult) return outcome;
+    throw outcome;
+  }
+}
+
+class _FakePaymentRepository extends PaymentRepository {
+  _FakePaymentRepository() : super(_FakeFunctionsService());
+
+  int createCalls = 0;
+  int verifyCalls = 0;
+  RazorpayOrderSession session = _paidSession;
+  RazorpayVerificationResult verification = const RazorpayVerificationResult(
+    success: true,
+    status: 'verified',
+    bookingConfirmed: true,
+    amount: 3600,
+    currency: 'INR',
+    invoiceId: 'INV-JRQ-1',
+  );
+
+  @override
+  Future<RazorpayOrderSession> createRazorpayOrder({
+    required String requestId,
+  }) async {
+    createCalls += 1;
+    return session;
+  }
+
+  @override
+  Future<RazorpayVerificationResult> verifyRazorpayPayment({
+    required String requestId,
+    required String orderId,
+    required String paymentId,
+    required String signature,
+  }) async {
+    verifyCalls += 1;
+    return verification;
+  }
+}
+
+JoinRequestModel _request() {
+  final now = DateTime(2026, 12, 27);
+  return JoinRequestModel(
+    requestId: 'JRQ-1',
+    roomId: 'room-1',
+    studentId: 'student-1',
+    ownerId: 'owner-1',
+    status: JoinRequestStatus.studentConfirmed,
+    createdAt: now,
+    updatedAt: now,
+    monthlyRentAtJoin: 12000,
+    commissionPercentageAtJoin: 30,
+  );
 }
 
 const _paidSession = RazorpayOrderSession(
@@ -227,6 +298,85 @@ void main() {
               ),
         ),
       );
+    });
+  });
+
+  group('the Razorpay platform-fee sheet', () {
+    testWidgets('opens Razorpay Checkout as soon as the order is ready', (
+      tester,
+    ) async {
+      final repository = _FakePaymentRepository();
+      final launcher = _SequenceLauncher(const [
+        RazorpayCheckoutResult(
+          paymentId: 'pay_XYZ789',
+          orderId: 'order_ABC123',
+          signature: 'sig',
+        ),
+      ]);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            paymentRepositoryProvider.overrideWithValue(repository),
+            paymentServiceProvider.overrideWithValue(
+              PaymentService(launcher: launcher),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(body: PlatformFeeSheet(request: _request())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(repository.createCalls, 1);
+      expect(launcher.calls, 1);
+      expect(repository.verifyCalls, 1);
+      expect(find.text('Done'), findsOneWidget);
+    });
+
+    testWidgets('keeps a retry button when the checkout is cancelled', (
+      tester,
+    ) async {
+      final repository = _FakePaymentRepository();
+      final launcher = _SequenceLauncher([
+        const RazorpayCheckoutException(
+          'payment_cancelled',
+          'Payment was cancelled.',
+        ),
+        const RazorpayCheckoutResult(
+          paymentId: 'pay_XYZ789',
+          orderId: 'order_ABC123',
+          signature: 'sig',
+        ),
+      ]);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            paymentRepositoryProvider.overrideWithValue(repository),
+            paymentServiceProvider.overrideWithValue(
+              PaymentService(launcher: launcher),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(body: PlatformFeeSheet(request: _request())),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(launcher.calls, 1);
+      expect(repository.verifyCalls, 0);
+      expect(find.textContaining('Payment cancelled'), findsOneWidget);
+      expect(find.text('Try payment again'), findsOneWidget);
+
+      await tester.tap(find.text('Try payment again'));
+      await tester.pumpAndSettle();
+
+      expect(launcher.calls, 2);
+      expect(repository.verifyCalls, 1);
+      expect(find.text('Done'), findsOneWidget);
     });
   });
 

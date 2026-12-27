@@ -235,6 +235,19 @@ In the Razorpay Dashboard create a webhook with:
 * Events: `payment.captured`, `order.paid`, `payment.failed`,
   `refund.created`, `refund.processed`
 
+Tapping **Pay** in the app opens Razorpay Checkout automatically once the server
+has created the order (cancelling leaves the sheet open with a retry button).
+Checkout shows the methods enabled on the Razorpay account, including UPI,
+cards, net banking and wallets; make sure UPI is enabled under Razorpay
+Dashboard → Account & Settings → Payment Methods.
+
+Razorpay's website review requires public About us, Contact us, Pricing,
+Terms, Privacy, Refund policy pages and a sample invoice. The static pages are
+checked in at `web/about/`, `web/contact/`, `web/pricing/`,
+`web/refund-policy/` and `web/sample-invoice/` (alongside terms and privacy)
+and must be deployed with Hosting on the canonical domain before submitting
+the website for review.
+
 Without `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` the server refuses to create
 an order with "Online payments are not available right now. Please try again
 later." — there is no fallback to manual UPI. `RAZORPAY_WEBHOOK_SECRET` is

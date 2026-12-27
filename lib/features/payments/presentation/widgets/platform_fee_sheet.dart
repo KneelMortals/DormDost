@@ -106,6 +106,12 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet> {
         _session = session;
         _loadingSession = false;
       });
+      // The sheet is the user's "Pay" action: open Razorpay Checkout as soon
+      // as the server has created the order. If they cancel or the attempt
+      // fails, the sheet stays open with the "Pay ... securely" retry button.
+      if (session.requiresCheckout) {
+        await _startCheckout();
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -445,8 +451,8 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet> {
               Text('How it works', style: theme.textTheme.labelLarge),
               const SizedBox(height: AppSpacing.xs),
               Text(
-                '1. Tap "Pay $amountLabel securely" and complete the payment in '
-                'Razorpay Checkout (UPI, cards, net banking, wallets).',
+                '1. Complete the payment in Razorpay Checkout (UPI, cards, '
+                'net banking, wallets).',
                 style: theme.textTheme.bodySmall,
               ),
               Text(

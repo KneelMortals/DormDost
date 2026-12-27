@@ -36,6 +36,11 @@ const index = read('index.html');
 const landing = read(path.join('home', 'index.html'));
 const terms = read(path.join('terms', 'index.html'));
 const privacy = read(path.join('privacy-policy', 'index.html'));
+const about = read(path.join('about', 'index.html'));
+const contact = read(path.join('contact', 'index.html'));
+const pricing = read(path.join('pricing', 'index.html'));
+const refundPolicy = read(path.join('refund-policy', 'index.html'));
+const sampleInvoice = read(path.join('sample-invoice', 'index.html'));
 
 const sitemapMatch = robots.match(/^Sitemap:\s+(\S+)\s*$/m);
 if (!sitemapMatch) {
@@ -80,21 +85,46 @@ if (!sitemapMatch) {
     'name="robots" content="index, follow',
     'home/index.html robots metadata',
   );
-  requireText(
-    terms,
-    `<link rel="canonical" href="${origin}/terms/">`,
-    'terms/index.html canonical metadata',
-  );
-  requireText(
-    privacy,
-    `<link rel="canonical" href="${origin}/privacy-policy/">`,
-    'privacy-policy/index.html canonical metadata',
-  );
+  const publicPages = [
+    ['terms/index.html', '/terms/', terms],
+    ['privacy-policy/index.html', '/privacy-policy/', privacy],
+    ['about/index.html', '/about/', about],
+    ['contact/index.html', '/contact/', contact],
+    ['pricing/index.html', '/pricing/', pricing],
+    ['refund-policy/index.html', '/refund-policy/', refundPolicy],
+    ['sample-invoice/index.html', '/sample-invoice/', sampleInvoice],
+  ];
+  for (const [file, pagePath, content] of publicPages) {
+    requireText(
+      content,
+      `<link rel="canonical" href="${origin}${pagePath}">`,
+      `${file} canonical metadata`,
+    );
+    requireText(
+      content,
+      `<meta property="og:url" content="${origin}${pagePath}">`,
+      `${file} Open Graph metadata`,
+    );
+    requireText(
+      content,
+      'name="robots" content="index, follow',
+      `${file} robots metadata`,
+    );
+  }
 
   const locations = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
     (match) => new URL(match[1]),
   );
-  const expectedPaths = new Set(['/home/', '/terms/', '/privacy-policy/']);
+  const expectedPaths = new Set([
+    '/home/',
+    '/about/',
+    '/contact/',
+    '/pricing/',
+    '/refund-policy/',
+    '/sample-invoice/',
+    '/terms/',
+    '/privacy-policy/',
+  ]);
   if (locations.length !== expectedPaths.size) {
     failures.push(
       `sitemap.xml must contain ${expectedPaths.size} public URLs; found ${locations.length}`,
@@ -168,16 +198,19 @@ if (baseUrl) {
       expectedContentType: /text\/html/,
       expectedBody: landing,
     },
-    {
-      path: '/terms/',
+    ...[
+      ['/terms/', terms],
+      ['/privacy-policy/', privacy],
+      ['/about/', about],
+      ['/contact/', contact],
+      ['/pricing/', pricing],
+      ['/refund-policy/', refundPolicy],
+      ['/sample-invoice/', sampleInvoice],
+    ].map(([requestPath, expectedBody]) => ({
+      path: requestPath,
       expectedContentType: /text\/html/,
-      expectedBody: terms,
-    },
-    {
-      path: '/privacy-policy/',
-      expectedContentType: /text\/html/,
-      expectedBody: privacy,
-    },
+      expectedBody,
+    })),
   ];
 
   for (const request of requests) {

@@ -28,17 +28,39 @@ import {
 const FALLBACK = 'https://myfirstapp-fa30f52b.web.app';
 const TARGET = 'https://dormdost.com';
 
+const PUBLIC_PATHS = [
+  '/home/',
+  '/about/',
+  '/contact/',
+  '/pricing/',
+  '/refund-policy/',
+  '/sample-invoice/',
+  '/terms/',
+  '/privacy-policy/',
+];
+
+function publicPage(origin, pagePath) {
+  return (
+    `<link rel="canonical" href="${origin}${pagePath}">` +
+    `<meta property="og:url" content="${origin}${pagePath}">`
+  );
+}
+
 function sourceFiles(origin = FALLBACK) {
   return {
     'web/index.html': `<link rel="canonical" href="${origin}/"><meta property="og:url" content="${origin}/">`,
-    'web/home/index.html': `<link rel="canonical" href="${origin}/home/"><meta property="og:url" content="${origin}/home/">`,
-    'web/terms/index.html': `<link rel="canonical" href="${origin}/terms/"><meta property="og:url" content="${origin}/terms/">`,
-    'web/privacy-policy/index.html': `<link rel="canonical" href="${origin}/privacy-policy/"><meta property="og:url" content="${origin}/privacy-policy/">`,
+    ...Object.fromEntries(
+      PUBLIC_PATHS.map((pagePath) => [
+        `web${pagePath}index.html`,
+        publicPage(origin, pagePath),
+      ]),
+    ),
     'web/robots.txt': `User-agent: *\nSitemap: ${origin}/sitemap.xml\n`,
     'web/sitemap.xml': [
-      `<url><loc>${origin}/home/</loc><lastmod>2026-01-01</lastmod></url>`,
-      `<url><loc>${origin}/terms/</loc><lastmod>2026-01-01</lastmod></url>`,
-      `<url><loc>${origin}/privacy-policy/</loc><lastmod>2026-01-01</lastmod></url>`,
+      ...PUBLIC_PATHS.map(
+        (pagePath) =>
+          `<url><loc>${origin}${pagePath}</loc><lastmod>2026-01-01</lastmod></url>`,
+      ),
     ].join('\n'),
     'storage.cors.json': JSON.stringify(
       [{origin: [FALLBACK], method: ['GET', 'HEAD']}],
@@ -116,7 +138,7 @@ test('canonical alignment replaces every public origin and is idempotent', () =>
 
   assert.equal(first.currentOrigin, FALLBACK);
   assert.equal(first.targetOrigin, TARGET);
-  assert.equal(first.changes.size, 7);
+  assert.equal(first.changes.size, 12);
   assert.match(first.changes.get('web/robots.txt'), /dormdost\.com/);
   assert.match(first.changes.get('web/sitemap.xml'), /<lastmod>2026-11-22<\/lastmod>/);
   assert.match(first.changes.get('storage.cors.json'), /dormdost\.com/);

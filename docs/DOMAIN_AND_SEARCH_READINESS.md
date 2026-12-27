@@ -41,10 +41,12 @@ The web source contains:
 
 - `web/robots.txt`, with private application routes disallowed and an
   absolute sitemap declaration;
-- `web/sitemap.xml`, containing only the public landing, terms, and privacy
-  URLs;
+- `web/sitemap.xml`, containing only the public landing, about, contact,
+  pricing, refund policy, sample invoice, terms, and privacy URLs;
 - `web/home/index.html`, a responsive, static public landing page with
   meaningful student and owner content, account links, and legal links;
+- static Razorpay-readiness pages at `/about/`, `/contact/`, `/pricing/`,
+  `/refund-policy/` and `/sample-invoice/`, linked from every public page;
 - one self-referential canonical URL per public HTML page;
 - Open Graph and Twitter metadata for the landing, app shell, and legal pages;
 - `WebSite`, `Organization`, and `WebPage` structured data for the landing;
@@ -213,6 +215,11 @@ in:
 
 - `web/index.html`
 - `web/home/index.html`
+- `web/about/index.html`
+- `web/contact/index.html`
+- `web/pricing/index.html`
+- `web/refund-policy/index.html`
+- `web/sample-invoice/index.html`
 - `web/terms/index.html`
 - `web/privacy-policy/index.html`
 - `web/robots.txt`
@@ -258,6 +265,11 @@ curl -I https://THE-CANONICAL-HOST/
 curl -I https://THE-CANONICAL-HOST/robots.txt
 curl -I https://THE-CANONICAL-HOST/sitemap.xml
 curl -I https://THE-CANONICAL-HOST/home/
+curl -I https://THE-CANONICAL-HOST/about/
+curl -I https://THE-CANONICAL-HOST/contact/
+curl -I https://THE-CANONICAL-HOST/pricing/
+curl -I https://THE-CANONICAL-HOST/refund-policy/
+curl -I https://THE-CANONICAL-HOST/sample-invoice/
 curl -I https://THE-CANONICAL-HOST/terms/
 curl -I https://THE-CANONICAL-HOST/privacy-policy/
 ```
