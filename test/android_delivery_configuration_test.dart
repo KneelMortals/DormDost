@@ -91,6 +91,48 @@ void main() {
       expect(matchingAndroidOauthClients, isNotEmpty);
     });
 
+    test('keeps API-gated launch theme attributes out of base resources', () {
+      for (final path in [
+        'android/app/src/main/res/values/styles.xml',
+        'android/app/src/main/res/values-night/styles.xml',
+      ]) {
+        final styles = File(path).readAsStringSync();
+
+        // Both attributes require API 27/29 while minSdk is 24, and
+        // flutter_native_splash:create would put them back into these files.
+        expect(
+          styles,
+          isNot(contains('<item name="android:forceDarkAllowed">')),
+          reason: path,
+        );
+        expect(
+          styles,
+          isNot(
+            contains('<item name="android:windowLayoutInDisplayCutoutMode">'),
+          ),
+          reason: path,
+        );
+      }
+
+      final api27 = File(
+        'android/app/src/main/res/values-v27/styles.xml',
+      ).readAsStringSync();
+      final nightApi27 = File(
+        'android/app/src/main/res/values-night-v27/styles.xml',
+      ).readAsStringSync();
+      final api29 = File(
+        'android/app/src/main/res/values-v29/styles.xml',
+      ).readAsStringSync();
+      final nightApi29 = File(
+        'android/app/src/main/res/values-night-v29/styles.xml',
+      ).readAsStringSync();
+
+      expect(api27, contains('windowLayoutInDisplayCutoutMode'));
+      expect(nightApi27, contains('windowLayoutInDisplayCutoutMode'));
+      expect(api29, contains('forceDarkAllowed'));
+      expect(nightApi29, contains('forceDarkAllowed'));
+    });
+
     test('CI builds split APKs and runs both size checks', () {
       final workflow = File('.github/workflows/ci.yml').readAsStringSync();
 
