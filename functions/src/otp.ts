@@ -86,7 +86,7 @@ async function liveFirebaseIdentity(
  * Resolves the server-owned contact fields for a registration write.
  *
  * The live Firebase Auth record is authoritative for both the address and
- * its verification flag. A one-time StayServe email proof may authorise the
+ * its verification flag. A one-time DormDost email proof may authorise the
  * registration, but it is retained under a separate legacy-proof marker so
  * it cannot preserve a stale verified address after Auth changes. The phone
  * is never inherited from the profile for the same reason.
@@ -330,7 +330,7 @@ function assertValid(channel: OtpChannel, identifier: string): string {
  * Extracts the bare address out of a sender value.
  *
  * Accepts both `user@example.com` and the RFC 5322 form
- * `Stay Serve <user@example.com>`.
+ * `DormDost <user@example.com>`.
  */
 function extractEmail(value: string | undefined): string {
   const trimmed = (value || '').trim();
@@ -341,7 +341,7 @@ function extractEmail(value: string | undefined): string {
 /**
  * Extracts the display name out of a sender value.
  *
- * `Stay Serve <user@example.com>` -> `Stay Serve`; a bare address -> `''`.
+ * `DormDost <user@example.com>` -> `DormDost`; a bare address -> `''`.
  */
 function extractName(value: string | undefined): string {
   const trimmed = (value || '').trim();
@@ -353,8 +353,8 @@ async function sendEmail(identifier: string, otp: string): Promise<boolean> {
   const sendgridKey = process.env.SENDGRID_API_KEY;
   const resendKey = process.env.RESEND_API_KEY;
   const brevoKey = process.env.BREVO_API_KEY;
-  const subject = 'Your StayServe verification code';
-  const body = `${otp} is your StayServe verification code. It expires in ${Math.floor(OTP_TTL_MS / 60000)} minutes. Do not share it with anyone.`;
+  const subject = 'Your DormDost verification code';
+  const body = `${otp} is your DormDost verification code. It expires in ${Math.floor(OTP_TTL_MS / 60000)} minutes. Do not share it with anyone.`;
 
   if (sendgridKey) {
     const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
@@ -366,8 +366,8 @@ async function sendEmail(identifier: string, otp: string): Promise<boolean> {
       body: JSON.stringify({
         personalizations: [{ to: [{ email: identifier }] }],
         from: {
-          email: process.env.OTP_FROM_EMAIL || 'no-reply@stayserve.app',
-          name: process.env.OTP_FROM_NAME || 'StayServe',
+          email: process.env.OTP_FROM_EMAIL || 'no-reply@dormdost.com',
+          name: process.env.OTP_FROM_NAME || 'DormDost',
         },
         subject,
         content: [{ type: 'text/plain', value: body }],
@@ -390,7 +390,7 @@ async function sendEmail(identifier: string, otp: string): Promise<boolean> {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        from: process.env.OTP_FROM_EMAIL || 'StayServe <no-reply@stayserve.app>',
+        from: process.env.OTP_FROM_EMAIL || 'DormDost <no-reply@dormdost.com>',
         to: [identifier],
         subject,
         text: body,
@@ -410,7 +410,7 @@ async function sendEmail(identifier: string, otp: string): Promise<boolean> {
   if (brevoKey) {
     const fromValue = process.env.BREVO_FROM_EMAIL || process.env.OTP_FROM_EMAIL;
     const fromName =
-      process.env.OTP_FROM_NAME || extractName(fromValue) || 'StayServe';
+      process.env.OTP_FROM_NAME || extractName(fromValue) || 'DormDost';
 
     const response = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
@@ -443,9 +443,9 @@ async function sendMobile(identifier: string, otp: string): Promise<boolean> {
   const twilioFrom = process.env.TWILIO_FROM_NUMBER;
   // The message of the code carries the name of the product. The code which
   // Firebase Auth sends by itself cannot be changed — Google marks its
-  // template as read-only — so the messages of StayServe are the branded
+  // template as read-only — so the messages of DormDost are the branded
   // ones.
-  const body = `${otp} is your StayServe login OTP. It expires in ${Math.floor(OTP_TTL_MS / 60000)} minutes. Do not share it with anyone.`;
+  const body = `${otp} is your DormDost login OTP. It expires in ${Math.floor(OTP_TTL_MS / 60000)} minutes. Do not share it with anyone.`;
 
   if (twilioSid && twilioToken && twilioFrom) {
     const response = await fetch(
@@ -1124,7 +1124,7 @@ function assertRegistrationMayBeCompleted(
  *
  * A Firebase phone account may register without an email address. Google
  * accounts use Firebase's verified OIDC email fact. Email/password accounts
- * keep the existing StayServe email-OTP proof for backwards compatibility.
+ * keep the existing DormDost email-OTP proof for backwards compatibility.
  * In every case the server copies the live Auth and verification facts into
  * the profile itself; the client cannot forge them.
  *
@@ -1401,7 +1401,7 @@ export const completeRegistration = callableHttps.onCall(async (data, context) =
  * Only `student` and `owner` can be self-assigned — `admin` has to be
  * granted by an existing admin. A Firebase-verified phone or Google email is
  * sufficient by itself. An email/password account keeps the legacy
- * StayServe email-OTP proof.
+ * DormDost email-OTP proof.
  */
 export const registerUserRole = callableHttps.onCall(async (data, context) => {
   if (!context.auth) {

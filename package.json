@@ -1,7 +1,7 @@
 {
-  "name": "stayserve",
+  "name": "dormdost",
   "version": "1.0.0",
-  "description": "Firebase emulator and security-rules tooling for StayServe.",
+  "description": "Firebase emulator and security-rules tooling for DormDost.",
   "private": true,
   "main": "index.js",
   "directories": {

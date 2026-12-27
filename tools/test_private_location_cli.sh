@@ -9,8 +9,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EMU_DIR="$(mktemp -d "${TMPDIR:-/tmp}/stayserve-location-cli.XXXXXX")"
-PROJECT="demo-stayserve-location-cli-$$"
+EMU_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dormdost-location-cli.XXXXXX")"
+PROJECT="demo-dormdost-location-cli-$$"
 
 pick_port() {
   local preferred="$1"

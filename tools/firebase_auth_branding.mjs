@@ -72,7 +72,7 @@ async function request(url, options = {}) {
   return { status: response.status, body };
 }
 
-/** The wording of the messages which StayServe sends by itself. */
+/** The wording of the messages which DormDost sends by itself. */
 function serverMessages() {
   const file = path.resolve('functions/src/otp.ts');
   if (!fs.existsSync(file)) return [];
@@ -136,7 +136,7 @@ async function main() {
       '" is sent to a build which is not installed from Google Play.',
   );
 
-  console.log('--- the messages of StayServe ---');
+  console.log('--- the messages of DormDost ---');
   for (const message of serverMessages()) {
     console.log(`the ${message.channel} channel:`);
     if (message.subject) console.log(`  the subject: ${message.subject}`);
@@ -145,18 +145,18 @@ async function main() {
 
   console.log('--- what can be done ---');
   console.log(
-    '  1. publish the app on Google Play with the title "StayServe": a ' +
+    '  1. publish the app on Google Play with the title "DormDost": a ' +
       'build which is installed from Play receives the name of the listing.',
   );
   console.log(
-    '  2. set the public-facing name of the project to "StayServe" in the ' +
+    '  2. set the public-facing name of the project to "DormDost" in the ' +
       'console (Authentication, Settings, General): the mail templates of ' +
       'Firebase Auth use it.',
   );
   console.log(
-    '  3. let StayServe send the code by itself: the backend supports ' +
+    '  3. let DormDost send the code by itself: the backend supports ' +
       'Twilio, Fast2SMS and MSG91 and sends "' +
-      'is your StayServe login OTP.".',
+      'is your DormDost login OTP.".',
   );
 }
 

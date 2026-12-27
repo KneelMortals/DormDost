@@ -24,16 +24,16 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/routing/app_router.dart';
-import 'package:stayserve/core/widgets/common_widgets.dart';
-import 'package:stayserve/features/admin/presentation/providers/admin_providers.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/notifications/presentation/providers/notification_providers.dart';
-import 'package:stayserve/features/owners/presentation/screens/owner_profile_screen.dart';
-import 'package:stayserve/features/students/presentation/screens/student_profile_screen.dart';
-import 'package:stayserve/firebase/admin/admin_repository.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/routing/app_router.dart';
+import 'package:dormdost/core/widgets/common_widgets.dart';
+import 'package:dormdost/features/admin/presentation/providers/admin_providers.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/notifications/presentation/providers/notification_providers.dart';
+import 'package:dormdost/features/owners/presentation/screens/owner_profile_screen.dart';
+import 'package:dormdost/features/students/presentation/screens/student_profile_screen.dart';
+import 'package:dormdost/firebase/admin/admin_repository.dart';
+import 'package:dormdost/models/user_model.dart';
 
 /// The auth controller that really signs the user out — it empties the
 /// session stream, exactly like the real one does.

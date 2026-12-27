@@ -23,7 +23,7 @@ enum PhoneVerificationMode {
 
 /// Normalises a user-entered number into the E.164 form Firebase requires.
 ///
-/// StayServe is an India-first service, so a bare ten-digit Indian mobile
+/// DormDost is an India-first service, so a bare ten-digit Indian mobile
 /// number is interpreted as `+91…`. A country-coded Indian number is also
 /// accepted. Every other international number must use a leading `+` (or the
 /// international `00` prefix), because an unprefixed number cannot be split

@@ -96,7 +96,7 @@ class OwnerProfileScreen extends ConsumerWidget {
             _ProfileTile(
               icon: Icons.help_outline,
               title: 'Help & Support',
-              subtitle: 'Write to the StayServe team',
+              subtitle: 'Write to the DormDost team',
               // The support team answers inside the app. The screen opens
               // the thread of the account, so the answer arrives there too.
               onTap: () => context.go('/support'),
@@ -114,7 +114,7 @@ class OwnerProfileScreen extends ConsumerWidget {
             _ProfileTile(
               icon: Icons.description_outlined,
               title: 'Terms of Service',
-              subtitle: 'The rules of using StayServe',
+              subtitle: 'The rules of using DormDost',
               onTap: () => InfoDialog.show(
                 context,
                 title: 'Terms of Service',
@@ -228,7 +228,7 @@ class OwnerProfileScreen extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'StayServe charges a '
+                'DormDost charges a '
                 '$percent% '
                 'platform fee. It is taken **once** — on the first payment of '
                 'a booking. '

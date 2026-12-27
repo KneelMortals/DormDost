@@ -16,7 +16,7 @@ import '../widgets/profile_picture_cropper.dart';
 ///
 /// The phone number and its verification flag are server-owned. They can
 /// only be changed through Firebase Phone Auth. A phone-first account may
-/// add a verified email later with StayServe's one-time email proof.
+/// add a verified email later with DormDost's one-time email proof.
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key});
 

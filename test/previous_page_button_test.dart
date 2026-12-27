@@ -4,11 +4,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/routing/navigation_history.dart';
-import 'package:stayserve/core/routing/previous_page_button.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/routing/navigation_history.dart';
+import 'package:dormdost/core/routing/previous_page_button.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/models/user_model.dart';
 
 /// The button in the app bar which leads back to the page the user came
 /// from.

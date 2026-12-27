@@ -1,5 +1,5 @@
 /**
- * The identity policy of the StayServe support channel.
+ * The identity policy of the DormDost support channel.
  *
  * A tenant writes to the support team from the "Help & Support" screen. The
  * account needs one verified contact — a phone number or an email address —
@@ -67,7 +67,7 @@ export async function assertLiveSupportContact(uid: string): Promise<void> {
 
   throw new functions.https.HttpsError(
     'permission-denied',
-    'Verify your phone number or your email address before writing to the StayServe support team.',
+    'Verify your phone number or your email address before writing to the DormDost support team.',
   );
 }
 

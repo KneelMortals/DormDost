@@ -576,7 +576,7 @@ async function releaseEmailLinkLock(
 /**
  * Adds a verified email address to a phone-first account.
  *
- * The existing StayServe email OTP is the ownership proof. The challenge is
+ * The existing DormDost email OTP is the ownership proof. The challenge is
  * bound to the signed-in uid and is consumed before Firebase Auth is changed.
  * A durable, server-only operation document records that authorisation so
  * the exact same request can be retried if either of the two writes fails.

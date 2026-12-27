@@ -15,7 +15,7 @@ const require = createRequire(import.meta.url);
 let mockRazorpay = null;
 
 const PORT = process.argv[2] || '8181';
-const PROJECT = process.argv[3] || 'demo-stayserve-live-phone-participants';
+const PROJECT = process.argv[3] || 'demo-dormdost-live-phone-participants';
 
 process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${PORT}`;
 process.env.GCLOUD_PROJECT = PROJECT;

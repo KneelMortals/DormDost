@@ -5,23 +5,23 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/core/index.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/messaging/presentation/providers/messaging_providers.dart';
-import 'package:stayserve/features/messaging/presentation/screens/chat_screen.dart';
-import 'package:stayserve/features/messaging/presentation/screens/conversations_screen.dart';
-import 'package:stayserve/features/owners/presentation/providers/owner_providers.dart'
+import 'package:dormdost/core/index.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/messaging/presentation/providers/messaging_providers.dart';
+import 'package:dormdost/features/messaging/presentation/screens/chat_screen.dart';
+import 'package:dormdost/features/messaging/presentation/screens/conversations_screen.dart';
+import 'package:dormdost/features/owners/presentation/providers/owner_providers.dart'
     as owner;
-import 'package:stayserve/features/owners/presentation/screens/owner_requests_screen.dart';
-import 'package:stayserve/features/students/presentation/providers/student_providers.dart'
+import 'package:dormdost/features/owners/presentation/screens/owner_requests_screen.dart';
+import 'package:dormdost/features/students/presentation/providers/student_providers.dart'
     as student;
-import 'package:stayserve/features/students/presentation/screens/student_requests_screen.dart';
-import 'package:stayserve/firebase/messaging/conversation_repository.dart';
-import 'package:stayserve/firebase/owner/owner_repository.dart'
+import 'package:dormdost/features/students/presentation/screens/student_requests_screen.dart';
+import 'package:dormdost/firebase/messaging/conversation_repository.dart';
+import 'package:dormdost/firebase/owner/owner_repository.dart'
     as owner_repository;
-import 'package:stayserve/models/interaction_model.dart';
-import 'package:stayserve/models/join_request_model.dart';
-import 'package:stayserve/models/messaging_model.dart';
+import 'package:dormdost/models/interaction_model.dart';
+import 'package:dormdost/models/join_request_model.dart';
+import 'package:dormdost/models/messaging_model.dart';
 
 import 'support/audit_fakes.dart';
 

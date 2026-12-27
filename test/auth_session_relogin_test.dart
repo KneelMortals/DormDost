@@ -7,11 +7,11 @@ import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/firebase/auth/auth_service.dart';
-import 'package:stayserve/firebase/messaging/messaging_service.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/firebase/auth/auth_service.dart';
+import 'package:dormdost/firebase/messaging/messaging_service.dart';
+import 'package:dormdost/models/user_model.dart';
 
 /// A controllable auth repository used by the session tests.
 class _ControllableAuthRepository implements AuthRepository {

@@ -9,11 +9,11 @@ import '../../../../../firebase/otp/otp_service.dart';
 import '../providers/auth_provider.dart';
 
 /// Fallback screen for accounts that are signed in but have not completed
-/// their StayServe role selection.
+/// their DormDost role selection.
 ///
 /// Firebase phone accounts and Google accounts already have a verified
 /// contact. An email/password account still proves its address with the
-/// existing StayServe email OTP. The profile and all verification flags are
+/// existing DormDost email OTP. The profile and all verification flags are
 /// written by the server.
 class RoleSelectionScreen extends ConsumerStatefulWidget {
   const RoleSelectionScreen({super.key});
@@ -83,7 +83,7 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
     setState(() => _isLoading = true);
     try {
       // A Firebase-verified Google/email identity already proves the
-      // address. An email/password account still needs StayServe's one-time
+      // address. An email/password account still needs DormDost's one-time
       // email challenge. A phone-only account needs neither.
       var challenge = '';
       if (email.isNotEmpty && !user.emailVerified) {

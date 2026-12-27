@@ -29,7 +29,7 @@
 # It replaces the `build` folder of the project with a **link** to a folder
 # outside the synchronised area:
 #
-#     build -> ~/Library/Application Support/StayServe/build
+#     build -> ~/Library/Application Support/DormDost/build
 #
 # Everything keeps working as before — `flutter build`, `flutter drive` and
 # the scripts of the project all use the path `build`, and the link leads
@@ -48,7 +48,7 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 
 # The place of the output outside the synchronised area.
-TARGET="${STAYSERVE_BUILD_DIR:-$HOME/Library/Application Support/StayServe/build}"
+TARGET="${DORMDOST_BUILD_DIR:-$HOME/Library/Application Support/DormDost/build}"
 
 CHECK_ONLY=0
 if [ "${1:-}" = "--check" ]; then

@@ -1,4 +1,4 @@
-// Regression tests for the StayServe Cloud Storage security rules.
+// Regression tests for the DormDost Cloud Storage security rules.
 //
 // The Storage emulator accepts the same unsigned JWT payload as the
 // Firestore emulator. `user_id` is the signed-in uid and `admin` is the
@@ -11,7 +11,7 @@
 import { createRequire } from 'node:module';
 
 const PORT = Number(process.argv[2] || 9199);
-const PROJECT = process.argv[3] || 'demo-stayserve-rules';
+const PROJECT = process.argv[3] || 'demo-dormdost-rules';
 const FIRESTORE_PORT = Number(process.argv[4] || 8181);
 const BUCKET = `${PROJECT}.firebasestorage.app`;
 const STORAGE_HOST = `http://127.0.0.1:${PORT}`;

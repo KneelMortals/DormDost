@@ -7,7 +7,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SUITE="${1:?the suite to run}"
 PORT="${2:-8281}"
-PROJECT="demo-stayserve-one-suite"
+PROJECT="demo-dormdost-one-suite"
 EMU_DIR="$(mktemp -d /private/var/folders/0s/171d1s9d1pnd0f5yvn648vyc0000gn/T/opencode/emulator-one.XXXXXX)"
 FIREBASE="$(command -v firebase || true)"
 

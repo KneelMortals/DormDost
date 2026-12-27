@@ -1,7 +1,7 @@
 /**
  * The tenant-facing support channel.
  *
- * A student or a room owner writes to the StayServe support team from the
+ * A student or a room owner writes to the DormDost support team from the
  * "Help & Support" screen. The message is stored in the ordinary
  * conversation collection as an administrator-support channel, so the same
  * thread is used by every administrator of the platform: one thread per
@@ -64,7 +64,7 @@ export const startSupportConversation = callableHttps.onCall(
     if (!context.auth) {
       throw new functions.https.HttpsError(
         'unauthenticated',
-        'Please sign in before writing to the StayServe support team.',
+        'Please sign in before writing to the DormDost support team.',
       );
     }
 
@@ -210,7 +210,7 @@ export const startSupportConversation = callableHttps.onCall(
         conversationId,
         participantIds: participants,
         participantNames: {
-          [ADMIN_SUPPORT_IDENTITY]: 'StayServe Admin',
+          [ADMIN_SUPPORT_IDENTITY]: 'DormDost Admin',
           [uid]: targetName,
         },
         conversationType: ADMIN_SUPPORT_CONVERSATION_TYPE,
@@ -218,7 +218,7 @@ export const startSupportConversation = callableHttps.onCall(
         adminVerified: true,
         createdByServer: true,
         roomId: '',
-        roomTitle: 'StayServe Support',
+        roomTitle: 'DormDost Support',
         lastMessage: content,
         lastMessageAt: firestore.FieldValue.serverTimestamp(),
         createdAt: conversationSnapshot.exists
@@ -289,7 +289,7 @@ export const startSupportConversation = callableHttps.onCall(
         const adminUids = await liveAdminUids();
         await notifyAll(
           adminUids,
-          'StayServe Support',
+          'DormDost Support',
           result.subject
             ? `${result.subject}: ${content.slice(0, 120)}`
             : content.slice(0, 120),

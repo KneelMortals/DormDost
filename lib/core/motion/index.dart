@@ -1,4 +1,4 @@
-/// The motion of StayServe — the small interactions which make the app feel
+/// The motion of DormDost — the small interactions which make the app feel
 /// alive.
 ///
 /// Every widget here honours the "Remove animations" setting of Android and

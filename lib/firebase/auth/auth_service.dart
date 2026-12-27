@@ -292,7 +292,7 @@ class AuthRepository {
 
   /// Starts Firebase's phone-number verification.
   ///
-  /// Firebase sends the SMS itself. This is independent from StayServe's
+  /// Firebase sends the SMS itself. This is independent from DormDost's
   /// legacy email/mobile OTP callable and does not use the Twilio,
   /// Fast2SMS or MSG91 environment variables.
   Future<void> startPhoneVerification({
@@ -389,7 +389,7 @@ class AuthRepository {
 
   /// Adds a verified email address to a phone-first account.
   ///
-  /// The one-time challenge comes from StayServe's email OTP flow. The
+  /// The one-time challenge comes from DormDost's email OTP flow. The
   /// server validates it and updates Firebase Auth itself, so the client
   /// cannot mark an arbitrary address as verified.
   Future<Map<String, dynamic>> linkVerifiedEmail({

@@ -27,7 +27,7 @@ import 'navigation_history.dart';
 ///
 /// ## Why the app tells the platform that it handles the back button
 ///
-/// A section screen of StayServe lives in **two** navigators:
+/// A section screen of DormDost lives in **two** navigators:
 ///
 /// ```text
 /// root navigator ── [ the page of the shell (the bottom navigation) ]
@@ -222,7 +222,7 @@ class _BackToPreviousPageState extends ConsumerState<BackToPreviousPage> {
     _lastBackPress = now;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Press back again to leave StayServe'),
+        content: Text('Press back again to leave DormDost'),
         duration: Duration(seconds: 2),
       ),
     );
@@ -251,7 +251,7 @@ typedef BackToDashboard = BackToPreviousPage;
 ///
 /// ## Why the app has to say this itself
 ///
-/// Every screen of StayServe carries a guard ([BackToPreviousPage]) that
+/// Every screen of DormDost carries a guard ([BackToPreviousPage]) that
 /// decides what the back button does — including leaving the app. But a
 /// section screen lives in **two** navigators: the root one holds the page
 /// of the shell (the bottom navigation) and the navigator of the shell

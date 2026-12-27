@@ -8,20 +8,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/widgets/common_widgets.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/messaging/presentation/providers/messaging_providers.dart';
-import 'package:stayserve/features/students/presentation/providers/student_providers.dart';
-import 'package:stayserve/features/students/presentation/screens/room_detail_screen.dart';
-import 'package:stayserve/firebase/functions/functions_service.dart';
-import 'package:stayserve/firebase/settings/platform_settings.dart';
-import 'package:stayserve/firebase/student/student_join_request_repository.dart';
-import 'package:stayserve/firebase/student/student_repository.dart';
-import 'package:stayserve/models/interaction_model.dart';
-import 'package:stayserve/models/join_request_model.dart';
-import 'package:stayserve/models/room_model.dart';
-import 'package:stayserve/services/user_location_provider.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/widgets/common_widgets.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/messaging/presentation/providers/messaging_providers.dart';
+import 'package:dormdost/features/students/presentation/providers/student_providers.dart';
+import 'package:dormdost/features/students/presentation/screens/room_detail_screen.dart';
+import 'package:dormdost/firebase/functions/functions_service.dart';
+import 'package:dormdost/firebase/settings/platform_settings.dart';
+import 'package:dormdost/firebase/student/student_join_request_repository.dart';
+import 'package:dormdost/firebase/student/student_repository.dart';
+import 'package:dormdost/models/interaction_model.dart';
+import 'package:dormdost/models/join_request_model.dart';
+import 'package:dormdost/models/room_model.dart';
+import 'package:dormdost/services/user_location_provider.dart';
 
 // ---------------------------------------------------------------------------
 // Test doubles.

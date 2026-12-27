@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/firebase/app_check/app_check_service.dart';
+import 'package:dormdost/firebase/app_check/app_check_service.dart';
 
 void main() {
   group('the reCAPTCHA key of the web build', () {

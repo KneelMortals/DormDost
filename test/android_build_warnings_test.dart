@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// The Android build of StayServe prints **no warning** about the Kotlin
+/// The Android build of DormDost prints **no warning** about the Kotlin
 /// Gradle Plugin and **no warning** about the Java source level.
 ///
 /// The first one is the warning of the Flutter tool:

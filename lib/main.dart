@@ -52,13 +52,13 @@ void main() async {
       overrides: [
         themeModeProvider.overrideWith(() => ThemeModeController(storedMode)),
       ],
-      child: const StayServeApp(),
+      child: const DormDostApp(),
     ),
   );
 }
 
-class StayServeApp extends ConsumerWidget {
-  const StayServeApp({super.key});
+class DormDostApp extends ConsumerWidget {
+  const DormDostApp({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -117,7 +117,7 @@ class _FirebaseInitErrorApp extends StatelessWidget {
                 const Icon(Icons.cloud_off, size: 64, color: Colors.red),
                 const SizedBox(height: 16),
                 Text(
-                  'StayServe could not start',
+                  'DormDost could not start',
                   style: Theme.of(context).textTheme.headlineSmall,
                   textAlign: TextAlign.center,
                 ),

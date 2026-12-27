@@ -5,13 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/auth/presentation/providers/remote_config_providers.dart';
-import 'package:stayserve/features/auth/presentation/screens/splash_screen.dart';
-import 'package:stayserve/firebase/admin/admin_repository.dart';
-import 'package:stayserve/firebase/auth/auth_service.dart';
-import 'package:stayserve/models/user_model.dart';
-import 'package:stayserve/services/location_service.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/auth/presentation/providers/remote_config_providers.dart';
+import 'package:dormdost/features/auth/presentation/screens/splash_screen.dart';
+import 'package:dormdost/firebase/admin/admin_repository.dart';
+import 'package:dormdost/firebase/auth/auth_service.dart';
+import 'package:dormdost/models/user_model.dart';
+import 'package:dormdost/services/location_service.dart';
 
 import 'support/audit_fakes.dart';
 

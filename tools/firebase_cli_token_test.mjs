@@ -14,7 +14,7 @@ import { accessToken } from './firebase_cli_token.mjs';
 /// A store of the CLI in a temporary folder.
 function storeWith(tokens) {
   const folder = fs.mkdtempSync(
-    path.join(os.tmpdir(), 'stayserve-cli-token-'),
+    path.join(os.tmpdir(), 'dormdost-cli-token-'),
   );
   const storePath = path.join(folder, 'firebase-tools.json');
   fs.writeFileSync(

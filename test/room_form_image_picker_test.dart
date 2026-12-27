@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/features/owners/presentation/widgets/room_form.dart';
+import 'package:dormdost/features/owners/presentation/widgets/room_form.dart';
 
 void main() {
   testWidgets(

@@ -2,7 +2,7 @@ import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
 
-/// The Firebase configuration of the StayServe app.
+/// The Firebase configuration of the DormDost app.
 ///
 /// The project (`myfirstapp-fa30f52b`) has one Android app, one iOS app and
 /// one web app. Each platform has its own app id and API key, so the options

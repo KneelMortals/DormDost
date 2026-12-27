@@ -9,9 +9,9 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 
 export async function startMockRazorpay() {
-  const keyId = 'rzp_test_stayserve';
-  const keySecret = 'stayserve_test_secret_1234567890';
-  const webhookSecret = 'stayserve_test_webhook_1234567890';
+  const keyId = 'rzp_test_dormdost';
+  const keySecret = 'dormdost_test_secret_1234567890';
+  const webhookSecret = 'dormdost_test_webhook_1234567890';
 
   process.env.RAZORPAY_KEY_ID = keyId;
   process.env.RAZORPAY_KEY_SECRET = keySecret;

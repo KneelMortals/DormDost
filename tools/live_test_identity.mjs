@@ -1,6 +1,6 @@
 // Helpers for disposable live-test identities.
 //
-// StayServe treats Firebase Auth as the authority for a verified phone, and
+// DormDost treats Firebase Auth as the authority for a verified phone, and
 // the server only accepts a number which the account owner proved with
 // Firebase's own phone challenge (`PhoneAuthProvider`).
 //
@@ -18,9 +18,9 @@
 //
 // The SMS code has to be supplied by the operator who owns the test number:
 //
-//   STAYSERVE_LIVE_PHONE_CODE           the six digit code from the SMS
-//   STAYSERVE_LIVE_PHONE_SESSION_INFO   the session of an earlier code request
-//   STAYSERVE_LIVE_PHONE_CAPTCHA        an optional reCAPTCHA response
+//   DORMDOST_LIVE_PHONE_CODE           the six digit code from the SMS
+//   DORMDOST_LIVE_PHONE_SESSION_INFO   the session of an earlier code request
+//   DORMDOST_LIVE_PHONE_CAPTCHA        an optional reCAPTCHA response
 //
 // `node tools/live_test_identity.mjs request-code --phone +919876543210`
 // sends a fresh code and stores the session which belongs to it in a
@@ -100,10 +100,10 @@ export async function attachVerifiedPhone({
   email,
   password,
   phoneNumber,
-  verificationCode = process.env.STAYSERVE_LIVE_PHONE_CODE || '',
+  verificationCode = process.env.DORMDOST_LIVE_PHONE_CODE || '',
   verificationSessionInfo =
-    process.env.STAYSERVE_LIVE_PHONE_SESSION_INFO || '',
-  captchaResponse = process.env.STAYSERVE_LIVE_PHONE_CAPTCHA || '',
+    process.env.DORMDOST_LIVE_PHONE_SESSION_INFO || '',
+  captchaResponse = process.env.DORMDOST_LIVE_PHONE_CAPTCHA || '',
 }) {
   if (!projectId || !apiKey || !uid || !email || !password || !phoneNumber) {
     throw new Error('The disposable live identity is missing required fields.');
@@ -162,8 +162,8 @@ export async function attachVerifiedPhone({
     throw new Error(
       'The live probe needs the SMS code of the test number. ' +
         `A verification code was requested for ${maskPhoneNumber(phoneNumber)}; ` +
-        're-run with STAYSERVE_LIVE_PHONE_SESSION_INFO=<session> ' +
-        'and STAYSERVE_LIVE_PHONE_CODE=<code>.',
+        're-run with DORMDOST_LIVE_PHONE_SESSION_INFO=<session> ' +
+        'and DORMDOST_LIVE_PHONE_CODE=<code>.',
     );
   }
 
@@ -253,7 +253,7 @@ export async function refreshIdentityToken({ apiKey, email, password }) {
 export async function syncVerifiedPhoneProfile({
   functionsBase,
   idToken,
-  appCheckToken = process.env.STAYSERVE_APP_CHECK_TOKEN || '',
+  appCheckToken = process.env.DORMDOST_APP_CHECK_TOKEN || '',
 }) {
   if (!functionsBase || !idToken) {
     throw new Error(
@@ -308,11 +308,11 @@ export async function prepareVerifiedPhoneIdentity({
   email,
   password,
   phoneNumber,
-  verificationCode = process.env.STAYSERVE_LIVE_PHONE_CODE || '',
+  verificationCode = process.env.DORMDOST_LIVE_PHONE_CODE || '',
   verificationSessionInfo =
-    process.env.STAYSERVE_LIVE_PHONE_SESSION_INFO || '',
-  captchaResponse = process.env.STAYSERVE_LIVE_PHONE_CAPTCHA || '',
-  appCheckToken = process.env.STAYSERVE_APP_CHECK_TOKEN || '',
+    process.env.DORMDOST_LIVE_PHONE_SESSION_INFO || '',
+  captchaResponse = process.env.DORMDOST_LIVE_PHONE_CAPTCHA || '',
+  appCheckToken = process.env.DORMDOST_APP_CHECK_TOKEN || '',
 }) {
   const live = await attachVerifiedPhone({
     projectId,
@@ -346,12 +346,12 @@ export async function prepareVerifiedPhoneIdentity({
  *
  * It is the first half of the live phone flow. The session which belongs to
  * the code has to be passed to the probe as
- * `STAYSERVE_LIVE_PHONE_SESSION_INFO`.
+ * `DORMDOST_LIVE_PHONE_SESSION_INFO`.
  */
 export async function requestPhoneVerificationCode({
   apiKey,
   phoneNumber,
-  captchaResponse = process.env.STAYSERVE_LIVE_PHONE_CAPTCHA || '',
+  captchaResponse = process.env.DORMDOST_LIVE_PHONE_CAPTCHA || '',
 }) {
   if (!apiKey || !phoneNumber) {
     throw new Error('A project API key and a test phone number are required.');
@@ -386,7 +386,7 @@ if (
 ) {
   const args = process.argv.slice(3);
   let phoneNumber = '';
-  let apiKey = process.env.STAYSERVE_LIVE_API_KEY || '';
+  let apiKey = process.env.DORMDOST_LIVE_API_KEY || '';
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--phone') phoneNumber = String(args[++i] || '');
     else if (args[i] === '--api-key') apiKey = String(args[++i] || '');
@@ -398,7 +398,7 @@ if (
       // never reaches a shell history, a pipe or a CI log.
       const target = path.join(
         os.tmpdir(),
-        `stayserve-live-phone-session-${process.pid}`,
+        `dormdost-live-phone-session-${process.pid}`,
       );
       nodeFs.writeFileSync(target, sessionInfo, { mode: 0o600 });
       try {
@@ -407,11 +407,11 @@ if (
         // A file system which does not support the mode is still better than
         // printing the handle into a log.
       }
-      console.log(`STAYSERVE_LIVE_PHONE_SESSION_INFO_FILE=${target}`);
+      console.log(`DORMDOST_LIVE_PHONE_SESSION_INFO_FILE=${target}`);
       console.log(
         'Read the session from that file and export it as ' +
-          'STAYSERVE_LIVE_PHONE_SESSION_INFO, then enter the code from the ' +
-          'SMS as STAYSERVE_LIVE_PHONE_CODE=<code>.',
+          'DORMDOST_LIVE_PHONE_SESSION_INFO, then enter the code from the ' +
+          'SMS as DORMDOST_LIVE_PHONE_CODE=<code>.',
       );
     })
     .catch((error) => {

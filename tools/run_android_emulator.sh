@@ -19,15 +19,15 @@ cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 
 ROLE="${1:-student}"
-AVD="${STAYSERVE_AVD:-Pixel_8}"
+AVD="${DORMDOST_AVD:-Pixel_8}"
 PACKAGE="com.stayserve.stayserve"
-PINCODE="${STAYSERVE_TEST_PINCODE:-226028}"
+PINCODE="${DORMDOST_TEST_PINCODE:-226028}"
 REPORT="$ROOT/build/android_emulator_report.txt"
 LOG="$ROOT/build/android_emulator_run.log"
-EMAIL="android-emu-$(date +%s)-$RANDOM@stayserve.test"
-PASSWORD="StayServe-$(date +%s)-$RANDOM!"
-ADMIN_EMAIL="android-admin-$(date +%s)-$RANDOM@stayserve.test"
-ADMIN_PASSWORD="StayServe-$(date +%s)-$RANDOM!"
+EMAIL="android-emu-$(date +%s)-$RANDOM@dormdost.test"
+PASSWORD="DormDost-$(date +%s)-$RANDOM!"
+ADMIN_EMAIL="android-admin-$(date +%s)-$RANDOM@dormdost.test"
+ADMIN_PASSWORD="DormDost-$(date +%s)-$RANDOM!"
 
 ANDROID_SDK="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 ADB="$ANDROID_SDK/platform-tools/adb"
@@ -185,12 +185,12 @@ log "the ABI of the device: $ABI"
 
 # The values of the walkthrough are compiled into the app — they are
 # constants of the test, not arguments of the run.
-DEFINES="--dart-define=STAYSERVE_TEST_EMAIL=$EMAIL"
-DEFINES="$DEFINES --dart-define=STAYSERVE_TEST_PASSWORD=$PASSWORD"
-DEFINES="$DEFINES --dart-define=STAYSERVE_TEST_PINCODE=$PINCODE"
-DEFINES="$DEFINES --dart-define=STAYSERVE_TEST_ROLE=$ROLE"
-DEFINES="$DEFINES --dart-define=STAYSERVE_ADMIN_EMAIL=$ADMIN_EMAIL"
-DEFINES="$DEFINES --dart-define=STAYSERVE_ADMIN_PASSWORD=$ADMIN_PASSWORD"
+DEFINES="--dart-define=DORMDOST_TEST_EMAIL=$EMAIL"
+DEFINES="$DEFINES --dart-define=DORMDOST_TEST_PASSWORD=$PASSWORD"
+DEFINES="$DEFINES --dart-define=DORMDOST_TEST_PINCODE=$PINCODE"
+DEFINES="$DEFINES --dart-define=DORMDOST_TEST_ROLE=$ROLE"
+DEFINES="$DEFINES --dart-define=DORMDOST_ADMIN_EMAIL=$ADMIN_EMAIL"
+DEFINES="$DEFINES --dart-define=DORMDOST_ADMIN_PASSWORD=$ADMIN_PASSWORD"
 
 flutter build apk --debug --split-per-abi \
   --target=integration_test/app_walkthrough_test.dart \
@@ -318,13 +318,13 @@ if [ -n "$APP_PID" ]; then
 else
   log "the app was not running — the whole log is written instead."
   "$ADB" -s "$SERIAL" logcat -d -v brief 2>/dev/null \
-    | grep -iE "flutter|stayserve|AndroidRuntime|FATAL" \
+    | grep -iE "flutter|dormdost|AndroidRuntime|FATAL" \
     | tail -300 >> "$REPORT"
 fi
 
 log ""
 log "== the crash reports =="
-for report in ~/Library/Logs/DiagnosticReports/*stayserve*; do
+for report in ~/Library/Logs/DiagnosticReports/*dormdost*; do
   [ -e "$report" ] || continue
   log "--- $report"
   head -40 "$report" >> "$REPORT"

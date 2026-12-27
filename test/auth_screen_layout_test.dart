@@ -13,14 +13,14 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/auth/presentation/screens/forgot_password_screen.dart';
-import 'package:stayserve/features/auth/presentation/screens/login_screen.dart';
-import 'package:stayserve/features/auth/presentation/screens/phone_verification_screen.dart';
-import 'package:stayserve/features/auth/presentation/screens/register_screen.dart';
-import 'package:stayserve/features/auth/presentation/screens/role_selection_screen.dart';
-import 'package:stayserve/firebase/auth/auth_service.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/auth/presentation/screens/forgot_password_screen.dart';
+import 'package:dormdost/features/auth/presentation/screens/login_screen.dart';
+import 'package:dormdost/features/auth/presentation/screens/phone_verification_screen.dart';
+import 'package:dormdost/features/auth/presentation/screens/register_screen.dart';
+import 'package:dormdost/features/auth/presentation/screens/role_selection_screen.dart';
+import 'package:dormdost/firebase/auth/auth_service.dart';
+import 'package:dormdost/models/user_model.dart';
 
 /// An auth repository which exposes one account (or none).
 class _AuthRepository implements AuthRepository {

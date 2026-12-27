@@ -2,7 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/core/motion/index.dart';
+import 'package:dormdost/core/motion/index.dart';
 
 Widget _wrap(Widget child) {
   return MaterialApp(

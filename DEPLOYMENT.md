@@ -1,4 +1,4 @@
-# StayServe — Deployment & Configuration Guide
+# DormDost — Deployment & Configuration Guide
 
 This document covers what has to be deployed and configured for the repaired
 app to work end to end: the Firebase Cloud Functions (including the new OTP
@@ -44,7 +44,7 @@ The published web app lives on **Firebase Hosting**:
 | the folder which is uploaded | `build/web` — the output of `flutter build web` |
 | the rewrite | every unknown path goes to `/index.html` (the single page application) |
 | the functions | `functions/` — the same backend which the app uses |
-| the custom domain | `stayserve.co.in` and `www.stayserve.co.in` |
+| the custom domain | `dormdost.com` and `www.dormdost.com` |
 
 The custom domain is attached to **Hosting** and **not** to App Hosting (see
 below). Its DNS records are still missing — the owner has to add them at the
@@ -52,11 +52,10 @@ registrar, see section 9.
 
 #### The legacy App Hosting backends were deleted
 
-The project does not use Cloud App Hosting. The two backends which were
-once created by accident (`stayserve` in `asia-southeast1` and
-`myfirstapp-us` in `us-central1`) had their automatic rollouts switched
-off and were then **deleted**, together with the Cloud Run services and
-domains behind them. `firebase apphosting:backends:list --project
+The project does not use Cloud App Hosting. Two legacy backends which were
+once created by accident (one in `asia-southeast1` and `myfirstapp-us` in
+`us-central1`) had their automatic rollouts switched off and were then
+**deleted**, together with the Cloud Run services and domains behind them. `firebase apphosting:backends:list --project
 myfirstapp-fa30f52b` now returns an empty table, so no *App Hosting -
 Rollout* check can appear on a push any more. Firebase Hosting is the only
 serving target of the web app.
@@ -118,8 +117,8 @@ delivered (useful for local testing, not for production).
 | `BREVO_FROM_EMAIL` | optional | Overrides `OTP_FROM_EMAIL` for Brevo |
 | `SENDGRID_API_KEY` | yes (for SendGrid) | SendGrid API key with "Mail Send" permission |
 | `RESEND_API_KEY` | yes (for Resend) | Resend API key |
-| `OTP_FROM_EMAIL` | recommended | Verified sender address, e.g. `no-reply@stayserve.app` |
-| `OTP_FROM_NAME` | optional | Sender display name (defaults to `StayServe`) |
+| `OTP_FROM_EMAIL` | recommended | Verified sender address, e.g. `no-reply@dormdost.com` |
+| `OTP_FROM_NAME` | optional | Sender display name (defaults to `DormDost`) |
 
 > **Provider order is SendGrid → Resend → Brevo.** The first one whose key is
 > present wins, so if you switch providers you must **delete the old key**
@@ -165,7 +164,7 @@ cp .env.example .env
 # functions/.env
 BREVO_API_KEY=xkeysib-xxxxxxxxxxxxxxxx
 OTP_FROM_EMAIL=you@gmail.com
-OTP_FROM_NAME=StayServe
+OTP_FROM_NAME=DormDost
 DEFAULT_COUNTRY_CODE=91
 TWILIO_ACCOUNT_SID=ACxxxx
 TWILIO_AUTH_TOKEN=xxxx
@@ -227,7 +226,7 @@ Use this order — the stricter rules require the registration marker, so the
 legacy profiles have to be backfilled **before** the rules are deployed:
 
 ```bash
-cd ~/Desktop/StayServe
+cd ~/Desktop/DormDost
 firebase login
 firebase use myfirstapp-fa30f52b
 
@@ -308,7 +307,7 @@ open the other platform's link.
 
 **Active production setting (2026-12-25):** `min_app_version=1.0.4`,
 `latest_version=1.0.4`, `force_update=true`,
-`update_url_android=https://github.com/KneelMortals/StayServe/releases/latest`
+`update_url_android=https://github.com/KneelMortals/DormDost/releases/latest`
 (the GitHub release page — switch it to the Play Store URL once that listing
 exists), `update_url_ios` empty until an iOS build is distributed, and
 `MIN_APP_VERSION=1.0.4` in `functions/.env`. The 1.0.4 client passes both
@@ -331,7 +330,7 @@ callables are rejected with `failed-precondition`.
 **Optional server-side hard gate:** stock old clients can otherwise still
 call Cloud Functions by bypassing the UI, and the client gate fails open
 when Remote Config is unreachable. Every callable request from this version
-carries a small metadata envelope (`__stayserve: {clientVersion, platform}`)
+carries a small metadata envelope (`__dormdost: {clientVersion, platform}`)
 that `functions/src/appCheck.ts` removes before the handler runs. Set
 `MIN_APP_VERSION` (and optionally `MIN_APP_VERSION_ANDROID`,
 `MIN_APP_VERSION_IOS`, `MIN_APP_VERSION_WEB`) in `functions/.env`, then
@@ -343,7 +342,7 @@ MIN_APP_VERSION=1.0.4
 ```
 
 Older versions — and raw callers with no version metadata — then receive
-`failed-precondition` ("This version of StayServe is no longer supported…").
+`failed-precondition` ("This version of DormDost is no longer supported…").
 Leave the variable empty to disable the server gate. This is still not a
 cryptographic boundary: a modified client can forge its version string, and
 direct Firestore reads/writes do not pass through callables. The release
@@ -396,7 +395,7 @@ directly. Test accounts are disposable — remove them with the Firebase
 console or the Admin SDK after a test run.
 
 The Identity Platform config also authorizes the custom domains
-`stayserve.co.in` and `www.stayserve.co.in`, so a Google sign-in or a phone
+`dormdost.com` and `www.dormdost.com`, so a Google sign-in or a phone
 sign-in on the live domain is not refused with `auth/disallowed-domain`.
 
 #### The reCAPTCHA of the phone provider
@@ -447,21 +446,21 @@ value which fills `%APP_NAME%`:
 |---|---|
 | An Android app which is installed **from Google Play** | the name of the Play listing |
 | A sideloaded Android build, or the web build without a custom domain | the name of the default Hosting site (`myfirstapp-fa30f52b`) |
-| The web build on the custom domain | `stayserve.co.in` |
+| The web build on the custom domain | `dormdost.com` |
 
 So a code which carries `myfirstapp` is the normal result of a build which is
 **not** installed from Google Play. There are three ways to get the name of the
 product into the message:
 
-1. **Publish the app on Google Play** with the title *StayServe*. A build
+1. **Publish the app on Google Play** with the title *DormDost*. A build
    which is installed from Play then receives the name of the listing. This
    also needs the Play App Signing enrolment.
 2. **Set the public-facing name of the project** in the console
-   (Authentication → Settings → General → *Public-facing name* = `StayServe`).
+   (Authentication → Settings → General → *Public-facing name* = `DormDost`).
    The mail templates of Firebase Auth use it.
-3. **Let StayServe send the code by itself.** The backend supports Twilio,
+3. **Let DormDost send the code by itself.** The backend supports Twilio,
    Fast2SMS and MSG91 and sends
-   `"<code> is your StayServe login OTP."` — the wording of the product, with
+   `"<code> is your DormDost login OTP."` — the wording of the product, with
    no technical name in it. It needs a sender: put the key into
    `functions/.env` and set `REQUIRE_PHONE_OTP=true` (see §3.3).
 
@@ -590,7 +589,7 @@ Authentication features were affected by the shutdown:
    Authentication SDK,
 3. the OAuth support of a Cordova web app.
 
-**StayServe uses none of them.** The app signs in with an email and a
+**DormDost uses none of them.** The app signs in with an email and a
 **password**; the mail with a code comes from the own Cloud Functions and
 carries no link at all. The Android app pins the Firebase Authentication
 SDK **23.1.0**, which replaced the dynamic-link OAuth flow with
@@ -621,7 +620,7 @@ into the app.
 
 > **The setting `mobileLinksConfig.domain` cannot be written yet.** The
 > Identity Platform only accepts a domain whose DNS is verified, and the
-> records of `stayserve.co.in` are not added at the registrar yet (see
+> records of `dormdost.com` are not added at the registrar yet (see
 > section 9). The setting is only needed for the passwordless email-link
 > sign-in, which the app does not use — the password reset works through
 > the hosted action handler.
@@ -839,7 +838,7 @@ The rules are covered by automated test suites that run against the local
 Firestore and Storage emulators:
 
 ```bash
-cd ~/Desktop/StayServe
+cd ~/Desktop/DormDost
 tools/test_firestore_rules.sh
 tools/test_storage_rules.sh
 ```
@@ -859,7 +858,7 @@ The emulator cannot reproduce every production behaviour (see gotcha 3
 below), so the deployed rules are verified against the real project:
 
 ```bash
-cd ~/Desktop/StayServe
+cd ~/Desktop/DormDost
 node tools/production_rules_check.mjs
 ```
 
@@ -932,7 +931,7 @@ The deployed-rules check proves individual allow/deny paths. The separate
 core-flow script proves that those paths still work together in production:
 
 ```bash
-cd ~/Desktop/StayServe
+cd ~/Desktop/DormDost
 node tools/production_core_flow_smoke.mjs
 ```
 
@@ -963,12 +962,12 @@ exits. It was not run as part of the source-only security review. If callable
 App Check enforcement has been enabled, export a valid token before running it:
 
 ```bash
-export STAYSERVE_APP_CHECK_TOKEN="..."
-export STAYSERVE_REQUIRE_APP_CHECK=1
+export DORMDOST_APP_CHECK_TOKEN="..."
+export DORMDOST_REQUIRE_APP_CHECK=1
 node tools/production_core_flow_smoke.mjs
 ```
 
-The `STAYSERVE_REQUIRE_APP_CHECK=1` setting makes every live callable probe
+The `DORMDOST_REQUIRE_APP_CHECK=1` setting makes every live callable probe
 fail before it creates test data when the token is missing.
 
 ### 5.5 Storage rules
@@ -1075,7 +1074,7 @@ photo URL being secret.
 ## 6. Building the app
 
 ```bash
-cd ~/Desktop/StayServe
+cd ~/Desktop/DormDost
 flutter pub get
 flutter analyze lib     # expect: No issues found!
 dart analyze lib test  # expect: No issues found!
@@ -1116,15 +1115,15 @@ A distributable Android release must use the protected upload key. The key
 lives outside the repository:
 
 ```text
-~/.config/stayserve/stayserve-upload.jks     (PKCS#12)
-~/.config/stayserve/release-signing.env      (the four values below)
+~/.config/dormdost/dormdost-upload.jks     (PKCS#12)
+~/.config/dormdost/release-signing.env      (the four values below)
 ```
 
 Build with the four values in the environment:
 
 ```bash
 set -a
-source ~/.config/stayserve/release-signing.env
+source ~/.config/dormdost/release-signing.env
 set +a
 
 flutter clean
@@ -1139,8 +1138,8 @@ flutter build apk --release --split-per-abi
 ```
 
 A PKCS#12 store has **one** password for the store and its key, so
-`STAY_SERVE_RELEASE_KEY_PASSWORD` is the same value as
-`STAY_SERVE_RELEASE_STORE_PASSWORD`.
+`DORMDOST_RELEASE_KEY_PASSWORD` is the same value as
+`DORMDOST_RELEASE_STORE_PASSWORD`.
 
 Verify the result before it is published:
 
@@ -1165,16 +1164,16 @@ holds nothing else:
 ```bash
 cd build/app/outputs/flutter-apk
 rm -f ./*.sha1
-mv app-arm64-v8a-release.apk StayServe-1.0.4-arm64-v8a.apk
-mv app-armeabi-v7a-release.apk StayServe-1.0.4-armeabi-v7a.apk
-mv app-x86_64-release.apk StayServe-1.0.4-x86_64.apk
+mv app-arm64-v8a-release.apk DormDost-1.0.4-arm64-v8a.apk
+mv app-armeabi-v7a-release.apk DormDost-1.0.4-armeabi-v7a.apk
+mv app-x86_64-release.apk DormDost-1.0.4-x86_64.apk
 ```
 
 | File | Size | For |
 |---|---|---|
-| `StayServe-1.0.4-arm64-v8a.apk` | 27.4 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
-| `StayServe-1.0.4-armeabi-v7a.apk` | 25.8 MB | old phones (before ~2017) |
-| `StayServe-1.0.4-x86_64.apk` | 28.8 MB | only the Android emulator on a computer with an Intel/AMD processor |
+| `DormDost-1.0.4-arm64-v8a.apk` | 27.4 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
+| `DormDost-1.0.4-armeabi-v7a.apk` | 25.8 MB | old phones (before ~2017) |
+| `DormDost-1.0.4-x86_64.apk` | 28.8 MB | only the Android emulator on a computer with an Intel/AMD processor |
 
 Every one of them is below the limit of **40 MB per device**. A **universal**
 APK (one file for every processor) would be about 70 MB — it carries the
@@ -1186,9 +1185,9 @@ phone: it is the file for Google Play (the Play Console splits it into the
 right file for every phone itself).
 
 The package name is `com.stayserve.stayserve`, the version is `1.0.4+5`, and
-the name on the home screen is **StayServe**.
+the name on the home screen is **DormDost**.
 
-A phone which already has an earlier build of StayServe accepts the new file
+A phone which already has an earlier build of DormDost accepts the new file
 over it (the signature is the same); Android asks first, and the answer has to
 be **Install anyway**.
 
@@ -1198,12 +1197,12 @@ does it:
 ```bash
 java -jar bundletool.jar build-apks \
   --bundle=build/app/outputs/bundle/release/app-release.aab \
-  --output=stayserve.apks \
-  --ks="$STAY_SERVE_RELEASE_STORE_FILE" \
-  --ks-pass="pass:$STAY_SERVE_RELEASE_STORE_PASSWORD" \
-  --ks-key-alias="$STAY_SERVE_RELEASE_KEY_ALIAS" \
-  --key-pass="pass:$STAY_SERVE_RELEASE_KEY_PASSWORD"
-java -jar bundletool.jar get-size total --apks=stayserve.apks \
+  --output=dormdost.apks \
+  --ks="$DORMDOST_RELEASE_STORE_FILE" \
+  --ks-pass="pass:$DORMDOST_RELEASE_STORE_PASSWORD" \
+  --ks-key-alias="$DORMDOST_RELEASE_KEY_ALIAS" \
+  --key-pass="pass:$DORMDOST_RELEASE_KEY_PASSWORD"
+java -jar bundletool.jar get-size total --apks=dormdost.apks \
   | dart run tools/check_android_bundle_size.dart --max-bytes 40000000
 ```
 
@@ -1233,13 +1232,13 @@ The CI uses the same key when the repository has these secrets:
 
 | Secret | Content |
 |---|---|
-| `STAY_SERVE_RELEASE_KEYSTORE_BASE64` | the upload keystore, base64 encoded (`base64 -i stayserve-upload.jks \| tr -d '\n'`) |
-| `STAY_SERVE_RELEASE_STORE_PASSWORD` | the password of the store |
-| `STAY_SERVE_RELEASE_KEY_ALIAS` | the alias of the key (`stayserve-upload`) |
-| `STAY_SERVE_RELEASE_KEY_PASSWORD` | the password of the key |
+| `DORMDOST_RELEASE_KEYSTORE_BASE64` | the upload keystore, base64 encoded (`base64 -i dormdost-upload.jks \| tr -d '\n'`) |
+| `DORMDOST_RELEASE_STORE_PASSWORD` | the password of the store |
+| `DORMDOST_RELEASE_KEY_ALIAS` | the alias of the key (`dormdost-upload`) |
+| `DORMDOST_RELEASE_KEY_PASSWORD` | the password of the key |
 
 The prepared base64 file of this project is
-`~/.config/stayserve/stayserve-upload.jks.base64`.
+`~/.config/dormdost/dormdost-upload.jks.base64`.
 
 Without them the CI keeps the debug fallback and only validates the size.
 With them the CI also checks that every release APK carries the fingerprint of
@@ -1278,7 +1277,7 @@ about **59 MB**.
 |---|---|
 | the bundle id | `com.stayserve.stayserve` — the same in the Xcode project and in `GoogleService-Info.plist` |
 | the app icons | every slot of `AppIcon.appiconset` with the exact size, **without** an alpha channel (App Store Connect refuses an icon with one) |
-| the name under the icon | `StayServe` |
+| the name under the icon | `DormDost` |
 | the permissions | the location and the photo library are explained in `Info.plist` |
 | the push notifications | the `aps-environment` entitlement is set for every configuration |
 | the Google sign-in | the callback scheme of `REVERSED_CLIENT_ID` is registered |
@@ -1384,7 +1383,7 @@ synchronised area, and the script `tools/prepare_build_dir.sh` does exactly
 that — it replaces the `build` folder with a **link** to
 
 ```
-~/Library/Application Support/StayServe/build
+~/Library/Application Support/DormDost/build
 ```
 
 Everything keeps working as before: `flutter build`, `flutter drive` and
@@ -1401,7 +1400,7 @@ bash tools/prepare_build_dir.sh --check   # only report the state
 ```
 
 The place of the output can be chosen with the variable
-`STAYSERVE_BUILD_DIR`.
+`DORMDOST_BUILD_DIR`.
 
 ### 6.4 The Pixel 8 emulator
 
@@ -1458,13 +1457,13 @@ release build of the app which is installed on it is the one of
 `build/app/outputs/flutter-apk/app-arm64-v8a-release.apk`.
 
 The release app of step 7 has to be **built with the upload key** — a build
-without the four `STAY_SERVE_RELEASE_*` values falls back to the debug key,
+without the four `DORMDOST_RELEASE_*` values falls back to the debug key,
 and the fingerprint of the APK then differs from the one in the Play Store:
 
 ```bash
-cd ~/Desktop/StayServe
+cd ~/Desktop/DormDost
 set -a
-source ~/.config/stayserve/release-signing.env
+source ~/.config/dormdost/release-signing.env
 set +a
 flutter build apk --release --split-per-abi
 ```
@@ -1545,7 +1544,7 @@ and is deprecated as well — AGP 10 removes it.
 The Android release of Firebase Auth **23.2.1** introduced an encrypted
 session persistence backed by the Android Keystore. On affected devices the
 key cannot be read after the app is closed, Firebase silently restores no
-user, and StayServe sends the user to the login screen on every cold start.
+user, and DormDost sends the user to the login screen on every cold start.
 The upstream regression is still open — the reports of the sign-out survive
 the fix of 24.0.1 — so the last stable pre-encryption artifact stays pinned:
 
@@ -1604,7 +1603,7 @@ fail because Android resource names cannot contain spaces.
 Fix:
 
 ```bash
-cd ~/Desktop/StayServe
+cd ~/Desktop/DormDost
 rm -rf build
 rm -rf ios/Flutter/ephemeral macos/Flutter/ephemeral
 rm -rf .dart_tool/hooks_runner
@@ -1696,18 +1695,31 @@ sees.
 
 Two ways to change it:
 
-1. **The own address of StayServe** (the better one): as soon as
-   `stayserve.co.in` points to Firebase (see the records in the
-   prerequisites), put `authDomain: 'stayserve.co.in'` into the `android`,
+1. **The own address of DormDost** (the better one): as soon as
+   `dormdost.com` points to Firebase (see the records in the
+   prerequisites), put `authDomain: 'dormdost.com'` into the `android`,
    `ios` and `web` options of `lib/firebase/firebase_config.dart`. The page
-   of Google then says "Sign in to continue to stayserve.co.in". The address
+   of Google then says "Sign in to continue to dormdost.com". The address
    has to be an **authorized domain** of the project (Authentication →
    Settings → Authorized domains).
 2. **The name of the OAuth client**: in the Google Cloud console
    (APIs & Services → Credentials) the Android client of the project can be
-   renamed to "StayServe". The API of the OAuth clients (`oauth2.googleapis.com`)
+   renamed to "DormDost". The API of the OAuth clients (`oauth2.googleapis.com`)
    is not switched on for this project, so the rename is a task of the owner
    in the console.
+3. **The OAuth branding**: open **Google Auth Platform → Branding** for
+   project `myfirstapp-fa30f52b` and set the app name to "DormDost", upload
+   the DormDost logo (`assets/images/logo.png`, 512×512 PNG, under 1 MB),
+   and add the support email, homepage, privacy policy, and terms links once
+   `dormdost.com` is live. Then click **Verify branding**, followed by
+   **Publish branding**. The Firebase project and app display names are
+   already DormDost, and the Identity Platform authorized domains are
+   `dormdost.com` and `www.dormdost.com`, but the OAuth brand still has
+   its default name `project-96035616668`: the internal branding API of
+   the console (`clientauthconfig.googleapis.com`) is not callable with the
+   CLI credentials and its `oauthconfig` permissions are not exposed to
+   this project. Renaming the OAuth clients under **Google Auth Platform →
+   Clients** remains an optional console step for the same reason.
 
 ### 7.6 The iOS build fails with "Exited with status code 255"
 
@@ -1739,8 +1751,8 @@ bash tools/prepare_build_dir.sh --check   # only report the state
 ```
 
 The script replaces the `build` folder with a link to
-`~/Library/Application Support/StayServe/build` (or to the folder of
-`STAYSERVE_BUILD_DIR`). Everything keeps working: `flutter build`,
+`~/Library/Application Support/DormDost/build` (or to the folder of
+`DORMDOST_BUILD_DIR`). Everything keeps working: `flutter build`,
 `flutter drive` and the scripts of the project all use the path `build`,
 and the link leads them to the real folder.
 
@@ -1801,7 +1813,7 @@ WARNING: Your app uses the following plugins that apply Kotlin Gradle Plugin (KG
 
 The warning names the Flutter plugins which apply the **Kotlin Gradle
 Plugin** in their own `android/build.gradle`. The plugin decides that, not
-StayServe — a newer release of the plugin is the only real fix.
+DormDost — a newer release of the plugin is the only real fix.
 
 The FlutterFire packages of this project use **AGP's built-in Kotlin** since
 the releases of 2026-11-16 and do not apply the legacy plugin any more
@@ -2022,7 +2034,7 @@ So the first admin has to be granted **out of band**. `tools/make_admin.mjs`
 does that:
 
 ```bash
-cd ~/Desktop/StayServe
+cd ~/Desktop/DormDost
 
 # list every account with its current role
 node tools/make_admin.mjs --list
@@ -2150,7 +2162,7 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
     project.** Firebase shut the Dynamic Links service down on 25 August 2025
     and warns about the email-link sign-in of a mobile app, the OAuth flow of
     an Android app with an old Authentication SDK and the OAuth support of a
-    Cordova web app. StayServe uses none of them: the sign-in is an email and
+    Cordova web app. DormDost uses none of them: the sign-in is an email and
     a **password**, the mail with a code comes from the own Cloud Functions,
     the Android app pins the Authentication SDK 23.1.0 (which uses
     `startActivityForSignInWithProvider`), the app has no Cordova part and
@@ -2180,7 +2192,7 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
     of the project.** The template of Google is read only, so a sideloaded
     build receives `… your verification code for myfirstapp-fa30f52b`. The
     build which is installed from Google Play receives the name of the Play
-    listing, and the backend sends `<code> is your StayServe login OTP.` as
+    listing, and the backend sends `<code> is your DormDost login OTP.` as
     soon as a sender is configured. The three ways out are listed in
     §4.1 ("The wording of the phone code").
 15. **The iOS build needs an Apple account.** The repository is ready
@@ -2195,11 +2207,11 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
     of the project.** It says "Sign in to continue to
     myfirstapp-fa30f52b.firebaseapp.com", because that is the `authDomain`
     of the app. The page belongs to Google, but the name behind the text is
-    ours: it becomes `stayserve.co.in` as soon as the own address points to
+    ours: it becomes `dormdost.com` as soon as the own address points to
     Firebase and `lib/firebase/firebase_config.dart` uses it. §7.5 ("The
     Google page shows …") lists the two ways and what they need.
 17. **The DNS records of the custom domain are missing.** The domains
-    `stayserve.co.in` and `www.stayserve.co.in` are attached to Firebase
+    `dormdost.com` and `www.dormdost.com` are attached to Firebase
     Hosting, but the registrar still serves the old records, so the names do
     not reach Firebase (`dnsStatus: DNS_MISSING`,
     `ownershipState: OWNERSHIP_MISSING`). The owner has to add these two
@@ -2207,8 +2219,8 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
 
     | Type | Name | Value |
     |---|---|---|
-    | A | `stayserve.co.in` | `199.36.158.100` |
-    | TXT | `stayserve.co.in` | `hosting-site=myfirstapp-fa30f52b` |
+    | A | `dormdost.com` | `199.36.158.100` |
+    | TXT | `dormdost.com` | `hosting-site=myfirstapp-fa30f52b` |
 
     The TXT record proves the ownership of the domain to Firebase. Without
     it the certificate for the domain is not issued and the address stays
@@ -2221,8 +2233,8 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
     requires a selected Development Team"*. The CI is **not** affected — it
     builds with `--no-codesign`, and the simulator build needs no team
     either. The team can only be chosen with an Apple account; see §6.2.
-19. **The two Cloud App Hosting backends are gone.** The backends
-    `stayserve` (asia-southeast1) and `myfirstapp-us` (us-central1) were
+19. **The two legacy Cloud App Hosting backends are gone.** The backends
+    in asia-southeast1 and `myfirstapp-us` (us-central1) were
     created by accident for this repository, had no `apphosting.yaml` and
     no entry point, and every rollout to them failed. Their automatic
     rollouts were switched off and both backends were deleted, so no

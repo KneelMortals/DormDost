@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:stayserve/firebase/student/student_repository.dart';
+import 'package:dormdost/firebase/student/student_repository.dart';
 
 void main() {
   group('saved-room profile parsing', () {

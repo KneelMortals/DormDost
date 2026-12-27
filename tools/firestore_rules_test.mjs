@@ -1,4 +1,4 @@
-// Regression tests for the StayServe Firestore security rules.
+// Regression tests for the DormDost Firestore security rules.
 //
 // The emulator accepts an unsigned JWT in the Authorization header.  The
 // `sub` claim is request.auth.uid and the other claims are exposed as
@@ -17,7 +17,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const RULES_FILE = process.argv[4] || path.resolve(HERE, '..', 'firestore.rules');
 
 const PORT = process.argv[2] || '8181';
-const PROJECT = process.argv[3] || 'demo-stayserve-rules';
+const PROJECT = process.argv[3] || 'demo-dormdost-rules';
 const HOST = `http://127.0.0.1:${PORT}/v1/projects/${PROJECT}/databases/(default)/documents`;
 
 function b64url(obj) {

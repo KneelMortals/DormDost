@@ -26,7 +26,7 @@ class StudentHomeScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('StayServe'),
+        title: const Text('DormDost'),
         actions: [
           // The list of the booking requests. Without this the screen could
           // only be reached right after a booking — a student had no way

@@ -153,7 +153,7 @@ function adminMessageOperationData(options: {
     sourceRecipientUid: options.targetUid,
     sourceType: 'adminMessage',
     adminIdentity: options.adminIdentity,
-    title: 'StayServe Admin',
+    title: 'DormDost Admin',
     // The message text deliberately stays in the conversation. A copied
     // excerpt in a notification would survive the deletion of either party
     // and disclose private support content.
@@ -206,7 +206,7 @@ function adminSupportReplyOperationData(options: {
     sourceAuthorUid: options.targetUid,
     sourceRecipientUid: options.adminUid,
     sourceType: 'adminSupportReply',
-    title: 'StayServe Support',
+    title: 'DormDost Support',
     // The message text deliberately stays in the conversation. A copied
     // excerpt in a notification would survive the deletion of either party
     // and disclose private support content.
@@ -240,7 +240,7 @@ async function deliverAdminMessageNotification(options: {
     .doc(options.messageId);
   const notificationId = adminMessageNotificationId(options.messageId);
   const notificationRef = db.collection('notifications').doc(notificationId);
-  const title = 'StayServe Admin';
+  const title = 'DormDost Admin';
   const body = 'You have a new support message.';
   const pushData = {
     conversationId: options.conversationId,
@@ -892,7 +892,7 @@ export const sendAdminMessage = callableHttps.onCall(async (data, context) => {
         roleClaimed: true,
         registrationCompleted: true,
         isActive: true,
-        name: 'StayServe Admin',
+        name: 'DormDost Admin',
         identityType: 'adminSupportIdentity',
         updatedAt: firestore.FieldValue.serverTimestamp(),
       },
@@ -944,7 +944,7 @@ export const sendAdminMessage = callableHttps.onCall(async (data, context) => {
       transaction.update(conversationRef, {
         participantIds: participants,
         participantNames: {
-          [adminIdentity]: 'StayServe Admin',
+          [adminIdentity]: 'DormDost Admin',
           [targetUid]: targetName,
         },
         conversationType: 'adminSupport',
@@ -980,14 +980,14 @@ export const sendAdminMessage = callableHttps.onCall(async (data, context) => {
       conversationId,
       participantIds: participants,
       participantNames: {
-        [adminIdentity]: 'StayServe Admin',
+        [adminIdentity]: 'DormDost Admin',
         [targetUid]: targetName,
       },
       conversationType: 'adminSupport',
       adminId: adminIdentity,
       adminVerified: true,
       roomId: '',
-      roomTitle: 'StayServe Support',
+      roomTitle: 'DormDost Support',
       createdByServer: true,
       lastMessage: content,
       lastMessageAt: firestore.FieldValue.serverTimestamp(),
@@ -1334,7 +1334,7 @@ export const sendAdminSupportReply = callableHttps.onCall(
         // thread, so they are told about the reply as well.
         await notifyAll(
           liveAdmins.filter((uid) => uid !== result.adminUid),
-          'StayServe Support',
+          'DormDost Support',
           'You have a new support reply.',
           'newMessage',
           { conversationId, messageId },
@@ -1344,7 +1344,7 @@ export const sendAdminSupportReply = callableHttps.onCall(
         // notified directly.
         await notifyAll(
           liveAdmins,
-          'StayServe Support',
+          'DormDost Support',
           'You have a new support reply.',
           'newMessage',
           { conversationId, messageId },
@@ -1385,7 +1385,7 @@ async function deliverSupportReplyNotification(options: {
     options.messageId,
   );
   const notificationRef = db.collection('notifications').doc(notificationId);
-  const title = 'StayServe Support';
+  const title = 'DormDost Support';
   const body = 'You have a new support reply.';
   const pushData = {
     conversationId: options.conversationId,

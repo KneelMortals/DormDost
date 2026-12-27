@@ -12,7 +12,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/core/index.dart';
+import 'package:dormdost/core/index.dart';
 
 void main() {
   group('the message bar of a sent booking request', () {

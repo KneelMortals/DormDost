@@ -1,4 +1,4 @@
-// Live end-to-end test of the StayServe booking / payment / notification /
+// Live end-to-end test of the DormDost booking / payment / notification /
 // account-deletion flow against the DEPLOYED backend.
 //
 // It creates two throw-away accounts (a student and an owner), runs the
@@ -29,7 +29,7 @@ const STUDENT_EMAIL = `e2e.student.${STAMP}@example.com`;
 const OWNER_EMAIL = `e2e.owner.${STAMP}@example.com`;
 const PASSWORD = 'TmpE2E!2026x';
 const OWNER_PHONE = String(
-  process.env.STAYSERVE_SMOKE_PHONE_OWNER || '+15555550103',
+  process.env.DORMDOST_SMOKE_PHONE_OWNER || '+15555550103',
 ).trim();
 
 let pass = 0;
@@ -674,7 +674,7 @@ async function main() {
     String(payerData.amountPaise),
   );
   check('the checkout uses INR', payerData.currency === 'INR', String(payerData.currency));
-  check('the checkout is for StayServe', payerData.name === 'StayServe', String(payerData.name));
+  check('the checkout is for DormDost', payerData.name === 'DormDost', String(payerData.name));
   check(
     'the checkout notes carry the request id',
     payerData.notes?.requestId === requestId,

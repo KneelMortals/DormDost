@@ -20,7 +20,7 @@ const require = createRequire(import.meta.url);
 let mockRazorpay = null;
 
 const PORT = process.argv[2] || '8181';
-const PROJECT = process.argv[3] || 'demo-stayserve-backend';
+const PROJECT = process.argv[3] || 'demo-dormdost-backend';
 
 process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${PORT}`;
 process.env.GCLOUD_PROJECT = PROJECT;
@@ -681,7 +681,7 @@ async function testAdminCanCancelOpenBookingRequests() {
   check(
     'the admin cancellation notification has the administrator wording',
     notifications.every(
-      (doc) => doc.get('title') === 'Booking cancelled by StayServe',
+      (doc) => doc.get('title') === 'Booking cancelled by DormDost',
     ),
     true,
   );
@@ -1890,7 +1890,7 @@ async function testAccountCleanupRemovesReviewNotificationDependents() {
     });
   await db.collection('notifications').doc(supportReplyCopyId).set({
     userId: 'admin-1',
-    title: 'StayServe Support',
+    title: 'DormDost Support',
     body: 'You have a new support reply.',
     type: 'newMessage',
     data: { conversationId: 'ADMIN-ACCOUNT-CLEANUP' },
@@ -10684,7 +10684,7 @@ async function testTenantCanWriteToTheSupportTeam() {
   check(
     'the peer of the account is the support team',
     unansweredDetails.peerName,
-    'StayServe Admin',
+    'DormDost Admin',
   );
 
   const retried = await invoke(
@@ -10766,7 +10766,7 @@ async function testTenantCanWriteToTheSupportTeam() {
   check(
     'the peer of the account is the support team',
     tenantDetails.peerName,
-    'StayServe Admin',
+    'DormDost Admin',
   );
   const adminDetails = await invoke(
     getConversationInteractionDetails,
@@ -10940,7 +10940,7 @@ async function testLegacyAdminUnreadCounterSurvivesTheConversion() {
     conversationId,
     participantIds: ['admin-1', 'student-1'],
     participantNames: {
-      'admin-1': 'StayServe Admin',
+      'admin-1': 'DormDost Admin',
       'student-1': 'student-1',
     },
     conversationType: 'adminSupport',
@@ -12061,7 +12061,7 @@ async function testLegacyAdminSupportPrivacyMigration() {
     adminVerified: true,
     createdByServer: true,
     roomId: '',
-    roomTitle: 'StayServe Support',
+    roomTitle: 'DormDost Support',
     unreadCount: {
       'admin-1': 1,
       'student-1': 2,
@@ -13667,7 +13667,7 @@ async function testCallableEnvelopeAndVersionGate() {
 
   const unwrapped = await echo.run(
     {
-      __stayserve: { clientVersion: '1.0.3', platform: 'android' },
+      __dormdost: { clientVersion: '1.0.3', platform: 'android' },
       data: { hello: 'world' },
     },
     { rawRequest: {} },
@@ -13675,6 +13675,19 @@ async function testCallableEnvelopeAndVersionGate() {
   check('the client envelope is stripped before the handler', unwrapped, {
     seen: { hello: 'world' },
   });
+
+  const legacyEnvelope = await echo.run(
+    {
+      __stayserve: { clientVersion: '1.0.4', platform: 'android' },
+      data: { hello: 'legacy-envelope' },
+    },
+    { rawRequest: {} },
+  );
+  check(
+    'the legacy 1.0.4 envelope is still unwrapped',
+    legacyEnvelope,
+    { seen: { hello: 'legacy-envelope' } },
+  );
 
   const legacy = await echo.run({ hello: 'legacy' }, { rawRequest: {} });
   check(
@@ -13689,7 +13702,7 @@ async function testCallableEnvelopeAndVersionGate() {
   try {
     await echo.run(
       {
-        __stayserve: { clientVersion: '1.0.2', platform: 'android' },
+        __dormdost: { clientVersion: '1.0.2', platform: 'android' },
         data: {},
       },
       { rawRequest: {} },
@@ -13701,7 +13714,7 @@ async function testCallableEnvelopeAndVersionGate() {
   try {
     current = await echo.run(
       {
-        __stayserve: { clientVersion: '1.0.3', platform: 'android' },
+        __dormdost: { clientVersion: '1.0.3', platform: 'android' },
         data: { ok: true },
       },
       { rawRequest: {} },

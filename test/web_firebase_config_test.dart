@@ -1,7 +1,7 @@
 import 'package:flutter/foundation.dart'
     show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:stayserve/firebase/firebase_config.dart';
+import 'package:dormdost/firebase/firebase_config.dart';
 
 void main() {
   test('the registered Firebase apps are configured', () {

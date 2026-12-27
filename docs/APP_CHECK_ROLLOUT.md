@@ -1,6 +1,6 @@
 # Firebase App Check rollout
 
-StayServe now has the client and server pieces required for Firebase App
+DormDost now has the client and server pieces required for Firebase App
 Check, but enforcement is deliberately staged. Enabling it before the mobile
 apps are registered with the Firebase project would reject every callable
 request.
@@ -45,7 +45,7 @@ proved with real builds:
    Remote Config `min_app_version` / `force_update` gate to retire a client
    which cannot satisfy the new callable/storage contract.
 5. Every live callable probe must send a valid token. The checked-in probes
-   read `STAYSERVE_APP_CHECK_TOKEN`; set `STAYSERVE_REQUIRE_APP_CHECK=1` so
+   read `DORMDOST_APP_CHECK_TOKEN`; set `DORMDOST_REQUIRE_APP_CHECK=1` so
    they fail before creating disposable production data when it is missing.
 6. A missing and invalid token must be observed to receive HTTP 401 from a
    deployed callable. The local callable tests invoke handlers directly and do
@@ -160,8 +160,8 @@ The key is restricted to the domains of the app:
 myfirstapp-fa30f52b.web.app
 myfirstapp-fa30f52b.firebaseapp.com
 localhost
-stayserve.co.in
-www.stayserve.co.in
+dormdost.com
+www.dormdost.com
 ```
 
 Build the web client with that key:

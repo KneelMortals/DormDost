@@ -16,7 +16,7 @@ const ROOT = path.resolve(HERE, '..');
 const require = createRequire(import.meta.url);
 
 const PORT = process.argv[2] || '8181';
-const PROJECT = process.argv[3] || 'demo-stayserve-room-media';
+const PROJECT = process.argv[3] || 'demo-dormdost-room-media';
 
 process.env.FIRESTORE_EMULATOR_HOST = `127.0.0.1:${PORT}`;
 process.env.GCLOUD_PROJECT = PROJECT;

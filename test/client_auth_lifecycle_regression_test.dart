@@ -7,15 +7,15 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/routing/app_router.dart';
-import 'package:stayserve/core/utils/validators.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/firebase/auth/auth_service.dart';
-import 'package:stayserve/firebase/functions/functions_service.dart';
-import 'package:stayserve/firebase/messaging/messaging_service.dart';
-import 'package:stayserve/firebase/otp/otp_service.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/routing/app_router.dart';
+import 'package:dormdost/core/utils/validators.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/firebase/auth/auth_service.dart';
+import 'package:dormdost/firebase/functions/functions_service.dart';
+import 'package:dormdost/firebase/messaging/messaging_service.dart';
+import 'package:dormdost/firebase/otp/otp_service.dart';
+import 'package:dormdost/models/user_model.dart';
 
 import 'support/auth_identity_fakes.dart';
 

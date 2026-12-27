@@ -2,10 +2,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/owners/presentation/screens/owner_profile_screen.dart';
-import 'package:stayserve/firebase/settings/platform_settings.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/owners/presentation/screens/owner_profile_screen.dart';
+import 'package:dormdost/firebase/settings/platform_settings.dart';
 
 import 'support/audit_fakes.dart';
 

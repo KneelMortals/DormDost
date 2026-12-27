@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/models/notification_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/models/notification_model.dart';
 
 /// The notifications of the app and the screen they have to open.
 ///

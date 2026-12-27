@@ -1,4 +1,4 @@
-// The build settings which make the Xcode build of StayServe quiet.
+// The build settings which make the Xcode build of DormDost quiet.
 //
 // The file is **not** part of the Xcode project. It is applied to every
 // build through the environment variable `XCODE_XCCONFIG_FILE` or through

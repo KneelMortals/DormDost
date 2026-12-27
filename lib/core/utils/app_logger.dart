@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart';
 ///
 /// Uses `dart:developer`'s `log()` so that the messages show up in the
 /// IDE/DevTools, and `debugPrint()` so that they also end up in the Android
-/// logcat (`adb logcat | grep StayServe`) and in `flutter logs`.
+/// logcat (`adb logcat | grep DormDost`) and in `flutter logs`.
 ///
 /// `dart:developer` alone is **not** enough: on Android those messages only
 /// travel to the attached VM service, so a crash report or a support request
@@ -16,7 +16,7 @@ import 'package:flutter/foundation.dart';
 class AppLogger {
   const AppLogger._();
 
-  static const String _defaultName = 'StayServe';
+  static const String _defaultName = 'DormDost';
 
   /// Log an informational message.
   static void info(String message, {String name = _defaultName}) {

@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/utils/safe_document_parser.dart';
-import 'package:stayserve/models/join_request_model.dart';
-import 'package:stayserve/models/payment_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/utils/safe_document_parser.dart';
+import 'package:dormdost/models/join_request_model.dart';
+import 'package:dormdost/models/payment_model.dart';
 
 void main() {
   group('malformed financial documents', () {

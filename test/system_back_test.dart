@@ -31,21 +31,21 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/routing/app_router.dart';
-import 'package:stayserve/core/routing/back_to_dashboard.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/notifications/presentation/providers/notification_providers.dart';
-import 'package:stayserve/features/owners/presentation/providers/owner_providers.dart'
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/routing/app_router.dart';
+import 'package:dormdost/core/routing/back_to_dashboard.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/notifications/presentation/providers/notification_providers.dart';
+import 'package:dormdost/features/owners/presentation/providers/owner_providers.dart'
     as owner;
-import 'package:stayserve/firebase/owner/owner_repository.dart';
-import 'package:stayserve/features/students/presentation/providers/student_providers.dart';
-import 'package:stayserve/services/user_location_provider.dart';
-import 'package:stayserve/models/notification_model.dart';
-import 'package:stayserve/models/owned_room_model.dart';
-import 'package:stayserve/firebase/notifications/notifications_repository.dart';
-import 'package:stayserve/models/join_request_model.dart';
-import 'package:stayserve/models/room_model.dart';
+import 'package:dormdost/firebase/owner/owner_repository.dart';
+import 'package:dormdost/features/students/presentation/providers/student_providers.dart';
+import 'package:dormdost/services/user_location_provider.dart';
+import 'package:dormdost/models/notification_model.dart';
+import 'package:dormdost/models/owned_room_model.dart';
+import 'package:dormdost/firebase/notifications/notifications_repository.dart';
+import 'package:dormdost/models/join_request_model.dart';
+import 'package:dormdost/models/room_model.dart';
 
 import 'support/audit_fakes.dart';
 
@@ -268,7 +268,7 @@ void main() {
 
       expect(closer.popCalls, 0, reason: 'the first press must not close it');
       expect(_path(container), '/student/home');
-      expect(find.text('Press back again to leave StayServe'), findsOneWidget);
+      expect(find.text('Press back again to leave DormDost'), findsOneWidget);
     });
 
     testWidgets('on the dashboard a second press closes the app', (

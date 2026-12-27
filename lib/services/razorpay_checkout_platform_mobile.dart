@@ -97,7 +97,7 @@ class RazorpayCheckoutPlatform implements RazorpayCheckoutLauncher {
     });
 
     razorpay.on(rzp.Razorpay.EVENT_EXTERNAL_WALLET, (dynamic _) {
-      // External wallets are not enabled for StayServe. Treat the event as a
+      // External wallets are not enabled for DormDost. Treat the event as a
       // failed attempt so the sheet never stays stuck waiting.
       completeError(
         const RazorpayCheckoutException(

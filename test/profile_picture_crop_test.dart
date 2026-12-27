@@ -3,7 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
-import 'package:stayserve/features/profile/presentation/widgets/profile_picture_cropper.dart';
+import 'package:dormdost/features/profile/presentation/widgets/profile_picture_cropper.dart';
 
 void main() {
   group('the cropped picture', () {

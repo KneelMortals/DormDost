@@ -14,10 +14,10 @@ val baseVersionCode = flutter.versionCode
 // environment variables are preferred for CI because they can be protected
 // GitHub secrets.
 val releaseSigningNames = listOf(
-    "STAY_SERVE_RELEASE_STORE_FILE",
-    "STAY_SERVE_RELEASE_STORE_PASSWORD",
-    "STAY_SERVE_RELEASE_KEY_ALIAS",
-    "STAY_SERVE_RELEASE_KEY_PASSWORD",
+    "DORMDOST_RELEASE_STORE_FILE",
+    "DORMDOST_RELEASE_STORE_PASSWORD",
+    "DORMDOST_RELEASE_KEY_ALIAS",
+    "DORMDOST_RELEASE_KEY_PASSWORD",
 )
 val releaseSigningValues = releaseSigningNames.associateWith { name ->
     providers.environmentVariable(name).orNull
@@ -43,19 +43,19 @@ if (configuredReleaseSigningNames.isNotEmpty() && !hasReleaseSigning) {
     throw GradleException(
         "Incomplete release signing configuration. Missing or blank: " +
             "${invalidReleaseSigningNames.joinToString()}. Set all four " +
-            "STAY_SERVE_RELEASE_* values, or remove all of them to use the " +
+            "DORMDOST_RELEASE_* values, or remove all of them to use the " +
             "debug signing fallback.",
     )
 }
 
-val releaseStoreFilePath = releaseSigningValues["STAY_SERVE_RELEASE_STORE_FILE"]
+val releaseStoreFilePath = releaseSigningValues["DORMDOST_RELEASE_STORE_FILE"]
 val releaseStorePassword =
-    releaseSigningValues["STAY_SERVE_RELEASE_STORE_PASSWORD"]
-val releaseKeyAlias = releaseSigningValues["STAY_SERVE_RELEASE_KEY_ALIAS"]
-val releaseKeyPassword = releaseSigningValues["STAY_SERVE_RELEASE_KEY_PASSWORD"]
+    releaseSigningValues["DORMDOST_RELEASE_STORE_PASSWORD"]
+val releaseKeyAlias = releaseSigningValues["DORMDOST_RELEASE_KEY_ALIAS"]
+val releaseKeyPassword = releaseSigningValues["DORMDOST_RELEASE_KEY_PASSWORD"]
 
 android {
-    namespace = "com.stayserve.stayserve"
+    namespace = "com.dormdost.dormdost"
     compileSdk = 36
     ndkVersion = flutter.ndkVersion
 
@@ -66,6 +66,8 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // Unchanged so existing installs update in place and Firebase OAuth
+        // clients keep matching the release signing certificate.
         applicationId = "com.stayserve.stayserve"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -122,7 +124,7 @@ flutter {
 
 // Firebase Auth 23.2.1 introduced encrypted session persistence backed by
 // the Android Keystore. On affected devices/firmware the key cannot be read
-// after the app is closed, so Firebase silently restores no user and StayServe
+// after the app is closed, so Firebase silently restores no user and DormDost
 // sends the user to the login screen on every cold start.
 //
 // The upstream regression is still open — the reports of the sign-out

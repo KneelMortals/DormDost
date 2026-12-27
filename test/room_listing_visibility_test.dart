@@ -15,9 +15,9 @@
 //   3. the model treats a missing status as "available".
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/firebase/student/student_repository.dart';
-import 'package:stayserve/models/room_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/firebase/student/student_repository.dart';
+import 'package:dormdost/models/room_model.dart';
 
 RoomModel _room({
   int occupancy = 2,

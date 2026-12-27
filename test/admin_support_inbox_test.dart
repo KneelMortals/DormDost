@@ -4,14 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/features/admin/presentation/screens/admin_messages_screen.dart';
-import 'package:stayserve/features/admin/presentation/widgets/admin_scaffold.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/messaging/presentation/providers/messaging_providers.dart';
-import 'package:stayserve/features/notifications/presentation/providers/notification_providers.dart';
-import 'package:stayserve/models/interaction_model.dart';
-import 'package:stayserve/models/messaging_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/features/admin/presentation/screens/admin_messages_screen.dart';
+import 'package:dormdost/features/admin/presentation/widgets/admin_scaffold.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/messaging/presentation/providers/messaging_providers.dart';
+import 'package:dormdost/features/notifications/presentation/providers/notification_providers.dart';
+import 'package:dormdost/models/interaction_model.dart';
+import 'package:dormdost/models/messaging_model.dart';
 
 /// A phone-sized viewport.
 ///
@@ -29,7 +29,7 @@ ConversationModel _supportConversation() {
     unreadCount: const {adminSupportIdentity: 1, 'student-1': 0},
     conversationType: 'adminSupport',
     adminId: adminSupportIdentity,
-    roomTitle: 'StayServe Support',
+    roomTitle: 'DormDost Support',
     createdAt: DateTime.utc(2026, 1, 1),
     updatedAt: DateTime.utc(2026, 1, 1),
   );
@@ -78,7 +78,7 @@ void main() {
                   peerId: 'student-1',
                   peerName: 'Student',
                   peerRole: 'student',
-                  roomTitle: 'StayServe Support',
+                  roomTitle: 'DormDost Support',
                   canSend: true,
                   isAdminSupport: true,
                 ),
@@ -134,7 +134,7 @@ void main() {
                   peerId: 'student-1',
                   peerName: 'Student',
                   peerRole: 'student',
-                  roomTitle: 'StayServe Support',
+                  roomTitle: 'DormDost Support',
                   canSend: true,
                   isAdminSupport: true,
                 ),

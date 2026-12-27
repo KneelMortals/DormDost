@@ -201,14 +201,14 @@ console.log('\n=== room-photo Storage cleanup paths ===');
 check(
   'a Firebase Storage download URL yields its object path',
   storageObjectPathFromDownloadUrl(
-    'https://firebasestorage.googleapis.com/v0/b/stayserve.appspot.com/o/rooms%2Fowner-1%2FRM-1%2Fphoto.jpg?alt=media&token=abc',
+    'https://firebasestorage.googleapis.com/v0/b/dormdost.appspot.com/o/rooms%2Fowner-1%2FRM-1%2Fphoto.jpg?alt=media&token=abc',
   ),
   'rooms/owner-1/RM-1/photo.jpg',
 );
 check(
   'a legacy Storage download URL yields its object path',
   storageObjectPathFromDownloadUrl(
-    'https://storage.googleapis.com/stayserve.appspot.com/rooms/owner-1/RM-1/photo.jpg',
+    'https://storage.googleapis.com/dormdost.appspot.com/rooms/owner-1/RM-1/photo.jpg',
   ),
   'rooms/owner-1/RM-1/photo.jpg',
 );

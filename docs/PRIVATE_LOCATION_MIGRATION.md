@@ -2,7 +2,7 @@
 
 ## Why this migration is required
 
-StayServe used to store the exact street address and exact coordinates in
+DormDost used to store the exact street address and exact coordinates in
 each public `rooms/{roomId}` document:
 
 ```text
@@ -447,7 +447,7 @@ The staged production rollout completed on **18 November 2026 (UTC)** for
 `myfirstapp-fa30f52b`:
 
 - the private backup exists at
-  `~/.local/share/stayserve-production-backups/private-location-rollout-2026-11-18T17-22-55-402Z`;
+  `~/.local/share/dormdost-production-backups/private-location-rollout-2026-11-18T17-22-55-402Z`;
 - the compatibility window was opened only for the migration and was then
   closed permanently;
 - all 43 Functions are `ACTIVE` on Node.js 22 with

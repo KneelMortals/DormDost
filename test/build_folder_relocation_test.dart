@@ -37,9 +37,9 @@ void main() {
       final script = File('tools/prepare_build_dir.sh').readAsStringSync();
 
       // The folder of the output outside the synchronised area.
-      expect(script, contains(r'Library/Application Support/StayServe/build'));
+      expect(script, contains(r'Library/Application Support/DormDost/build'));
       // The variable which allows another place.
-      expect(script, contains(r'STAYSERVE_BUILD_DIR'));
+      expect(script, contains(r'DORMDOST_BUILD_DIR'));
       // The marker of the file provider of iCloud.
       expect(script, contains('com.apple.file-provider-domain-id'));
       // The link replaces the folder.

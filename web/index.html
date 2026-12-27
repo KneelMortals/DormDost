@@ -18,9 +18,9 @@
 
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
-  <meta name="description" content="StayServe helps students discover rooms, contact property owners, request bookings, and manage accommodation enquiries securely.">
+  <meta name="description" content="DormDost helps students discover rooms, contact property owners, request bookings, and manage accommodation enquiries securely.">
   <meta name="robots" content="noindex, follow, max-image-preview:large">
-  <meta name="application-name" content="StayServe">
+  <meta name="application-name" content="DormDost">
   <meta name="theme-color" content="#FFFFFF">
 
   <!--
@@ -31,14 +31,14 @@
   <link rel="canonical" href="https://myfirstapp-fa30f52b.web.app/">
 
   <meta property="og:type" content="website">
-  <meta property="og:site_name" content="StayServe">
-  <meta property="og:title" content="StayServe | Student Accommodation and Room Booking">
+  <meta property="og:site_name" content="DormDost">
+  <meta property="og:title" content="DormDost | Student Accommodation and Room Booking">
   <meta property="og:description" content="Discover student rooms, contact property owners, request bookings, and manage your accommodation enquiries in one place.">
   <meta property="og:url" content="https://myfirstapp-fa30f52b.web.app/">
   <meta property="og:image" content="https://myfirstapp-fa30f52b.web.app/icons/Icon-512.png">
-  <meta property="og:image:alt" content="StayServe logo">
+  <meta property="og:image:alt" content="DormDost logo">
   <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="StayServe | Student Accommodation and Room Booking">
+  <meta name="twitter:title" content="DormDost | Student Accommodation and Room Booking">
   <meta name="twitter:description" content="Discover student rooms, contact property owners, request bookings, and manage your accommodation enquiries in one place.">
   <meta name="twitter:image" content="https://myfirstapp-fa30f52b.web.app/icons/Icon-512.png">
 
@@ -46,7 +46,7 @@
   {
     "@context": "https://schema.org",
     "@type": "WebSite",
-    "name": "StayServe",
+    "name": "DormDost",
     "url": "https://myfirstapp-fa30f52b.web.app/",
     "description": "Discover student rooms, contact property owners, request bookings, and manage your accommodation enquiries in one place.",
     "inLanguage": "en"
@@ -56,18 +56,18 @@
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
-  <meta name="apple-mobile-web-app-title" content="StayServe">
+  <meta name="apple-mobile-web-app-title" content="DormDost">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
 
   <!-- Favicon -->
   <link rel="icon" type="image/png" href="favicon.png">
 
-  <title>StayServe | Student Accommodation and Room Booking</title>
+  <title>DormDost | Student Accommodation and Room Booking</title>
   <link rel="manifest" href="manifest.json">
 
   <noscript>
     <style>
-      #stayserve-loader {
+      #dormdost-loader {
         display: none;
       }
     </style>
@@ -80,7 +80,7 @@
       background: #FFFFFF;
     }
 
-    #stayserve-loader {
+    #dormdost-loader {
       position: fixed;
       inset: 0;
       z-index: 2147483647;
@@ -91,14 +91,14 @@
       transition: opacity 160ms ease;
     }
 
-    #stayserve-loader img {
+    #dormdost-loader img {
       width: 144px;
       height: 144px;
       border-radius: 28px;
       box-shadow: 0 18px 48px rgba(31, 14, 61, 0.14);
     }
 
-    #stayserve-loader.is-hidden {
+    #dormdost-loader.is-hidden {
       opacity: 0;
       pointer-events: none;
     }
@@ -114,18 +114,18 @@
   </style>
 </head>
 <body>
-  <div id="stayserve-loader" role="status" aria-label="Loading StayServe">
-    <img src="icons/Icon-192.png" width="144" height="144" alt="StayServe">
+  <div id="dormdost-loader" role="status" aria-label="Loading DormDost">
+    <img src="icons/Icon-192.png" width="144" height="144" alt="DormDost">
   </div>
   <noscript>
     <div class="noscript-message">
-      StayServe needs JavaScript for the sign-in and accommodation workspace.
-      <a href="/home/">Read about StayServe</a> or enable JavaScript to continue.
+      DormDost needs JavaScript for the sign-in and accommodation workspace.
+      <a href="/home/">Read about DormDost</a> or enable JavaScript to continue.
     </div>
   </noscript>
   <script>
     (() => {
-      const loader = document.getElementById('stayserve-loader');
+      const loader = document.getElementById('dormdost-loader');
       if (!loader) return;
 
       const hideLoader = () => {
@@ -203,7 +203,7 @@
         }
       };
 
-      window.StayServeRazorpay = {
+      window.DormDostRazorpay = {
         open: (optionsJson, onSuccess, onFailure) => {
           let options;
           try {
@@ -242,7 +242,7 @@
                   key: options.key,
                   amount: options.amount,
                   currency: options.currency || 'INR',
-                  name: options.name || 'StayServe',
+                  name: options.name || 'DormDost',
                   description: options.description || '',
                   order_id: options.order_id,
                   prefill: options.prefill || {},

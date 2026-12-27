@@ -1,7 +1,7 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/firebase/auth/auth_service.dart';
+import 'package:dormdost/firebase/auth/auth_service.dart';
 
 /// Records the persistence mode requested from Firebase Auth.
 class _RecordingFirebaseAuth implements FirebaseAuth {

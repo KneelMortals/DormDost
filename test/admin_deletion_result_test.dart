@@ -1,5 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:stayserve/firebase/admin/admin_repository.dart';
+import 'package:dormdost/firebase/admin/admin_repository.dart';
 
 void main() {
   group('account-deletion result', () {

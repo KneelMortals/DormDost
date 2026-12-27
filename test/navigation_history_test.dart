@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/routing/navigation_history.dart';
+import 'package:dormdost/core/routing/navigation_history.dart';
 
 void main() {
   group('the navigation history', () {

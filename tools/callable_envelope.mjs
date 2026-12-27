@@ -25,7 +25,7 @@ function readClientVersion() {
 export const CALLABLE_CLIENT_VERSION = readClientVersion();
 
 export const CALLABLE_CLIENT_PLATFORM =
-  String(process.env.STAYSERVE_CALLABLE_PLATFORM || 'android')
+  String(process.env.DORMDOST_CALLABLE_PLATFORM || 'android')
     .trim()
     .toLowerCase() || 'android';
 
@@ -36,7 +36,7 @@ export function callableRequestBody(
 ) {
   return {
     data: {
-      __stayserve: {
+      __dormdost: {
         clientVersion: CALLABLE_CLIENT_VERSION,
         platform,
       },

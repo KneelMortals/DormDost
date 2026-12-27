@@ -26,7 +26,7 @@ import {
 } from './domain_cutover.mjs';
 
 const FALLBACK = 'https://myfirstapp-fa30f52b.web.app';
-const TARGET = 'https://stayserve.co.in';
+const TARGET = 'https://dormdost.com';
 
 function sourceFiles(origin = FALLBACK) {
   return {
@@ -51,8 +51,8 @@ function sourceFiles(origin = FALLBACK) {
 const CONFIGURATION = {
   projectId: 'project',
   siteId: 'site',
-  canonicalDomain: 'stayserve.co.in',
-  redirectDomain: 'www.stayserve.co.in',
+  canonicalDomain: 'dormdost.com',
+  redirectDomain: 'www.dormdost.com',
   fallbackOrigin: FALLBACK,
   targetOrigin: TARGET,
 };
@@ -69,7 +69,7 @@ async function writeProjectFixture(projectRoot, files = sourceFiles()) {
 
 function readyCanonical(overrides = {}) {
   return {
-    name: 'projects/project/sites/site/customDomains/stayserve.co.in',
+    name: 'projects/project/sites/site/customDomains/dormdost.com',
     ownershipState: 'OWNERSHIP_ACTIVE',
     hostState: 'HOST_ACTIVE',
     cert: {state: 'CERT_ACTIVE'},
@@ -80,14 +80,14 @@ function readyCanonical(overrides = {}) {
 
 function readyRedirect(overrides = {}) {
   return {
-    name: 'projects/project/sites/site/customDomains/www.stayserve.co.in',
-    redirectTarget: 'stayserve.co.in',
+    name: 'projects/project/sites/site/customDomains/www.dormdost.com',
+    redirectTarget: 'dormdost.com',
     ...overrides,
   };
 }
 
 test('domain names are normalized and invalid values fail closed', () => {
-  assert.equal(normalizeHostname(' StayServe.CO.IN. '), 'stayserve.co.in');
+  assert.equal(normalizeHostname(' DormDost.COM. '), 'dormdost.com');
   assert.throws(() => normalizeHostname('localhost'));
   assert.throws(() => normalizeHostname('bad..example'));
   assert.throws(() => normalizeHostname('-bad.example'));
@@ -117,9 +117,9 @@ test('canonical alignment replaces every public origin and is idempotent', () =>
   assert.equal(first.currentOrigin, FALLBACK);
   assert.equal(first.targetOrigin, TARGET);
   assert.equal(first.changes.size, 7);
-  assert.match(first.changes.get('web/robots.txt'), /stayserve\.co\.in/);
+  assert.match(first.changes.get('web/robots.txt'), /dormdost\.com/);
   assert.match(first.changes.get('web/sitemap.xml'), /<lastmod>2026-11-22<\/lastmod>/);
-  assert.match(first.changes.get('storage.cors.json'), /stayserve\.co\.in/);
+  assert.match(first.changes.get('storage.cors.json'), /dormdost\.com/);
 
   const aligned = Object.fromEntries(
     [...first.changes].map(([file, content]) => [
@@ -138,7 +138,7 @@ test('canonical alignment replaces every public origin and is idempotent', () =>
 
 test('canonical file changes are written and remain idempotent', async () => {
   const projectRoot = await fs.mkdtemp(
-    path.join(os.tmpdir(), 'stayserve-domain-cutover-'),
+    path.join(os.tmpdir(), 'dormdost-domain-cutover-'),
   );
 
   try {
@@ -157,8 +157,8 @@ test('canonical file changes are written and remain idempotent', async () => {
     await applyFileChanges(projectRoot, first.changes);
 
     const aligned = await readProjectFiles(projectRoot, Object.keys(fixture));
-    assert.match(aligned['web/robots.txt'], /stayserve\.co\.in/);
-    assert.match(aligned['storage.cors.json'], /stayserve\.co\.in/);
+    assert.match(aligned['web/robots.txt'], /dormdost\.com/);
+    assert.match(aligned['storage.cors.json'], /dormdost\.com/);
 
     const second = planOriginAlignment(aligned, {
       targetOrigin: TARGET,
@@ -216,7 +216,7 @@ test('canonical alignment refuses sitemap queries and fragments', () => {
 
 test('built-output SEO verification rejects sitemap query strings', async () => {
   const projectRoot = await fs.mkdtemp(
-    path.join(os.tmpdir(), 'stayserve-seo-verifier-'),
+    path.join(os.tmpdir(), 'dormdost-seo-verifier-'),
   );
 
   try {
@@ -311,7 +311,7 @@ test('Firebase desired and certificate DNS records are reported without hard-cod
     requiredDnsUpdates: {
       desired: [
         {
-          domainName: 'stayserve.co.in.',
+          domainName: 'dormdost.com.',
           records: [
             {type: 'A', rdata: '192.0.2.1', requiredAction: 'ADD'},
             {type: 'TXT', rdata: 'firebase-site-verification=example', requiredAction: 'ADD'},
@@ -324,7 +324,7 @@ test('Firebase desired and certificate DNS records are reported without hard-cod
         dns: {
           desired: [
             {
-              domainName: '_acme-challenge.stayserve.co.in.',
+              domainName: '_acme-challenge.dormdost.com.',
               records: [
                 {
                   type: 'TXT',
@@ -342,7 +342,7 @@ test('Firebase desired and certificate DNS records are reported without hard-cod
   assert.equal(records.length, 3);
   assert.equal(records[0].source, 'hosting');
   assert.equal(records[2].source, 'certificate');
-  assert.equal(records[0].host, 'stayserve.co.in.');
+  assert.equal(records[0].host, 'dormdost.com.');
   assert.match(formatDnsRecords(records), /192\.0\.2\.1/);
   assert.match(formatDnsRecords(records), /firebase-site-verification=example/);
   assert.match(formatDnsRecords(records), /certificate-challenge=example/);
@@ -350,7 +350,7 @@ test('Firebase desired and certificate DNS records are reported without hard-cod
 
 test('attaching an existing domain is idempotent', async () => {
   const existing = {
-    name: 'projects/project/sites/site/customDomains/stayserve.co.in',
+    name: 'projects/project/sites/site/customDomains/dormdost.com',
     ownershipState: 'OWNERSHIP_PENDING',
   };
   let createCalls = 0;
@@ -367,7 +367,7 @@ test('attaching an existing domain is idempotent', async () => {
   const result = await ensureCustomDomain(api, {
     projectId: 'project',
     siteId: 'site',
-    domain: 'stayserve.co.in',
+    domain: 'dormdost.com',
   });
   assert.equal(result.created, false);
   assert.equal(result.domain, existing);
@@ -377,7 +377,7 @@ test('attaching an existing domain is idempotent', async () => {
 test('attaching a new domain validates first and waits for the operation', async () => {
   const calls = [];
   const attached = {
-    name: 'projects/project/sites/site/customDomains/stayserve.co.in',
+    name: 'projects/project/sites/site/customDomains/dormdost.com',
     ownershipState: 'OWNERSHIP_PENDING',
   };
   const api = {
@@ -396,7 +396,7 @@ test('attaching a new domain validates first and waits for the operation', async
   const result = await ensureCustomDomain(api, {
     projectId: 'project',
     siteId: 'site',
-    domain: 'stayserve.co.in',
+    domain: 'dormdost.com',
   });
   assert.equal(result.created, true);
   assert.equal(result.domain, attached);
@@ -410,7 +410,7 @@ test('attaching refuses to repoint an existing redirect', async () => {
     async listCustomDomains() {
       return [
         {
-          name: 'projects/project/sites/site/customDomains/www.stayserve.co.in',
+          name: 'projects/project/sites/site/customDomains/www.dormdost.com',
           redirectTarget: 'other.example',
         },
       ];
@@ -421,8 +421,8 @@ test('attaching refuses to repoint an existing redirect', async () => {
     ensureCustomDomain(api, {
       projectId: 'project',
       siteId: 'site',
-      domain: 'www.stayserve.co.in',
-      redirectTarget: 'stayserve.co.in',
+      domain: 'www.dormdost.com',
+      redirectTarget: 'dormdost.com',
     }),
     /refusing to change it automatically/,
   );
@@ -456,20 +456,20 @@ test('CLI confirmation prevents every domain mutation', async () => {
 
   await assert.rejects(
     attachDomains(api, CONFIGURATION, options, {logger: NOOP_LOGGER}),
-    /Pass --confirm-domain=stayserve\.co\.in/,
+    /Pass --confirm-domain=dormdost\.com/,
   );
   await assert.rejects(
     alignCanonicalSources(api, CONFIGURATION, options, {
       logger: NOOP_LOGGER,
     }),
-    /Pass --confirm-domain=stayserve\.co\.in/,
+    /Pass --confirm-domain=dormdost\.com/,
   );
   assert.equal(listCalls, 0);
 });
 
 test('CLI alignment refuses missing, incorrect, and redirecting mappings without writing files', async () => {
   const projectRoot = await fs.mkdtemp(
-    path.join(os.tmpdir(), 'stayserve-domain-cli-'),
+    path.join(os.tmpdir(), 'dormdost-domain-cli-'),
   );
 
   try {
@@ -484,14 +484,14 @@ test('CLI alignment refuses missing, incorrect, and redirecting mappings without
     const scenarios = [
       {
         domains: [readyCanonical()],
-        error: /www\.stayserve\.co\.in is not attached/,
+        error: /www\.dormdost\.com is not attached/,
       },
       {
         domains: [
           readyCanonical(),
           readyRedirect({redirectTarget: 'other.example'}),
         ],
-        error: /does not redirect to stayserve\.co\.in/,
+        error: /does not redirect to dormdost\.com/,
       },
       {
         domains: [
@@ -549,7 +549,7 @@ test('CLI alignment refuses missing, incorrect, and redirecting mappings without
 
 test('CLI alignment writes only after every mapping gate passes', async () => {
   const projectRoot = await fs.mkdtemp(
-    path.join(os.tmpdir(), 'stayserve-domain-cli-'),
+    path.join(os.tmpdir(), 'dormdost-domain-cli-'),
   );
 
   try {
@@ -571,8 +571,8 @@ test('CLI alignment writes only after every mapping gate passes', async () => {
     });
 
     const aligned = await readProjectFiles(projectRoot, Object.keys(fixture));
-    assert.match(aligned['web/robots.txt'], /stayserve\.co\.in/);
-    assert.match(aligned['storage.cors.json'], /stayserve\.co\.in/);
+    assert.match(aligned['web/robots.txt'], /dormdost\.com/);
+    assert.match(aligned['storage.cors.json'], /dormdost\.com/);
   } finally {
     await fs.rm(projectRoot, {recursive: true, force: true});
   }
@@ -622,7 +622,7 @@ test('operation polling survives an operation which cannot be read', async () =>
 test('attaching a domain survives an operation which cannot be read', async () => {
   const calls = [];
   const attached = {
-    name: 'projects/project/sites/site/customDomains/stayserve.co.in',
+    name: 'projects/project/sites/site/customDomains/dormdost.com',
     ownershipState: 'OWNERSHIP_PENDING',
   };
   const api = {
@@ -646,7 +646,7 @@ test('attaching a domain survives an operation which cannot be read', async () =
   const result = await ensureCustomDomain(api, {
     projectId: 'project',
     siteId: 'site',
-    domain: 'stayserve.co.in',
+    domain: 'dormdost.com',
     sleep: async () => {},
   });
   assert.equal(result.created, true);
@@ -659,7 +659,7 @@ test('attaching recognises a domain which the API names with the project number'
   // comparison with the project id would never match and the tool would try
   // to attach the domain a second time.
   const existing = {
-    name: 'projects/96035616668/sites/myfirstapp-fa30f52b/customDomains/stayserve.co.in',
+    name: 'projects/96035616668/sites/myfirstapp-fa30f52b/customDomains/dormdost.com',
     ownershipState: 'OWNERSHIP_MISSING',
   };
   let createCalls = 0;
@@ -676,7 +676,7 @@ test('attaching recognises a domain which the API names with the project number'
   const result = await ensureCustomDomain(api, {
     projectId: 'myfirstapp-fa30f52b',
     siteId: 'myfirstapp-fa30f52b',
-    domain: 'stayserve.co.in',
+    domain: 'dormdost.com',
   });
   assert.equal(result.created, false);
   assert.equal(result.domain, existing);
@@ -687,7 +687,7 @@ test('attaching survives an operation which never reports a result', async () =>
   // The custom-domain operations of Firebase Hosting sometimes stay pending
   // forever. The domain resource shows the result.
   const attached = {
-    name: 'projects/project/sites/site/customDomains/stayserve.co.in',
+    name: 'projects/project/sites/site/customDomains/dormdost.com',
     ownershipState: 'OWNERSHIP_PENDING',
   };
   const api = {
@@ -708,7 +708,7 @@ test('attaching survives an operation which never reports a result', async () =>
   const result = await ensureCustomDomain(api, {
     projectId: 'project',
     siteId: 'site',
-    domain: 'stayserve.co.in',
+    domain: 'dormdost.com',
     sleep: async () => {},
     operationTimeoutMs: 0,
   });
@@ -737,7 +737,7 @@ test('attaching stops when the API reports a failed validation', async () => {
     ensureCustomDomain(api, {
       projectId: 'project',
       siteId: 'site',
-      domain: 'stayserve.co.in',
+      domain: 'dormdost.com',
       sleep: async () => {},
     }),
     /the domain is not usable/,
@@ -761,7 +761,7 @@ test('attaching fails when the domain is not attached after the operation', asyn
     ensureCustomDomain(api, {
       projectId: 'project',
       siteId: 'site',
-      domain: 'stayserve.co.in',
+      domain: 'dormdost.com',
       sleep: async () => {},
     }),
     /did not attach/,

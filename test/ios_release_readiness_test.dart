@@ -71,7 +71,7 @@ void main() {
         RegExp(
           r'<key>CFBundleDisplayName</key>\s*<string>([^<]+)</string>',
         ).firstMatch(infoPlist)?.group(1),
-        'StayServe',
+        'DormDost',
       );
     });
 

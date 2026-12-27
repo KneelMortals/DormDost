@@ -4,14 +4,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/messaging/presentation/providers/messaging_providers.dart';
-import 'package:stayserve/features/messaging/presentation/screens/chat_screen.dart';
-import 'package:stayserve/firebase/messaging/conversation_repository.dart';
-import 'package:stayserve/firebase/reviews/review_repository.dart';
-import 'package:stayserve/models/interaction_model.dart';
-import 'package:stayserve/models/messaging_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/messaging/presentation/providers/messaging_providers.dart';
+import 'package:dormdost/features/messaging/presentation/screens/chat_screen.dart';
+import 'package:dormdost/firebase/messaging/conversation_repository.dart';
+import 'package:dormdost/firebase/reviews/review_repository.dart';
+import 'package:dormdost/models/interaction_model.dart';
+import 'package:dormdost/models/messaging_model.dart';
 
 import 'support/auth_identity_fakes.dart';
 
@@ -107,7 +107,7 @@ class _AdminChatRepository extends ConversationRepository {
       peerId: 'student-1',
       peerName: 'Student',
       peerRole: 'student',
-      roomTitle: 'StayServe Support',
+      roomTitle: 'DormDost Support',
       canSend: true,
       isAdminSupport: true,
     );
@@ -213,7 +213,7 @@ void main() {
         'conversationType': 'adminSupport',
         'adminId': adminSupportIdentity,
         'roomId': '',
-        'roomTitle': 'StayServe Support',
+        'roomTitle': 'DormDost Support',
         'createdAt': DateTime.utc(2026, 1, 1),
         'updatedAt': DateTime.utc(2026, 1, 1),
       });
@@ -236,7 +236,7 @@ void main() {
         'conversationType': 'adminSupport',
         'adminId': 'admin-1',
         'roomId': '',
-        'roomTitle': 'StayServe Support',
+        'roomTitle': 'DormDost Support',
         'createdAt': DateTime.utc(2026, 1, 1),
         'updatedAt': DateTime.utc(2026, 1, 1),
       });
@@ -423,7 +423,7 @@ void main() {
         unreadCount: const {adminSupportIdentity: 0, 'student-1': 0},
         conversationType: 'adminSupport',
         adminId: adminSupportIdentity,
-        roomTitle: 'StayServe Support',
+        roomTitle: 'DormDost Support',
         createdAt: DateTime.utc(2026, 1, 1),
         updatedAt: DateTime.utc(2026, 1, 1),
       );
@@ -506,7 +506,7 @@ void main() {
         unreadCount: const {adminSupportIdentity: 0, 'student-1': 0},
         conversationType: 'adminSupport',
         adminId: adminSupportIdentity,
-        roomTitle: 'StayServe Support',
+        roomTitle: 'DormDost Support',
         createdAt: DateTime.utc(2026, 1, 1),
         updatedAt: DateTime.utc(2026, 1, 1),
       );

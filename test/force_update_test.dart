@@ -5,15 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/core/constants/app_constants.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/auth/presentation/providers/remote_config_providers.dart';
-import 'package:stayserve/features/auth/presentation/screens/splash_screen.dart';
-import 'package:stayserve/firebase/admin/admin_repository.dart';
-import 'package:stayserve/firebase/auth/auth_service.dart';
-import 'package:stayserve/firebase/functions/functions_service.dart';
-import 'package:stayserve/firebase/remote_config/remote_config_service.dart';
-import 'package:stayserve/services/location_service.dart';
+import 'package:dormdost/core/constants/app_constants.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/auth/presentation/providers/remote_config_providers.dart';
+import 'package:dormdost/features/auth/presentation/screens/splash_screen.dart';
+import 'package:dormdost/firebase/admin/admin_repository.dart';
+import 'package:dormdost/firebase/auth/auth_service.dart';
+import 'package:dormdost/firebase/functions/functions_service.dart';
+import 'package:dormdost/firebase/remote_config/remote_config_service.dart';
+import 'package:dormdost/services/location_service.dart';
 
 import 'support/audit_fakes.dart';
 
@@ -22,7 +22,7 @@ ForceUpdateResult _forceUpdateResult({
   bool isForceUpdate = true,
   String updateUrlAndroid =
       'https://play.google.com/store/apps/details?id=com.stayserve.stayserve',
-  String updateUrlIos = 'https://apps.apple.com/app/stayserve/id0000000000',
+  String updateUrlIos = 'https://apps.apple.com/app/dormdost/id0000000000',
 }) {
   return ForceUpdateResult(
     isUpdateRequired: isUpdateRequired,
@@ -30,7 +30,7 @@ ForceUpdateResult _forceUpdateResult({
     currentVersion: '1.0.2',
     latestVersion: '1.0.3',
     minVersion: '1.0.3',
-    message: 'Please update StayServe to continue.',
+    message: 'Please update DormDost to continue.',
     updateUrlAndroid: updateUrlAndroid,
     updateUrlIos: updateUrlIos,
     maintenanceMode: false,
@@ -273,7 +273,7 @@ void main() {
         expect(launchedUrls, isEmpty);
         expect(
           find.text(
-            'The update link is not available. Please update StayServe from '
+            'The update link is not available. Please update DormDost from '
             'the Play Store.',
           ),
           findsOneWidget,

@@ -85,7 +85,7 @@ class AppCheckService {
         if (platform != TargetPlatform.android &&
             platform != TargetPlatform.iOS) {
           AppLogger.info(
-            'App Check was not activated on $platform: StayServe currently '
+            'App Check was not activated on $platform: DormDost currently '
             'supports Android and iOS.',
           );
           return false;

@@ -9,7 +9,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EMU_DIR="$(mktemp -d "${TMPDIR:-/tmp}/stayserve-storage-rules.XXXXXX")"
+EMU_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dormdost-storage-rules.XXXXXX")"
 PROJECT="demo-ss-storage-$$"
 
 pick_port() {

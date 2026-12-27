@@ -10,7 +10,7 @@ import '../../../messaging/presentation/providers/messaging_providers.dart';
 
 /// The messageable "Help & Support" screen of a student or a room owner.
 ///
-/// The screen writes to the StayServe support team. It never shows an
+/// The screen writes to the DormDost support team. It never shows an
 /// email address: the support team answers inside the app, in the same
 /// thread which holds the question.
 class HelpSupportScreen extends ConsumerWidget {
@@ -46,7 +46,7 @@ class HelpSupportScreen extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Write to the StayServe team',
+                    'Write to the DormDost team',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       fontWeight: FontWeight.w600,
                     ),
@@ -159,7 +159,7 @@ class _SupportThreadTile extends StatelessWidget {
     final theme = Theme.of(context);
     final title = conversation.subject.isNotEmpty
         ? conversation.subject
-        : 'StayServe Support';
+        : 'DormDost Support';
 
     return Card(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
@@ -172,7 +172,7 @@ class _SupportThreadTile extends StatelessWidget {
             children: [
               Stack(
                 children: [
-                  AppAvatar(name: 'StayServe Admin', radius: 24),
+                  AppAvatar(name: 'DormDost Admin', radius: 24),
                   if (unread)
                     Positioned(
                       right: 0,

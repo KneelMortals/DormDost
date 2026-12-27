@@ -4,12 +4,12 @@ import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/students/presentation/providers/student_providers.dart';
-import 'package:stayserve/firebase/student/student_repository.dart';
-import 'package:stayserve/models/room_model.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/students/presentation/providers/student_providers.dart';
+import 'package:dormdost/firebase/student/student_repository.dart';
+import 'package:dormdost/models/room_model.dart';
+import 'package:dormdost/models/user_model.dart';
 
 class _FakeStudentRepository implements StudentRepository {
   final List<String> watchedUids = <String>[];

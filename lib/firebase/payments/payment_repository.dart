@@ -55,7 +55,7 @@ class RazorpayOrderSession {
     this.keyId = '',
     this.razorpayOrderId = '',
     this.amountPaise = 0,
-    this.name = 'StayServe',
+    this.name = 'DormDost',
     this.description = '',
     this.prefillName = '',
     this.prefillEmail = '',

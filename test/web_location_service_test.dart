@@ -2,7 +2,7 @@
 library;
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:stayserve/services/location_service.dart';
+import 'package:dormdost/services/location_service.dart';
 
 void main() {
   test('the browser location service starts without a native geocoder', () {

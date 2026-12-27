@@ -17,7 +17,7 @@ final locationServiceProvider = Provider<LocationService>(
 ///
 /// This is what the app uses for
 ///
-///  * the launch-area check ("is StayServe running in your area?"),
+///  * the launch-area check ("is DormDost running in your area?"),
 ///  * the distance between the user and every room.
 class UserLocation {
   final double latitude;

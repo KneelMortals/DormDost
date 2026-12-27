@@ -559,11 +559,11 @@ export const createJoinRequest = callableHttps.onCall(async (data, context) => {
       'New Join Request',
       payer === 'owner'
         ? `A student wants to join your room. After the student confirms the ` +
-          `request, please pay the ${percentage}% StayServe platform fee ` +
+          `request, please pay the ${percentage}% DormDost platform fee ` +
           `(₹${feeAmount}) through Razorpay checkout in the app. It is ` +
           'charged only once — on the first payment of the booking.'
         : `A student wants to join your room. After the student confirms the ` +
-          `request, the ${percentage}% StayServe platform fee (₹${feeAmount}) ` +
+          `request, the ${percentage}% DormDost platform fee (₹${feeAmount}) ` +
           'is paid by the student through Razorpay checkout in the app.',
       'joinRequest',
       { requestId, roomId },
@@ -929,12 +929,12 @@ export const respondToJoinRequest = callableHttps.onCall(async (data, context) =
         'Request accepted — waiting for the student',
         payer === 'owner'
           ? `The student wants to join your room. After the student confirms, ` +
-            `please pay the ${percentage}% StayServe platform fee ` +
+            `please pay the ${percentage}% DormDost platform fee ` +
             `(₹${feeAmount}) through Razorpay checkout in the app. It is ` +
             'charged only once — after that the rent is settled directly with ' +
             'the student.'
           : `The student wants to join your room. After the student confirms, ` +
-            `the ${percentage}% StayServe platform fee (₹${feeAmount}) is paid ` +
+            `the ${percentage}% DormDost platform fee (₹${feeAmount}) is paid ` +
             'by the student through Razorpay checkout in the app.',
         'joinConfirmed',
         { requestId, roomId: String(request.roomId || '') },
@@ -1401,7 +1401,7 @@ export const cancelJoinRequest = callableHttps.onCall(async (data, context) => {
   // ---------------------------------------------------------------------
   if (cancelledByRole === 'admin') {
     const body =
-      'A StayServe administrator cancelled the booking request' +
+      'A DormDost administrator cancelled the booking request' +
       (reason ? `: ${reason}` : '.') +
       ' The room is available again.';
     const notificationData = {
@@ -1411,14 +1411,14 @@ export const cancelJoinRequest = callableHttps.onCall(async (data, context) => {
     await Promise.all([
       notify(
         String(request.studentId || ''),
-        'Booking cancelled by StayServe',
+        'Booking cancelled by DormDost',
         body,
         'joinRequest',
         notificationData,
       ),
       notify(
         String(request.ownerId || ''),
-        'Booking cancelled by StayServe',
+        'Booking cancelled by DormDost',
         body,
         'joinRequest',
         notificationData,

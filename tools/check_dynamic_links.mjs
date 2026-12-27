@@ -1,4 +1,4 @@
-// Proves that StayServe does not depend on Firebase Dynamic Links.
+// Proves that DormDost does not depend on Firebase Dynamic Links.
 //
 // Firebase shut the Dynamic Links service down on 25 August 2025. Three
 // Authentication features were affected by the shutdown:
@@ -9,7 +9,7 @@
 //      Authentication SDK,
 //   3. the OAuth support of a Cordova web app.
 //
-// StayServe uses none of them:
+// DormDost uses none of them:
 //
 //   - the app signs in with an email and a **password**; the mail with a
 //     code comes from the own Cloud Functions and carries no link at all,
@@ -323,7 +323,7 @@ const created = await api(
     headers: admin,
     body: JSON.stringify({
       email: probeEmail,
-      password: 'StayServeProbe123',
+      password: 'DormDostProbe123',
     }),
   },
 );
@@ -373,7 +373,7 @@ try {
 console.log(
   '\n' +
     (failures === 0
-      ? 'StayServe does not depend on Firebase Dynamic Links.'
+      ? 'DormDost does not depend on Firebase Dynamic Links.'
       : failures + ' check(s) failed.'),
 );
 process.exit(failures === 0 ? 0 : 1);

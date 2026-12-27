@@ -5,15 +5,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/auth/presentation/screens/otp_verification_screen.dart';
-import 'package:stayserve/features/notifications/presentation/providers/pending_notification_route.dart';
-import 'package:stayserve/features/profile/presentation/screens/edit_profile_screen.dart';
-import 'package:stayserve/firebase/functions/functions_service.dart';
-import 'package:stayserve/firebase/otp/otp_service.dart';
-import 'package:stayserve/models/messaging_model.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/auth/presentation/screens/otp_verification_screen.dart';
+import 'package:dormdost/features/notifications/presentation/providers/pending_notification_route.dart';
+import 'package:dormdost/features/profile/presentation/screens/edit_profile_screen.dart';
+import 'package:dormdost/firebase/functions/functions_service.dart';
+import 'package:dormdost/firebase/otp/otp_service.dart';
+import 'package:dormdost/models/messaging_model.dart';
+import 'package:dormdost/models/user_model.dart';
 
 // ---------------------------------------------------------------------------
 // Test doubles

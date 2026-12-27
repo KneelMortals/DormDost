@@ -4,12 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/notifications/presentation/providers/notification_providers.dart';
-import 'package:stayserve/features/notifications/presentation/widgets/notification_bell.dart';
-import 'package:stayserve/models/notification_model.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/notifications/presentation/providers/notification_providers.dart';
+import 'package:dormdost/features/notifications/presentation/widgets/notification_bell.dart';
+import 'package:dormdost/models/notification_model.dart';
+import 'package:dormdost/models/user_model.dart';
 
 /// The notification bell used to call `context.push('/notifications')`.
 ///

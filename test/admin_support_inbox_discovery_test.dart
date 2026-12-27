@@ -2,8 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/firebase/messaging/conversation_repository.dart';
-import 'package:stayserve/models/messaging_model.dart';
+import 'package:dormdost/firebase/messaging/conversation_repository.dart';
+import 'package:dormdost/models/messaging_model.dart';
 
 import 'support/auth_identity_fakes.dart';
 import 'support/conversation_inbox_fakes.dart';
@@ -48,7 +48,7 @@ Map<String, dynamic> _conversationData(String conversationId) {
     'conversationType': 'adminSupport',
     'adminId': adminSupportIdentity,
     'roomId': '',
-    'roomTitle': 'StayServe Support',
+    'roomTitle': 'DormDost Support',
     'createdAt': now,
     'updatedAt': now,
   };

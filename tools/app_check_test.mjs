@@ -31,7 +31,7 @@ test('live callable headers carry the configured App Check token', () => {
 test('required App Check fails before a probe can create data', () => {
   assert.throws(
     () => assertAppCheckConfigured('', true),
-    /STAYSERVE_APP_CHECK_TOKEN is missing/,
+    /DORMDOST_APP_CHECK_TOKEN is missing/,
   );
   assert.doesNotThrow(() => assertAppCheckConfigured('token', true));
   assert.doesNotThrow(() => assertAppCheckConfigured('', false));

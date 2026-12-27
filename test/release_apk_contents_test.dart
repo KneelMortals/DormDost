@@ -19,7 +19,7 @@ void main() {
     late Directory workspace;
 
     setUp(() {
-      workspace = Directory.systemTemp.createTempSync('stayserve-apk');
+      workspace = Directory.systemTemp.createTempSync('dormdost-apk');
     });
 
     tearDown(() {

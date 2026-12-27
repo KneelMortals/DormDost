@@ -123,7 +123,7 @@ class _AdminMessageDialogState extends ConsumerState<AdminMessageDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'This message is sent from the verified StayServe Admin account.',
+              'This message is sent from the verified DormDost Admin account.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

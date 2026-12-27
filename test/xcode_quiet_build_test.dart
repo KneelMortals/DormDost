@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// The Xcode build of StayServe has to stay quiet.
+/// The Xcode build of DormDost has to stay quiet.
 ///
 /// After a `flutter build ios` the issue navigator of Xcode showed 345
 /// issues:

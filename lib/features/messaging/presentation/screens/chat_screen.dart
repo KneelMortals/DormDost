@@ -722,7 +722,7 @@ class _MessageInput extends StatelessWidget {
               decoration: InputDecoration(
                 hintText: enabled
                     ? sendAsAdministrator
-                          ? 'Reply as StayServe Admin…'
+                          ? 'Reply as DormDost Admin…'
                           : 'Type a message...'
                     : isVerifying
                     ? 'Checking conversation…'

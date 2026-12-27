@@ -25,7 +25,7 @@ const Set<String> kAuthLocations = {
 ///
 /// ## Why the app needs this
 ///
-/// The navigation of StayServe uses `context.go(...)`, which **replaces**
+/// The navigation of DormDost uses `context.go(...)`, which **replaces**
 /// the navigation stack instead of pushing onto it. That is the right thing
 /// for a bottom navigation bar — the tabs should not pile up — but it means
 /// the router has no history: there is nothing for the system back button

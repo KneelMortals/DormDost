@@ -44,9 +44,9 @@ const AUTH = `https://identitytoolkit.googleapis.com/v1`;
 const FUNCTIONS_BASE = `https://us-central1-${PROJ}.cloudfunctions.net`;
 const PASSWORD = 'TmpVerify!2026x';
 const PHONE_OWNER =
-  process.env.STAYSERVE_SMOKE_PHONE_OWNER || '+15555550106';
+  process.env.DORMDOST_SMOKE_PHONE_OWNER || '+15555550106';
 const PHONE_STUDENT =
-  process.env.STAYSERVE_SMOKE_PHONE_STUDENT || '+15555550107';
+  process.env.DORMDOST_SMOKE_PHONE_STUDENT || '+15555550107';
 
 let adminToken = null;
 let pass = 0;

@@ -16,7 +16,7 @@ import './firebase';
 
 const db = firestore.getFirestore();
 
-/** The subset of a Firebase Auth user needed to seed a StayServe profile. */
+/** The subset of a Firebase Auth user needed to seed a DormDost profile. */
 export interface AuthProfileBootstrapSource {
   uid: string;
   displayName?: string | null;

@@ -51,7 +51,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   /// The budget only covers the pre-flight. The launch-area check has its
   /// own timeouts and is **always** run: a slow network must never let a
   /// user past the launch gate, because that gate is the only thing that
-  /// keeps StayServe out of the areas it has not been launched in yet.
+  /// keeps DormDost out of the areas it has not been launched in yet.
   static const Duration preflightTimeout = Duration(seconds: 30);
 
   /// Set as soon as the app leaves the splash screen.
@@ -140,7 +140,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       }
       if (!mounted) return;
 
-      // 4. Ask for the location and check whether StayServe runs there.
+      // 4. Ask for the location and check whether DormDost runs there.
       //    This happens on **every** start, not only on the first one.
       //
       //    This step is deliberately **not** covered by the pre-flight
@@ -271,7 +271,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   void _showStartupFailure() {
     if (!mounted) return;
     setState(() => _retryActionVisible = true);
-    _updateStatus('StayServe could not finish starting. Please try again.');
+    _updateStatus('DormDost could not finish starting. Please try again.');
   }
 
   void _retryStartup() {
@@ -365,7 +365,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         _showMaintenanceDialog(
           message.isNotEmpty
               ? message
-              : 'StayServe is under maintenance right now. '
+              : 'DormDost is under maintenance right now. '
                     'Please try again in a little while.',
         );
         return false;
@@ -554,7 +554,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   /// Asks the user for a pincode and checks it against the launch areas.
   ///
-  /// Returns `true` when the pincode the user typed is one StayServe runs
+  /// Returns `true` when the pincode the user typed is one DormDost runs
   /// in — the app then carries on and the login screen appears.
   ///
   /// This is the escape hatch for a user whose phone reports the wrong
@@ -574,7 +574,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         'allowed',
       );
       _showSnack(
-        'StayServe has not been launched in $pincode yet. Please check back '
+        'DormDost has not been launched in $pincode yet. Please check back '
         'later.',
       );
       return false;
@@ -758,7 +758,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   }) async {
     if (_hasLeftSplash) return _LaunchGateAction.exit;
 
-    _updateStatus('StayServe is not available in your location');
+    _updateStatus('DormDost is not available in your location');
 
     final action = await showDialog<_LaunchGateAction>(
       context: context,
@@ -777,7 +777,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'StayServe has not been launched in your area yet. We are '
+              'DormDost has not been launched in your area yet. We are '
               'expanding our service, so please check back later.',
             ),
             const SizedBox(height: AppSpacing.md),
@@ -868,10 +868,10 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
         ),
         content: Text(
           needsPincodeOnly
-              ? 'StayServe needs your pincode to check whether the service is '
+              ? 'DormDost needs your pincode to check whether the service is '
                     'running in your area. You can allow location access and '
                     'try again, or type your pincode by hand.'
-              : 'StayServe needs your location to check whether the service '
+              : 'DormDost needs your location to check whether the service '
                     'is running in your area. Please turn on your location '
                     'services and allow the app to use them — or type your '
                     'pincode by hand.',
@@ -984,19 +984,19 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
   String _updateLinkUnavailableMessage() {
     if (kIsWeb) {
-      return 'The update link is not available. Please reload StayServe to '
+      return 'The update link is not available. Please reload DormDost to '
           'get the latest version.';
     }
-    return 'The update link is not available. Please update StayServe from '
+    return 'The update link is not available. Please update DormDost from '
         '${updateStoreName()}.';
   }
 
   String _updateLinkFailedMessage() {
     if (kIsWeb) {
-      return 'Could not open the update link. Please reload StayServe to '
+      return 'Could not open the update link. Please reload DormDost to '
           'get the latest version.';
     }
-    return 'Could not open the update link. Please update StayServe from '
+    return 'Could not open the update link. Please update DormDost from '
         '${updateStoreName()}.';
   }
 
@@ -1058,7 +1058,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   Semantics(
-                    label: 'StayServe logo',
+                    label: 'DormDost logo',
                     image: true,
                     child: Image.asset(
                       'assets/images/logo.png',
@@ -1165,7 +1165,7 @@ class _ManualPincodeDialogState extends State<_ManualPincodeDialog> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Type the pincode of the area you are in. If StayServe runs '
+            'Type the pincode of the area you are in. If DormDost runs '
             'there, the app will let you in.',
           ),
           const SizedBox(height: AppSpacing.md),

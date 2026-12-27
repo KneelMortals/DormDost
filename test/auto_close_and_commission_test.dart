@@ -2,14 +2,14 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/theme/status_colors.dart';
-import 'package:stayserve/core/utils/commission.dart';
-import 'package:stayserve/features/admin/presentation/providers/admin_providers.dart';
-import 'package:stayserve/firebase/admin/admin_repository.dart';
-import 'package:stayserve/firebase/settings/platform_settings.dart';
-import 'package:stayserve/models/join_request_model.dart';
-import 'package:stayserve/models/payment_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/theme/status_colors.dart';
+import 'package:dormdost/core/utils/commission.dart';
+import 'package:dormdost/features/admin/presentation/providers/admin_providers.dart';
+import 'package:dormdost/firebase/admin/admin_repository.dart';
+import 'package:dormdost/firebase/settings/platform_settings.dart';
+import 'package:dormdost/models/join_request_model.dart';
+import 'package:dormdost/models/payment_model.dart';
 
 import 'support/audit_fakes.dart';
 
@@ -138,7 +138,7 @@ void main() {
         'reference': reference,
         'method': method,
         if (payer != null) 'payer': payer,
-        'payeeVpa': 'stayserve@upi',
+        'payeeVpa': 'dormdost@upi',
         'status': 'submitted',
         'submittedAt': Timestamp.fromDate(DateTime(2026, 1, 1)),
       };
@@ -168,7 +168,7 @@ void main() {
         feePercentage: 10,
         reference: 'REF1234',
         method: 'upi',
-        payeeVpa: 'stayserve@upi',
+        payeeVpa: 'dormdost@upi',
         status: PaymentStatus.submitted,
         submittedAt: _fixedDate,
       );

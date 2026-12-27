@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/utils/distance.dart';
-import 'package:stayserve/models/launch_pincode_config.dart';
-import 'package:stayserve/models/room_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/utils/distance.dart';
+import 'package:dormdost/models/launch_pincode_config.dart';
+import 'package:dormdost/models/room_model.dart';
 
 void main() {
   group('DistanceUtils', () {

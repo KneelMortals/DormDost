@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Makes the Xcode build of StayServe quiet.
+# Makes the Xcode build of DormDost quiet.
 #
 # ## What it does
 #

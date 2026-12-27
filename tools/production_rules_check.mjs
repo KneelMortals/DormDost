@@ -34,7 +34,7 @@ const FUNCTIONS = `https://us-central1-${PROJ}.cloudfunctions.net`;
 const EMAIL = `rules.check.${Date.now()}@example.com`;
 const PASSWORD = 'TmpCheck!2026x';
 const PHONE = String(
-  process.env.STAYSERVE_SMOKE_PHONE_OWNER || '+15555550102',
+  process.env.DORMDOST_SMOKE_PHONE_OWNER || '+15555550102',
 ).trim();
 
 let token = null; // the throw-away account's ID token (the client)

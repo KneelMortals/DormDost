@@ -23,7 +23,7 @@
     },
     "update_url_android": {
       "defaultValue": {
-        "value": "https://github.com/KneelMortals/StayServe/releases/latest"
+        "value": "https://github.com/KneelMortals/DormDost/releases/latest"
       }
     },
     "update_url_ios": {
@@ -44,7 +44,7 @@
   },
   "parameterGroups": {},
   "version": {
-    "description": "StayServe release settings",
+    "description": "DormDost release settings",
     "versionNumber": "1",
     "updateOrigin": "CONSOLE",
     "updateType": "REMOTE_CONFIG_UPDATE_TYPE_UNSPECIFIED"

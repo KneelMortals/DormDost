@@ -4,7 +4,7 @@ import 'dart:js_interop';
 
 import 'razorpay_checkout_models.dart';
 
-@JS('StayServeRazorpay.open')
+@JS('DormDostRazorpay.open')
 external void _openRazorpayCheckout(
   String optionsJson,
   JSFunction onSuccess,
@@ -13,7 +13,7 @@ external void _openRazorpayCheckout(
 
 /// Web implementation of Razorpay Checkout.
 ///
-/// The helper `window.StayServeRazorpay` (defined in `web/index.html`) loads
+/// The helper `window.DormDostRazorpay` (defined in `web/index.html`) loads
 /// Checkout.js on demand and opens the standard Razorpay modal. It calls the
 /// Dart callbacks with JSON strings, which keeps the interop surface small.
 class RazorpayCheckoutPlatform implements RazorpayCheckoutLauncher {

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-// Prepares the StayServe custom-domain cutover without changing DNS or
+// Prepares the DormDost custom-domain cutover without changing DNS or
 // deploying Hosting.
 //
 // Read-only status (default):
@@ -8,12 +8,12 @@
 //
 // Idempotently attach the canonical domain, and optionally the www redirect:
 //   node tools/domain_cutover.mjs attach \
-//     --confirm-domain=stayserve.co.in --include-www
+//     --confirm-domain=dormdost.com --include-www
 //
 // Preview or apply the checked-in canonical-origin changes after Firebase
 // reports DNS ownership, host routing, and TLS certificate as active:
 //   node tools/domain_cutover.mjs align \
-//     --confirm-domain=stayserve.co.in [--apply]
+//     --confirm-domain=dormdost.com [--apply]
 //
 // This tool never deletes a domain, changes registrar DNS, applies Storage
 // CORS, or deploys a Hosting release.
@@ -400,7 +400,7 @@ export async function alignCanonicalSources(
 }
 
 function printHelp() {
-  console.log(`StayServe Firebase Hosting domain cutover
+  console.log(`DormDost Firebase Hosting domain cutover
 
 Usage:
   node tools/domain_cutover.mjs status

@@ -11,7 +11,7 @@ if [[ $# -eq 0 ]]; then
 fi
 
 readonly max_attempts=3
-log_file="$(mktemp "${TMPDIR:-/tmp}/stayserve-gradle-retry.XXXXXX.log")"
+log_file="$(mktemp "${TMPDIR:-/tmp}/dormdost-gradle-retry.XXXXXX.log")"
 trap 'rm -f "${log_file}"' EXIT
 
 is_transient_dependency_429() {

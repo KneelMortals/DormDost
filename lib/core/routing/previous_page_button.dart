@@ -11,7 +11,7 @@ import 'navigation_history.dart';
 ///
 /// ## Why the app needs it
 ///
-/// The navigation of StayServe uses `context.go(...)`, which **replaces**
+/// The navigation of DormDost uses `context.go(...)`, which **replaces**
 /// the navigation stack instead of pushing onto it. That is the right thing
 /// for a bottom navigation bar — the tabs should not pile up — but it means
 /// that a screen which is opened that way has **no** back button of its

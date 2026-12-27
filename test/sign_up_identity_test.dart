@@ -4,10 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/core/index.dart';
-import 'package:stayserve/features/auth/presentation/screens/role_selection_screen.dart';
-import 'package:stayserve/firebase/auth/auth_service.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/core/index.dart';
+import 'package:dormdost/features/auth/presentation/screens/role_selection_screen.dart';
+import 'package:dormdost/firebase/auth/auth_service.dart';
+import 'package:dormdost/models/user_model.dart';
 
 /// An auth repository which exposes one signed-in account.
 class _SignedInRepository implements AuthRepository {

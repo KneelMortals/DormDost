@@ -131,7 +131,7 @@ export interface StorageObjectReference {
  *
  * The bucket is a security boundary: two projects can contain the same object
  * path. Cleanup must therefore never turn a foreign-bucket URL into a delete
- * against StayServe's trusted bucket.
+ * against DormDost's trusted bucket.
  */
 export function storageObjectReferenceFromDownloadUrl(
   value: unknown,
@@ -176,7 +176,7 @@ export function storageObjectReferenceFromDownloadUrl(
 /**
  * Returns an object path only when the URL belongs to the trusted room-photo
  * bucket. A foreign URL with a matching path suffix is never treated as a
- * reference to an object in StayServe's bucket.
+ * reference to an object in DormDost's bucket.
  */
 export function trustedRoomPhotoPathFromDownloadUrl(
   value: unknown,

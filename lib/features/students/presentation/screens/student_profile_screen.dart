@@ -159,7 +159,7 @@ class StudentProfileScreen extends ConsumerWidget {
                       _ProfileActionTile(
                         icon: Icons.help_outline,
                         title: 'Help & Support',
-                        subtitle: 'Write to the StayServe team',
+                        subtitle: 'Write to the DormDost team',
                         onTap: () => context.go('/support'),
                       ),
                       const Divider(height: 1),
@@ -177,7 +177,7 @@ class StudentProfileScreen extends ConsumerWidget {
                       _ProfileActionTile(
                         icon: Icons.description_outlined,
                         title: 'Terms of Service',
-                        subtitle: 'The rules of using StayServe',
+                        subtitle: 'The rules of using DormDost',
                         onTap: () => InfoDialog.show(
                           context,
                           title: 'Terms of Service',

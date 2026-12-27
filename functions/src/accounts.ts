@@ -73,7 +73,7 @@ export async function assertLiveVerifiedPhone(
     await revokeStaleVerifiedPhone(uid, user);
     throw new functions.https.HttpsError(
       'permission-denied',
-      'Verify your phone number before using StayServe.',
+      'Verify your phone number before using DormDost.',
     );
   }
 
@@ -253,7 +253,7 @@ export async function assertActiveAccount(uid: string): Promise<void> {
 
   throw new functions.https.HttpsError(
     'permission-denied',
-    'This account cannot use the StayServe services.',
+    'This account cannot use the DormDost services.',
   );
 }
 

@@ -1504,10 +1504,10 @@ function notPayerResponse(ctx: PayableContext) {
     currency: PAYMENT_CURRENCY,
     message:
       ctx.payer === 'owner'
-        ? `The ${ctx.percentage}% StayServe platform fee ` +
+        ? `The ${ctx.percentage}% DormDost platform fee ` +
           `(₹${ctx.amount}) is paid by the room owner. You only pay the rent ` +
           'directly with the owner.'
-        : `The ${ctx.percentage}% StayServe platform fee ` +
+        : `The ${ctx.percentage}% DormDost platform fee ` +
           `(₹${ctx.amount}) is paid by the student. You only pay the rent ` +
           'directly with the student.',
   };
@@ -1548,8 +1548,8 @@ function checkoutSessionResponse(
     keyId,
     razorpayOrderId: orderId,
     amountPaise: ctx.amount * 100,
-    name: 'StayServe',
-    description: `StayServe platform fee (${ctx.percentage}% of rent)`,
+    name: 'DormDost',
+    description: `DormDost platform fee (${ctx.percentage}% of rent)`,
     prefill: {
       name: ctx.callerProfile.name,
       email: ctx.callerProfile.email,

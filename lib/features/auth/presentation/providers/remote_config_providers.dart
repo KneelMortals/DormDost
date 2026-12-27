@@ -61,7 +61,7 @@ String updateUrlForPlatform(
 /// The store name used in the "update link is not available" message.
 String updateStoreName({TargetPlatform? platform, bool? isWeb}) {
   final web = isWeb ?? kIsWeb;
-  if (web) return 'StayServe';
+  if (web) return 'DormDost';
   final target = platform ?? defaultTargetPlatform;
   return target == TargetPlatform.iOS ? 'the App Store' : 'the Play Store';
 }

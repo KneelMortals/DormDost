@@ -184,7 +184,7 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet> {
             'We could not confirm your payment yet. ${readableAuthError(e)} '
             'If money was deducted, do not pay again — tap Retry confirmation '
             'in a moment. Your booking is also confirmed automatically once '
-            'Razorpay reports the payment to StayServe.';
+            'Razorpay reports the payment to DormDost.';
       });
     }
   }
@@ -374,7 +374,7 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet> {
         ? 'student'
         : 'other party';
     final fallback =
-        'The StayServe platform fee for this request is paid by the '
+        'The DormDost platform fee for this request is paid by the '
         '$payerLabel. You only pay the rent directly. The booking is '
         'confirmed automatically once the payment is received.';
     return Column(
@@ -547,7 +547,7 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet> {
 
         const SizedBox(height: AppSpacing.sm),
         Text(
-          'Payments are processed securely by Razorpay. StayServe never sees '
+          'Payments are processed securely by Razorpay. DormDost never sees '
           'or stores your card or UPI details.',
           textAlign: TextAlign.center,
           style: theme.textTheme.bodySmall?.copyWith(

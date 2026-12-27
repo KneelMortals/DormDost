@@ -19,7 +19,7 @@ export const clientId =
   '563584335869-fgrhgmd47bqnekij5i8b5pr03ho849e6.apps.googleusercontent.com';
 export const clientSecret = 'j9iVZfS8kkCEFUPaAeJV0sAi';
 
-// The project of StayServe.
+// The project of DormDost.
 export const project = 'myfirstapp-fa30f52b';
 
 // The place where the CLI keeps its tokens.

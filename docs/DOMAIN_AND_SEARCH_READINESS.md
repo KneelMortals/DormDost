@@ -1,38 +1,43 @@
-# StayServe domain and Google Search readiness
+# DormDost domain and Google Search readiness
 
-Last reviewed: **2026-11-28**
+Last reviewed: **2026-12-27**
 
 This document records the non-production domain and search readiness work for
-StayServe. It does **not** authorize a production deployment or a DNS change.
+DormDost. It does **not** authorize a production deployment or a registrar
+DNS change.
 
 ## Current state
 
-- Firebase project: `myfirstapp-fa30f52b`
-- Firebase Hosting site: `myfirstapp-fa30f52b`
+- Firebase project: `myfirstapp-fa30f52b` (immutable project ID)
+- Firebase Hosting site: `myfirstapp-fa30f52b` (immutable default site ID)
 - Current public Hosting origin: `https://myfirstapp-fa30f52b.web.app`
-- Custom domains attached to the Hosting site:
-  - `stayserve.co.in` — canonical host;
-  - `www.stayserve.co.in` — permanent redirect to `stayserve.co.in`.
-- Selected target domain: **`stayserve.co.in`**
-- Remote readiness of both domains: **waiting for DNS**
+- Planned custom domains:
+  - `dormdost.com` — canonical host;
+  - `www.dormdost.com` — permanent redirect to `dormdost.com`.
+- Selected target domain: **`dormdost.com`**
+- Domain purchase status: **not registered yet**; RDAP returned no
+  registration for `dormdost.com`, `dormdost.in` and `dormdost.co.in` on
+  2026-12-27. Availability can change, so re-check at checkout.
+- Remote readiness of both Hosting mappings: **waiting for DNS**
   (`OWNERSHIP_MISSING`, `HOST_UNHOSTED`, `CERT_VALIDATING`)
 - Checked-in canonical origin: `https://myfirstapp-fa30f52b.web.app`
 - Production deployment performed during this work: **none**
 
 The checked-in canonical origin deliberately points to the domain that is
-actually attached to Hosting today. Do not point canonical metadata, the
-sitemap, or the robots sitemap directive at a candidate domain until that
-domain is connected and its managed TLS certificate is active.
+actually attached and serving on Hosting today. Do not point canonical
+metadata, the sitemap, or the robots sitemap directive at a candidate domain
+until that domain is registered, connected and its managed TLS certificate is
+active.
 
-The Firebase-side attachment is done. What is missing is the registrar side:
-the owner must apply the exact records which `npm run domain:status` prints.
-Until Firebase reports `OWNERSHIP_ACTIVE`, `HOST_ACTIVE` and `CERT_ACTIVE`,
-the custom domain cannot serve traffic and the alignment helper refuses to
-rewrite the checked-in URLs.
+The Firebase-side attachment is separate from registrar DNS. Once the domain
+is registered, the owner must apply the exact records which
+`npm run domain:status` prints. Until Firebase reports `OWNERSHIP_ACTIVE`,
+`HOST_ACTIVE` and `CERT_ACTIVE`, the custom domain cannot serve traffic and
+the alignment helper refuses to rewrite the checked-in URLs.
 
 ## Implemented technical readiness
 
-The web source now contains:
+The web source contains:
 
 - `web/robots.txt`, with private application routes disallowed and an
   absolute sitemap declaration;
@@ -76,59 +81,53 @@ content after rendering.
 
 Availability and DNS can change at any time. The registrar checkout page is
 the final authority; the observations below are only a point-in-time
-screening.
+screening from 2026-12-27.
 
-| Domain | Observation on 2026-11-22 | Decision needed |
+| Domain | Observation on 2026-12-27 | Decision needed |
 |---|---|---|
-| `stayserve.com` | Registered at GoDaddy; DNS still points away from Firebase Hosting. The apex resolves to GoDaddy infrastructure and `www` points to `ghs.googlehosted.com`; HTTPS was not healthy during the check. A public `google-site-verification` TXT record is present, but it is unrelated to the selected `.co.in` domain. | Not selected; registration predates this work. |
-| `stayserve.in` | Registered at Hostinger on 2026-08-19; DNS currently uses Hostinger parking nameservers and a parking address. | Not selected; registration predates this work. |
-| `stayserve.co.in` | Registry RDAP returned no registration on 2026-11-22. | **Selected target.** Register it through an accredited `.IN` registrar and complete mandatory eKYC/contact validation. |
-| `stayserve.co` | Registry RDAP returned no registration on 2026-11-22. | Available alternative. |
-| `stayserve.io` | Registry RDAP returned no registration on 2026-11-22. | Available alternative. |
-| `getstayserve.com` | Registry RDAP returned no registration on 2026-11-22. | Available global `.com` alternative. |
-| `stay-serve.com` | Reported available by registry WHOIS. | Available alternative. |
-| `stayserve.app` | Registry RDAP returned no registration on 2026-11-22. | Available alternative; renewal is normally more expensive. |
+| `dormdost.com` | Registry RDAP returned no registration. | **Selected canonical target.** Register through an ICANN-accredited registrar and complete registrant email verification. |
+| `dormdost.in` | Registry RDAP returned no registration. | Optional India-focused alternative or defensive registration; requires .IN registrant KYC. |
+| `dormdost.co.in` | Registry RDAP returned no registration. | Optional defensive registration; requires .IN registrant KYC. |
 
-Selected target: **`stayserve.co.in`**. It preserves the exact product name and
-is appropriate for the India-focused student market. The owner must complete
-the registration and payment in a registrar account; domain purchases cannot
-be completed safely by an automated tool.
+Selected target: **`dormdost.com`**. It is the most portable name for the
+India-focused student market, works for email senders and app links, and has
+matching `.in` / `.co.in` options if defensive registrations are wanted.
+The owner must complete the registration and payment in a registrar account;
+domain purchases cannot be completed safely by an automated tool.
 
 ## Custom-domain cutover checklist
 
-### 1. Register `stayserve.co.in`
+### 1. Register `dormdost.com`
 
-Register the selected domain through an accredited `.IN` registrar. The
-registry publishes a wholesale price of ₹400 per year for `.co.in`; retail
-registration and renewal prices are set by the registrar and can be higher.
-The checkout price is authoritative.
+Register the selected domain through an ICANN-accredited registrar. The
+checkout price is authoritative.
 
 Examples of registrar search pages:
 
-- Hostinger: <https://hostinger.com/in/tld/co-in-domain>
-- Namecheap: <https://www.namecheap.com/domains/registration/results/?domain=stayserve.co.in>
-- GoDaddy: <https://www.godaddy.com/domainsearch/find?domainToCheck=stayserve.co.in>
+- Namecheap: <https://www.namecheap.com/domains/registration/results/?domain=dormdost.com>
+- GoDaddy: <https://www.godaddy.com/domainsearch/find?domainToCheck=dormdost.com>
+- Hostinger: <https://www.hostinger.com/domain-name-search?domain=dormdost.com>
 
 During checkout:
 
-1. use accurate registrant, administrative, technical, and billing contact
-   details, as required by `.IN` registry policy;
-2. enable auto-renew;
-3. complete the registry's mandatory eKYC/contact-validation request;
-4. keep the registrar account accessible for DNS changes.
+1. use accurate registrant contact details and enable auto-renew;
+2. complete the registrar's ICANN registrant email verification promptly;
+   domains can be suspended if the verification link is ignored;
+3. keep the registrar account secure and accessible for DNS changes.
 
 Do not change nameservers or DNS records as part of the purchase. Firebase must
 issue the exact records for this Hosting site first.
 
 ### 2. Confirm the canonical hostname
 
-Use the apex (`https://stayserve.co.in`) as the canonical hostname. The
+Use the apex (`https://dormdost.com`) as the canonical hostname. The
 `www` hostname must redirect permanently to the apex.
 
 ### 3. Attach the domain to Firebase Hosting
 
-After the registrar confirms the registration, inspect Firebase's current
-state without changing anything:
+The Firebase-side mapping for `dormdost.com` and `www.dormdost.com` can be
+prepared before DNS is live. Inspect Firebase's current state without changing
+anything:
 
 ```bash
 npm run domain:status
@@ -140,7 +139,7 @@ makes no remote change.
 
 ```bash
 npm run domain:attach -- \
-  --confirm-domain=stayserve.co.in \
+  --confirm-domain=dormdost.com \
   --include-www
 ```
 
@@ -173,17 +172,20 @@ DNS ownership, host routing, and the TLS certificate all report active.
 
 ### 3.1 Prepare the platform for the new domain
 
-Two platform allowlists are already prepared for `stayserve.co.in`, so a
-Google sign-in or a phone sign-in on the custom domain is not refused:
+Two platform allowlists must agree with the chosen domain before a Google
+sign-in or a phone sign-in is attempted there:
 
-- **Identity Platform authorized domains** — `stayserve.co.in` and
-  `www.stayserve.co.in` are authorized besides `localhost`,
-  `myfirstapp-fa30f52b.firebaseapp.com` and
+- **Identity Platform authorized domains** — `dormdost.com` and
+  `www.dormdost.com` are prepared in `tools/firebase_identity_config.mjs`
+  besides `localhost`, `myfirstapp-fa30f52b.firebaseapp.com` and
   `myfirstapp-fa30f52b.web.app`. Without them a Google sign-in on the custom
-  domain is refused with `auth/disallowed-domain`.
-- **reCAPTCHA Enterprise** — both web keys of the project allow the custom
+  domain is refused with `auth/disallowed-domain`. Inspect with
+  `node tools/firebase_identity_config.mjs`; apply the complete config with
+  `node tools/firebase_identity_config.mjs --apply`.
+- **reCAPTCHA Enterprise** — both web keys of the project must allow the new
   domains in addition to the Hosting origins, so browser App Check and the
-  phone sign-in keep working after the cutover.
+  phone sign-in keep working after cutover. Update those allowlists in the
+  Google Cloud console before the domain serves production traffic.
 
 The Identity Platform config also carries **test phone numbers** so the phone
 sign-in can be exercised without a SIM and without a fee. The numbers
@@ -194,14 +196,14 @@ sign-in can be exercised without a SIM and without a fee. The numbers
 After Firebase reports the domain fully active, preview the local changes:
 
 ```bash
-npm run domain:align -- --confirm-domain=stayserve.co.in
+npm run domain:align -- --confirm-domain=dormdost.com
 ```
 
 Review the listed files, then apply the same idempotent operation:
 
 ```bash
 npm run domain:align -- \
-  --confirm-domain=stayserve.co.in \
+  --confirm-domain=dormdost.com \
   --apply
 ```
 
@@ -266,12 +268,12 @@ redirected hostname must not create a second crawlable copy of the site.
 
 ## Google Search Console setup
 
-Use a **Domain property** for `stayserve.co.in`, not a URL-prefix property. A
+Use a **Domain property** for `dormdost.com`, not a URL-prefix property. A
 Domain property covers the apex, `www`, and both HTTP and HTTPS variants.
 
 1. Open Google Search Console with the Google account that owns or manages
    the domain.
-2. Add a **Domain** property using `stayserve.co.in` only; do not include
+2. Add a **Domain** property using `dormdost.com` only; do not include
    `www`, a protocol, or a path.
 3. Copy the Search Console-provided `google-site-verification` TXT value into
    the domain's DNS settings. Keep that record permanently. This Search
@@ -294,7 +296,7 @@ property access.
 
 ## Authenticated app versus public search content
 
-Google can render JavaScript, but StayServe's root is an authenticated Flutter
+Google can render JavaScript, but DormDost's root is an authenticated Flutter
 application shell. It therefore carries `noindex, follow`, and all private
 application routes remain excluded from crawling and the sitemap.
 

@@ -13,31 +13,31 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/firebase/admin/admin_repository.dart';
-import 'package:stayserve/firebase/auth/auth_service.dart';
-import 'package:stayserve/firebase/functions/functions_service.dart';
-import 'package:stayserve/firebase/messaging/conversation_repository.dart';
-import 'package:stayserve/firebase/notifications/notifications_repository.dart';
-import 'package:stayserve/firebase/owner/owner_repository.dart';
-import 'package:stayserve/firebase/otp/otp_service.dart';
-import 'package:stayserve/firebase/payments/payment_repository.dart';
-import 'package:stayserve/firebase/reviews/review_repository.dart';
-import 'package:stayserve/firebase/student/student_join_request_repository.dart';
-import 'package:stayserve/firebase/student/student_repository.dart';
-import 'package:stayserve/firebase/visits/visit_repository.dart';
-import 'package:stayserve/models/interaction_model.dart';
-import 'package:stayserve/models/join_request_model.dart';
-import 'package:stayserve/models/messaging_model.dart';
-import 'package:stayserve/models/owned_room_model.dart';
-import 'package:stayserve/models/payment_model.dart';
-import 'package:stayserve/models/room_model.dart';
-import 'package:stayserve/models/room_private_location.dart';
-import 'package:stayserve/models/room_review_model.dart';
-import 'package:stayserve/models/user_model.dart';
-import 'package:stayserve/services/location_service.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/services/user_location_provider.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/firebase/admin/admin_repository.dart';
+import 'package:dormdost/firebase/auth/auth_service.dart';
+import 'package:dormdost/firebase/functions/functions_service.dart';
+import 'package:dormdost/firebase/messaging/conversation_repository.dart';
+import 'package:dormdost/firebase/notifications/notifications_repository.dart';
+import 'package:dormdost/firebase/owner/owner_repository.dart';
+import 'package:dormdost/firebase/otp/otp_service.dart';
+import 'package:dormdost/firebase/payments/payment_repository.dart';
+import 'package:dormdost/firebase/reviews/review_repository.dart';
+import 'package:dormdost/firebase/student/student_join_request_repository.dart';
+import 'package:dormdost/firebase/student/student_repository.dart';
+import 'package:dormdost/firebase/visits/visit_repository.dart';
+import 'package:dormdost/models/interaction_model.dart';
+import 'package:dormdost/models/join_request_model.dart';
+import 'package:dormdost/models/messaging_model.dart';
+import 'package:dormdost/models/owned_room_model.dart';
+import 'package:dormdost/models/payment_model.dart';
+import 'package:dormdost/models/room_model.dart';
+import 'package:dormdost/models/room_private_location.dart';
+import 'package:dormdost/models/room_review_model.dart';
+import 'package:dormdost/models/user_model.dart';
+import 'package:dormdost/services/location_service.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/services/user_location_provider.dart';
 
 // ---------------------------------------------------------------------------
 // The Firebase clients — they are only stored, never used.
@@ -952,7 +952,7 @@ PaymentModel auditPayment({
     feePercentage: 30,
     reference: 'UPI-REF-1',
     method: 'upi',
-    payeeVpa: 'stayserve@upi',
+    payeeVpa: 'dormdost@upi',
     status: status,
     submittedAt: auditNow(),
   );

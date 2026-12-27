@@ -459,7 +459,7 @@ class ConversationRepository {
     return AdminMessageResult.fromJson(data);
   }
 
-  /// Writes a message to the StayServe support team.
+  /// Writes a message to the DormDost support team.
   ///
   /// The thread, the sender and the receiver are owned by the server. The
   /// client sends the text and, when the account already has a support

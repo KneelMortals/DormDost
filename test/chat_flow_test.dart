@@ -6,14 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/messaging/presentation/providers/messaging_providers.dart';
-import 'package:stayserve/features/messaging/presentation/screens/chat_screen.dart';
-import 'package:stayserve/firebase/functions/functions_service.dart';
-import 'package:stayserve/firebase/messaging/conversation_repository.dart';
-import 'package:stayserve/models/interaction_model.dart';
-import 'package:stayserve/models/messaging_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/messaging/presentation/providers/messaging_providers.dart';
+import 'package:dormdost/features/messaging/presentation/screens/chat_screen.dart';
+import 'package:dormdost/firebase/functions/functions_service.dart';
+import 'package:dormdost/firebase/messaging/conversation_repository.dart';
+import 'package:dormdost/models/interaction_model.dart';
+import 'package:dormdost/models/messaging_model.dart';
 
 // ---------------------------------------------------------------------------
 // Test doubles

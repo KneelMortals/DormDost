@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/utils/validators.dart';
-import 'package:stayserve/firebase/payments/payment_repository.dart';
-import 'package:stayserve/models/payment_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/utils/validators.dart';
+import 'package:dormdost/firebase/payments/payment_repository.dart';
+import 'package:dormdost/models/payment_model.dart';
 
 void main() {
   group('the payment status', () {
@@ -88,7 +88,7 @@ void main() {
         'feePercentage': 30,
         'reference': 'UPI-REF-1',
         'method': 'upi',
-        'payeeVpa': 'stayserve@upi',
+        'payeeVpa': 'dormdost@upi',
         'status': 'submitted',
         'submittedAt': '2025-12-01T10:00:00.000Z',
         // Missing ids and malformed timestamp must not throw.
@@ -99,7 +99,7 @@ void main() {
       expect(payment.status.isLegacy, isTrue);
       expect(payment.isPaid, isFalse);
       expect(payment.reference, 'UPI-REF-1');
-      expect(payment.payeeVpa, 'stayserve@upi');
+      expect(payment.payeeVpa, 'dormdost@upi');
       expect(payment.ownerId, '');
       expect(payment.razorpayOrderId, isNull);
       expect(payment.verifiedAt, isNull);

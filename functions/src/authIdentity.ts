@@ -1,16 +1,19 @@
 import type { UserRecord } from 'firebase-admin/auth';
 
 /**
- * The source marker for the legacy StayServe one-time email proof.
+ * The source marker for the legacy one-time email proof.
  *
  * The proof may authorise a registration, but it is not Firebase Auth's
  * `emailVerified` fact. Keeping it under a separate name prevents a stale
  * legacy flag from granting the same authority as a live Auth verification.
+ *
+ * The stored marker predates the DormDost rename and is read from existing
+ * profiles, so its value is kept as a compatibility identifier.
  */
 export const LEGACY_EMAIL_PROOF_SOURCE = 'stayServeOtp';
 
 /**
- * The identity facts which StayServe copies from Firebase Auth.
+ * The identity facts which DormDost copies from Firebase Auth.
  *
  * The server reads the live Auth user record, and only trusted server code
  * may decide whether an email address or a phone number is verified. The
@@ -88,7 +91,7 @@ export function firebaseIdentityFromAuthUser(
  *
  * A phone-only account does not need an email address. An email/password or
  * Google account must have a Firebase-verified email, unless the legacy
- * StayServe email OTP challenge proves it separately.
+ * DormDost email OTP challenge proves it separately.
  */
 export function hasVerifiedRegistrationContact(
   identity: FirebaseAuthIdentity,

@@ -353,7 +353,7 @@ export async function applyFileChanges(projectRoot, changes) {
         throw new Error(`Refusing to write outside the project: ${relativePath}`);
       }
 
-      const temporaryPath = `${absolutePath}.stayserve-${process.pid}.tmp`;
+      const temporaryPath = `${absolutePath}.dormdost-${process.pid}.tmp`;
       const mode = (await fs.stat(absolutePath)).mode;
       await fs.writeFile(temporaryPath, content, {mode});
       staged.push({absolutePath, temporaryPath});

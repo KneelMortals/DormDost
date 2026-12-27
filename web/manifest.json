@@ -1,11 +1,11 @@
 {
-    "name": "StayServe",
-    "short_name": "StayServe",
+    "name": "DormDost",
+    "short_name": "DormDost",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#FFFFFF",
     "theme_color": "#FFFFFF",
-    "description": "Find and book student accommodation with StayServe.",
+    "description": "Find and book student accommodation with DormDost.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [

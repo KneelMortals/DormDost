@@ -1,5 +1,5 @@
 class AppConstants {
-  static const String appName = 'StayServe';
+  static const String appName = 'DormDost';
   static const String appVersion = '1.0.4';
 
   // ---------------------------------------------------------------------------
@@ -17,7 +17,7 @@ class AppConstants {
   /// The same wording is published on the web page of the app, so the
   /// account holder reads one text and not two.
   static const String privacyPolicyText =
-      'StayServe only stores the data you give us: your name, email address, '
+      'DormDost only stores the data you give us: your name, email address, '
       'optional phone number, your listings and the requests you send. '
       'Your data is never sold, and deleting your account removes it '
       'permanently.';

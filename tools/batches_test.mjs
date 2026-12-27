@@ -21,7 +21,7 @@ const ROOT = resolve(HERE, '..');
 const require = createRequire(import.meta.url);
 
 const PORT = process.argv[2] || '8181';
-const PROJECT = process.argv[3] || 'demo-stayserve-batches';
+const PROJECT = process.argv[3] || 'demo-dormdost-batches';
 
 // The emulator needs a credentials file — it never uses it, but the admin
 // SDK insists on one when there is no metadata server and it checks that
@@ -32,7 +32,7 @@ const { privateKey } = generateKeyPairSync('rsa', {
   publicKeyEncoding: { type: 'spki', format: 'pem' },
 });
 
-const fakeCredentials = mkdtempSync(join(tmpdir(), 'stayserve-batch-'));
+const fakeCredentials = mkdtempSync(join(tmpdir(), 'dormdost-batch-'));
 writeFileSync(
   join(fakeCredentials, 'sa.json'),
   JSON.stringify({

@@ -1,4 +1,4 @@
-package com.stayserve.stayserve
+package com.dormdost.dormdost
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -17,7 +17,8 @@ class MainActivity : FlutterActivity() {
      * Creates the channel the push messages are posted to.
      *
      * The server sends every push message with
-     * `channelId: "stayserve_notifications"` — but a channel is **not**
+     * `channelId: "stayserve_notifications"` — kept for update compatibility —
+     * but a channel is **not**
      * something the system creates on its own. Without this method the
      * channel never existed, and Android dropped every message into the
      * fallback channel of the Firebase SDK: no name, no description and the
@@ -40,7 +41,7 @@ class MainActivity : FlutterActivity() {
 
         val channel = NotificationChannel(
             NOTIFICATION_CHANNEL_ID,
-            "StayServe notifications",
+            "DormDost notifications",
             NotificationManager.IMPORTANCE_HIGH,
         ).apply {
             description = "Bookings, payments, requests and messages"

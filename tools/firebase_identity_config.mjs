@@ -50,8 +50,8 @@ const AUTHORIZED_DOMAINS = [
   'localhost',
   'myfirstapp-fa30f52b.firebaseapp.com',
   'myfirstapp-fa30f52b.web.app',
-  'stayserve.co.in',
-  'www.stayserve.co.in',
+  'dormdost.com',
+  'www.dormdost.com',
 ];
 
 function fail(message) {
@@ -122,8 +122,8 @@ function wanted(config) {
     {
       name: 'the authorized domains are stored',
       ok:
-        (config?.authorizedDomains ?? []).length ===
-        AUTHORIZED_DOMAINS.length,
+        JSON.stringify([...(config?.authorizedDomains ?? [])].sort()) ===
+        JSON.stringify([...AUTHORIZED_DOMAINS].sort()),
       actual: (config?.authorizedDomains ?? []).join(', ') || 'missing',
     },
     {

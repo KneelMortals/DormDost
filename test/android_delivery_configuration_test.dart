@@ -22,10 +22,10 @@ void main() {
     test('supports a protected release signing identity', () {
       final buildFile = File('android/app/build.gradle.kts').readAsStringSync();
 
-      expect(buildFile, contains('STAY_SERVE_RELEASE_STORE_FILE'));
-      expect(buildFile, contains('STAY_SERVE_RELEASE_STORE_PASSWORD'));
-      expect(buildFile, contains('STAY_SERVE_RELEASE_KEY_ALIAS'));
-      expect(buildFile, contains('STAY_SERVE_RELEASE_KEY_PASSWORD'));
+      expect(buildFile, contains('DORMDOST_RELEASE_STORE_FILE'));
+      expect(buildFile, contains('DORMDOST_RELEASE_STORE_PASSWORD'));
+      expect(buildFile, contains('DORMDOST_RELEASE_KEY_ALIAS'));
+      expect(buildFile, contains('DORMDOST_RELEASE_KEY_PASSWORD'));
       expect(buildFile, contains('signingConfigs.findByName("release")'));
     });
 

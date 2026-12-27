@@ -5,10 +5,10 @@
 // 'flutter create' template.
 
 // The application's name. By default this is also the title of the Flutter window.
-PRODUCT_NAME = stayserve
+PRODUCT_NAME = dormdost
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = com.stayserve.stayserve
+PRODUCT_BUNDLE_IDENTIFIER = com.dormdost.dormdost
 
 // The copyright displayed in application information
-PRODUCT_COPYRIGHT = Copyright © 2026 com.stayserve. All rights reserved.
+PRODUCT_COPYRIGHT = Copyright © 2026 com.dormdost. All rights reserved.

@@ -13,8 +13,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-EMU_DIR="$(mktemp -d "${TMPDIR:-/tmp}/stayserve-firestore-rules.XXXXXX")"
-PROJECT="demo-stayserve-rules-$$"
+EMU_DIR="$(mktemp -d "${TMPDIR:-/tmp}/dormdost-firestore-rules.XXXXXX")"
+PROJECT="demo-dormdost-rules-$$"
 
 pick_port() {
   local preferred="$1"

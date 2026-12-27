@@ -22,11 +22,11 @@ import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image_picker/image_picker.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/firebase/functions/functions_service.dart';
-import 'package:stayserve/firebase/owner/owner_repository.dart';
-import 'package:stayserve/models/room_model.dart';
-import 'package:stayserve/models/room_private_location.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/firebase/functions/functions_service.dart';
+import 'package:dormdost/firebase/owner/owner_repository.dart';
+import 'package:dormdost/models/room_model.dart';
+import 'package:dormdost/models/room_private_location.dart';
 
 class _UnavailableFirebaseFunctions implements FirebaseFunctions {
   @override

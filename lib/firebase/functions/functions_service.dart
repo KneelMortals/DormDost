@@ -10,7 +10,7 @@ import '../../core/constants/app_constants.dart';
 /// and compare `clientVersion` with the server-side minimum version. Keeping
 /// the app version out of the user's parameter map means the server callable
 /// still receives null / the exact original payload.
-const String callableEnvelopeKey = '__stayserve';
+const String callableEnvelopeKey = '__dormdost';
 
 /// Platform name sent in the callable metadata envelope.
 ///

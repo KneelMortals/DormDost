@@ -51,7 +51,7 @@ class PaymentService {
       orderId: session.razorpayOrderId,
       amountPaise: session.amountPaise,
       currency: session.currency,
-      name: session.name.isNotEmpty ? session.name : 'StayServe',
+      name: session.name.isNotEmpty ? session.name : 'DormDost',
       description: session.description,
       prefillName: session.prefillName,
       prefillEmail: session.prefillEmail,

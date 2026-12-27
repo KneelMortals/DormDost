@@ -17,9 +17,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/widgets/common_widgets.dart';
-import 'package:stayserve/features/owners/presentation/widgets/room_form.dart';
-import 'package:stayserve/firebase/owner/owner_repository.dart';
+import 'package:dormdost/core/widgets/common_widgets.dart';
+import 'package:dormdost/features/owners/presentation/widgets/room_form.dart';
+import 'package:dormdost/firebase/owner/owner_repository.dart';
 
 /// Finds the text field which carries the given label.
 Finder _field(String label) => find.byWidgetPredicate(

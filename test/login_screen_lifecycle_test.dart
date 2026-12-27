@@ -3,8 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/auth/presentation/screens/login_screen.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/auth/presentation/screens/login_screen.dart';
 
 /// The sign-in of the login screen.
 ///
@@ -52,7 +52,7 @@ void main() {
     );
     await tester.enterText(
       find.widgetWithText(TextFormField, 'Password'),
-      'StayServe-Test-123!',
+      'DormDost-Test-123!',
     );
     await tester.tap(find.text('Sign In'));
 

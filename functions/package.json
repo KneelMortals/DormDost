@@ -1,6 +1,6 @@
 {
-  "name": "stayserve-functions",
-  "description": "Cloud Functions for StayServe",
+  "name": "dormdost-functions",
+  "description": "Cloud Functions for DormDost",
   "scripts": {
     "serve": "firebase emulators:start --only functions",
     "shell": "firebase functions:shell",

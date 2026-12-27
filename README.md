@@ -1,4 +1,4 @@
-# StayServe
+# DormDost
 
 A Flutter + Firebase app that connects **students** looking for a room with
 **room owners** who have one. Students search listings, contact owners over
@@ -118,7 +118,7 @@ declined, the room is gone) is refunded automatically. A fee-waived booking
 (0 % fee) is confirmed immediately without a checkout.
 
 * Razorpay Checkout works on **Android, iOS and web** (`razorpay_flutter` on
-  mobile, `window.StayServeRazorpay` on the web). The owner does **not**
+  mobile, `window.DormDostRazorpay` on the web). The owner does **not**
   upload a UPI id.
 * `settings/platform.feePayer` decides **who** pays the platform fee:
   `owner` (default) or `student`. Switch it in **Admin → Settings**.
@@ -210,8 +210,8 @@ checks read their helpers. The same analysis, tests and release builds run in
 
 The two `node tools/production_*` commands above intentionally exercise the
 live project and create disposable data. After callable App Check enforcement
-is enabled, set `STAYSERVE_APP_CHECK_TOKEN` and
-`STAYSERVE_REQUIRE_APP_CHECK=1` so the scripts fail before creating data
+is enabled, set `DORMDOST_APP_CHECK_TOKEN` and
+`DORMDOST_REQUIRE_APP_CHECK=1` so the scripts fail before creating data
 when the token is missing.
 
 ---
@@ -249,17 +249,17 @@ these four values in the build environment (or as matching Gradle
 properties); do not commit the keystore or its passwords:
 
 ```text
-STAY_SERVE_RELEASE_STORE_FILE
-STAY_SERVE_RELEASE_STORE_PASSWORD
-STAY_SERVE_RELEASE_KEY_ALIAS
-STAY_SERVE_RELEASE_KEY_PASSWORD
+DORMDOST_RELEASE_STORE_FILE
+DORMDOST_RELEASE_STORE_PASSWORD
+DORMDOST_RELEASE_KEY_ALIAS
+DORMDOST_RELEASE_KEY_PASSWORD
 ```
 
 The upload key of this project lives outside the repository:
 
 ```text
-~/.config/stayserve/stayserve-upload.jks     (PKCS#12)
-~/.config/stayserve/release-signing.env      (the four values above)
+~/.config/dormdost/dormdost-upload.jks     (PKCS#12)
+~/.config/dormdost/release-signing.env      (the four values above)
 ```
 
 Its fingerprints are registered with the Firebase Android app
@@ -271,8 +271,8 @@ SHA-256 66:09:19:FA:38:4F:C4:FD:54:5A:D7:27:CD:04:6D:9E:9F:5D:BA:D6:02:45:1E:34:
 ```
 
 A PKCS#12 store has one password for the store and its key, so
-`STAY_SERVE_RELEASE_KEY_PASSWORD` is the same value as
-`STAY_SERVE_RELEASE_STORE_PASSWORD`. The full procedure — the build, the
+`DORMDOST_RELEASE_KEY_PASSWORD` is the same value as
+`DORMDOST_RELEASE_STORE_PASSWORD`. The full procedure — the build, the
 signature check, the bundletool size check and the CI secrets — is in
 [`DEPLOYMENT.md`](DEPLOYMENT.md).
 

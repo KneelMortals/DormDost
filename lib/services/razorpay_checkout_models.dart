@@ -23,7 +23,7 @@ class RazorpayCheckoutOptions {
     required this.orderId,
     required this.amountPaise,
     this.currency = 'INR',
-    this.name = 'StayServe',
+    this.name = 'DormDost',
     this.description = '',
     this.prefillName = '',
     this.prefillEmail = '',

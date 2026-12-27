@@ -10,7 +10,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/utils/combine_latest.dart';
+import 'package:dormdost/core/utils/combine_latest.dart';
 
 void main() {
   test('the merge waits for both sources before it emits', () async {

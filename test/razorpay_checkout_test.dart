@@ -1,10 +1,10 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/firebase/functions/functions_service.dart';
-import 'package:stayserve/firebase/payments/payment_repository.dart';
-import 'package:stayserve/services/payment_service.dart';
-import 'package:stayserve/services/razorpay_checkout_models.dart';
+import 'package:dormdost/firebase/functions/functions_service.dart';
+import 'package:dormdost/firebase/payments/payment_repository.dart';
+import 'package:dormdost/services/payment_service.dart';
+import 'package:dormdost/services/razorpay_checkout_models.dart';
 
 class _NeverFirebaseFunctions implements FirebaseFunctions {
   @override
@@ -78,7 +78,7 @@ void main() {
       expect(json['amount'], 360000);
       expect(json['currency'], 'INR');
       // An empty name falls back to the app name.
-      expect(json['name'], 'StayServe');
+      expect(json['name'], 'DormDost');
       expect(json['description'], 'Platform fee for booking JRQ-1');
       expect(json['prefill'], {
         'name': 'Student One',
@@ -107,12 +107,12 @@ void main() {
         keyId: 'rzp_test_key',
         orderId: 'order_ABC123',
         amountPaise: 360000,
-        name: 'StayServe Booking',
+        name: 'DormDost Booking',
         themeColor: '#FF0000',
       );
       final json = options.toJson();
 
-      expect(json['name'], 'StayServe Booking');
+      expect(json['name'], 'DormDost Booking');
       expect(json['theme'], {'color': '#FF0000'});
       expect(json['description'], '');
     });
@@ -243,7 +243,7 @@ void main() {
           'keyId': 'rzp_test_key',
           'razorpayOrderId': 'order_ABC123',
           'amountPaise': 360000,
-          'name': 'StayServe',
+          'name': 'DormDost',
           'description': 'Platform fee for booking JRQ-1',
           'prefill': {'name': 'Student One', 'contact': '+919876500000'},
           'notes': {'requestId': 'JRQ-1'},

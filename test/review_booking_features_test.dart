@@ -1,10 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/features/reviews/presentation/providers/review_providers.dart';
-import 'package:stayserve/models/join_request_model.dart';
-import 'package:stayserve/models/notification_model.dart';
-import 'package:stayserve/models/room_review_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/features/reviews/presentation/providers/review_providers.dart';
+import 'package:dormdost/models/join_request_model.dart';
+import 'package:dormdost/models/notification_model.dart';
+import 'package:dormdost/models/room_review_model.dart';
 
 /// The three features that were added on top of the booking:
 ///

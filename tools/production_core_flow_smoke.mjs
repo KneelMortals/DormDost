@@ -34,10 +34,10 @@ const STORAGE_ADMIN_BASE = `https://storage.googleapis.com/storage/v1/b/${BUCKET
 const AUTH_BASE = 'https://identitytoolkit.googleapis.com/v1';
 const FUNCTIONS_BASE = `https://us-central1-${PROJECT_ID}.cloudfunctions.net`;
 const SMOKE_PHONE_OWNER = String(
-  process.env.STAYSERVE_SMOKE_PHONE_OWNER || '+15555550100',
+  process.env.DORMDOST_SMOKE_PHONE_OWNER || '+15555550100',
 ).trim();
 const SMOKE_PHONE_STUDENT = String(
-  process.env.STAYSERVE_SMOKE_PHONE_STUDENT || '+15555550101',
+  process.env.DORMDOST_SMOKE_PHONE_STUDENT || '+15555550101',
 ).trim();
 
 const EXACT_LOCATION = {
@@ -196,7 +196,7 @@ async function listCollection(collection) {
 }
 
 async function createDisposableAccount(label) {
-  const email = `stayserve-core-smoke-${label}-${Date.now()}-` +
+  const email = `dormdost-core-smoke-${label}-${Date.now()}-` +
     `${crypto.randomBytes(4).toString('hex')}@example.invalid`;
   const password = crypto.randomBytes(24).toString('base64url');
   const response = await jsonRequest(

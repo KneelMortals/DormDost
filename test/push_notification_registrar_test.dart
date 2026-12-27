@@ -4,7 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/firebase/messaging/messaging_service.dart';
+import 'package:dormdost/firebase/messaging/messaging_service.dart';
 
 class _FakeFirestore implements FirebaseFirestore {
   @override

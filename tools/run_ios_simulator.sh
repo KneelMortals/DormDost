@@ -22,13 +22,13 @@ ROOT="$(pwd)"
 
 ROLE="${1:-student}"
 BUNDLE_ID="com.stayserve.stayserve"
-PINCODE="${STAYSERVE_TEST_PINCODE:-226028}"
+PINCODE="${DORMDOST_TEST_PINCODE:-226028}"
 REPORT="$ROOT/build/ios_simulator_report.txt"
 LOG="$ROOT/build/ios_simulator_run.log"
-EMAIL="ios-sim-$(date +%s)-$RANDOM@stayserve.test"
-PASSWORD="StayServe-$(date +%s)-$RANDOM!"
-ADMIN_EMAIL="ios-admin-$(date +%s)-$RANDOM@stayserve.test"
-ADMIN_PASSWORD="StayServe-$(date +%s)-$RANDOM!"
+EMAIL="ios-sim-$(date +%s)-$RANDOM@dormdost.test"
+PASSWORD="DormDost-$(date +%s)-$RANDOM!"
+ADMIN_EMAIL="ios-admin-$(date +%s)-$RANDOM@dormdost.test"
+ADMIN_PASSWORD="DormDost-$(date +%s)-$RANDOM!"
 
 mkdir -p "$ROOT/build"
 : > "$REPORT"
@@ -162,12 +162,12 @@ flutter drive \
   --driver=test_driver/integration_test.dart \
   --target=integration_test/app_walkthrough_test.dart \
   -d "$UDID" \
-  --dart-define=STAYSERVE_TEST_EMAIL="$EMAIL" \
-  --dart-define=STAYSERVE_TEST_PASSWORD="$PASSWORD" \
-  --dart-define=STAYSERVE_TEST_PINCODE="$PINCODE" \
-  --dart-define=STAYSERVE_TEST_ROLE="$ROLE" \
-  --dart-define=STAYSERVE_ADMIN_EMAIL="$ADMIN_EMAIL" \
-  --dart-define=STAYSERVE_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
+  --dart-define=DORMDOST_TEST_EMAIL="$EMAIL" \
+  --dart-define=DORMDOST_TEST_PASSWORD="$PASSWORD" \
+  --dart-define=DORMDOST_TEST_PINCODE="$PINCODE" \
+  --dart-define=DORMDOST_TEST_ROLE="$ROLE" \
+  --dart-define=DORMDOST_ADMIN_EMAIL="$ADMIN_EMAIL" \
+  --dart-define=DORMDOST_ADMIN_PASSWORD="$ADMIN_PASSWORD" \
   >> "$LOG" 2>&1
 STATUS=$?
 

@@ -13,8 +13,8 @@
 //   flutter drive \
 //     --driver=test_driver/integration_test.dart \
 //     --target=integration_test/app_walkthrough_test.dart \
-//     --dart-define=STAYSERVE_TEST_EMAIL=… \
-//     --dart-define=STAYSERVE_TEST_PASSWORD=…
+//     --dart-define=DORMDOST_TEST_EMAIL=… \
+//     --dart-define=DORMDOST_TEST_PASSWORD=…
 //
 // The account is a disposable one; the script creates it before the run and
 // deletes it afterwards, so the production data stays untouched.
@@ -26,33 +26,33 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
-import 'package:stayserve/core/widgets/room_card.dart';
-import 'package:stayserve/main.dart' as app;
+import 'package:dormdost/core/widgets/room_card.dart';
+import 'package:dormdost/main.dart' as app;
 
 /// The e-mail address of the disposable account.
-const String testEmail = String.fromEnvironment('STAYSERVE_TEST_EMAIL');
+const String testEmail = String.fromEnvironment('DORMDOST_TEST_EMAIL');
 
 /// The password of the disposable account.
-const String testPassword = String.fromEnvironment('STAYSERVE_TEST_PASSWORD');
+const String testPassword = String.fromEnvironment('DORMDOST_TEST_PASSWORD');
 
 /// The pincode the test types into the location gate.
 const String testPincode = String.fromEnvironment(
-  'STAYSERVE_TEST_PINCODE',
+  'DORMDOST_TEST_PINCODE',
   defaultValue: '226028',
 );
 
 /// The role the account is expected to have — student, owner or admin. It
 /// changes which screens the walkthrough opens.
 const String testRole = String.fromEnvironment(
-  'STAYSERVE_TEST_ROLE',
+  'DORMDOST_TEST_ROLE',
   defaultValue: 'student',
 );
 
 /// The e-mail address of the administrator (optional).
-const String adminEmail = String.fromEnvironment('STAYSERVE_ADMIN_EMAIL');
+const String adminEmail = String.fromEnvironment('DORMDOST_ADMIN_EMAIL');
 
 /// The password of the administrator (optional).
-const String adminPassword = String.fromEnvironment('STAYSERVE_ADMIN_PASSWORD');
+const String adminPassword = String.fromEnvironment('DORMDOST_ADMIN_PASSWORD');
 
 /// The text of the message which the walkthrough sends to the support team.
 ///
@@ -73,7 +73,7 @@ const String walkthroughAnswer = 'Thank you — the walkthrough is over.';
 String get _homeTitle => switch (testRole) {
   'owner' => 'Dashboard',
   'admin' => 'Admin Dashboard',
-  _ => 'StayServe',
+  _ => 'DormDost',
 };
 
 void main() {
@@ -82,8 +82,8 @@ void main() {
   testWidgets('the app works on the device', (tester) async {
     if (testEmail.isEmpty || testPassword.isEmpty) {
       fail(
-        'The walkthrough needs STAYSERVE_TEST_EMAIL and '
-        'STAYSERVE_TEST_PASSWORD.',
+        'The walkthrough needs DORMDOST_TEST_EMAIL and '
+        'DORMDOST_TEST_PASSWORD.',
       );
     }
 
@@ -310,7 +310,7 @@ Future<void> _checkTheStudentArea(WidgetTester tester) async {
   await _tapNavigationDestination(tester, 'Home');
   await _waitFor(
     tester,
-    _appBarTitle('StayServe'),
+    _appBarTitle('DormDost'),
     timeout: const Duration(seconds: 20),
     what: 'the home screen after My Requests',
   );
@@ -382,7 +382,7 @@ Future<void> _checkTheStudentArea(WidgetTester tester) async {
   await _tapNavigationDestination(tester, 'Home');
   await _waitFor(
     tester,
-    _appBarTitle('StayServe'),
+    _appBarTitle('DormDost'),
     timeout: const Duration(seconds: 20),
     what: 'the home screen after Joined rooms',
   );
@@ -754,7 +754,7 @@ Future<void> _theAdminAnswers(WidgetTester tester) async {
   // The inbox discovers its threads through the server callable and then
   // reads each thread document, so the first paint can come a few seconds
   // after the screen itself opens.
-  final support = find.text('StayServe Support');
+  final support = find.text('DormDost Support');
   await _waitFor(
     tester,
     support,
@@ -774,7 +774,7 @@ Future<void> _theAdminAnswers(WidgetTester tester) async {
   final replyField = find.byWidgetPredicate(
     (widget) =>
         widget is TextField &&
-        widget.decoration?.hintText == 'Reply as StayServe Admin…',
+        widget.decoration?.hintText == 'Reply as DormDost Admin…',
   );
   if (!_has(replyField)) {
     fail('The thread of the administrator has no field for the answer.');
@@ -829,7 +829,7 @@ Future<void> _theAdminAnswers(WidgetTester tester) async {
 
   await _openTheMessages(tester);
 
-  final supportAgain = find.text('StayServe Support');
+  final supportAgain = find.text('DormDost Support');
   await _waitFor(
     tester,
     supportAgain,

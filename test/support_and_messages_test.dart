@@ -4,17 +4,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/routing/app_router.dart';
-import 'package:stayserve/core/routing/navigation_history.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/messaging/presentation/providers/messaging_providers.dart';
-import 'package:stayserve/features/owners/presentation/screens/owner_profile_screen.dart';
-import 'package:stayserve/features/students/presentation/screens/student_profile_screen.dart';
-import 'package:stayserve/features/support/presentation/screens/help_support_screen.dart';
-import 'package:stayserve/firebase/messaging/conversation_repository.dart';
-import 'package:stayserve/models/messaging_model.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/routing/app_router.dart';
+import 'package:dormdost/core/routing/navigation_history.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/messaging/presentation/providers/messaging_providers.dart';
+import 'package:dormdost/features/owners/presentation/screens/owner_profile_screen.dart';
+import 'package:dormdost/features/students/presentation/screens/student_profile_screen.dart';
+import 'package:dormdost/features/support/presentation/screens/help_support_screen.dart';
+import 'package:dormdost/firebase/messaging/conversation_repository.dart';
+import 'package:dormdost/models/messaging_model.dart';
+import 'package:dormdost/models/user_model.dart';
 
 import 'support/auth_identity_fakes.dart';
 
@@ -50,7 +50,7 @@ ConversationModel _supportConversation() {
     unreadCount: const {adminSupportIdentity: 1, 'user-1': 0},
     conversationType: 'adminSupport',
     adminId: adminSupportIdentity,
-    roomTitle: 'StayServe Support',
+    roomTitle: 'DormDost Support',
     subject: 'Booking question',
     createdAt: DateTime.utc(2026, 1, 1),
     updatedAt: DateTime.utc(2026, 1, 1),
@@ -134,7 +134,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final texts = _visibleTexts(tester).join(' | ');
-      expect(texts, contains('Write to the StayServe team'));
+      expect(texts, contains('Write to the DormDost team'));
       expect(texts.toLowerCase(), isNot(contains('@gmail')));
       expect(texts.toLowerCase(), isNot(contains('shauryaprataprai')));
     });
@@ -423,7 +423,7 @@ void main() {
       // The support entry opens the messageable screen.
       await tester.tap(find.text('Help & Support'));
       await tester.pumpAndSettle();
-      expect(find.text('Write to the StayServe team'), findsWidgets);
+      expect(find.text('Write to the DormDost team'), findsWidgets);
     });
   });
 }

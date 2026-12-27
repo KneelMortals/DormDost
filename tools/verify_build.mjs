@@ -36,7 +36,7 @@ if (!existsSync(APK)) {
   process.exit(64);
 }
 
-const dir = mkdtempSync(join(tmpdir(), 'stayserve-verify-'));
+const dir = mkdtempSync(join(tmpdir(), 'dormdost-verify-'));
 execFileSync('unzip', ['-q', '-o', APK, 'lib/arm64-v8a/libapp.so', '-d', dir]);
 const data = readFileSync(join(dir, 'lib/arm64-v8a/libapp.so'));
 rmSync(dir, { recursive: true, force: true });
@@ -63,7 +63,7 @@ const checks = [
 
   // --- the bugs the button audit found ---------------------------------
   ['fix: the commission slider saves the dragged value', 'Save Commission Settings'],
-  ['fix: the splash screen reports a broken update link', 'Could not open the update link. Please update StayServe from the Play Store.'],
+  ['fix: the splash screen reports a broken update link', 'Could not open the update link. Please update DormDost from the Play Store.'],
   ['fix: the search screen reports a failed location lookup', 'Could not get your location \u2014 check the location permission and try again'],
   ['fix: the owner dashboard shows the waiting label', 'Awaiting Payment'],
   ['fix: the owner dashboard shows the pending label', 'Pending Requests'],
@@ -71,7 +71,7 @@ const checks = [
   // --- the system back button ------------------------------------------
   // The guard of the app: the back button leaves the area through the
   // dashboard and asks before it closes the app.
-  ['fix: the back button asks before it closes the app', 'Press back again to leave StayServe'],
+  ['fix: the back button asks before it closes the app', 'Press back again to leave DormDost'],
 
   // --- the log out ------------------------------------------------------
   ['fix: the log out explains itself when it fails', 'Could not sign out'],
@@ -95,7 +95,7 @@ const checks = [
   // --- the shared parts of the app -------------------------------------
   ['app: the platform fee', 'platform fee'],
   ['app: the payee of the platform', 'shauryaprataprai461-2@oksbi'],
-  ['app: the name of the platform', 'StayServe'],
+  ['app: the name of the platform', 'DormDost'],
 ];
 
 // Strings that must **not** be in the binary.

@@ -1,4 +1,4 @@
-/// The launch-area configuration: in which pincodes StayServe is running.
+/// The launch-area configuration: in which pincodes DormDost is running.
 ///
 /// The document lives in `publicSettings/launch` so it can be read **before**
 /// the user signs in — the splash screen checks it on every start.

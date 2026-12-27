@@ -8,13 +8,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/routing/app_router.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/notifications/presentation/providers/notification_tap_handler.dart';
-import 'package:stayserve/features/notifications/presentation/providers/pending_notification_route.dart';
-import 'package:stayserve/firebase/messaging/messaging_service.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/routing/app_router.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/notifications/presentation/providers/notification_tap_handler.dart';
+import 'package:dormdost/features/notifications/presentation/providers/pending_notification_route.dart';
+import 'package:dormdost/firebase/messaging/messaging_service.dart';
+import 'package:dormdost/models/user_model.dart';
 
 // ---------------------------------------------------------------------------
 // Test doubles

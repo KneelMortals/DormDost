@@ -1,11 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/constants/room_location_privacy.dart';
-import 'package:stayserve/firebase/owner/owner_repository.dart';
-import 'package:stayserve/models/owned_room_model.dart';
-import 'package:stayserve/models/room_model.dart';
-import 'package:stayserve/models/room_private_location.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/constants/room_location_privacy.dart';
+import 'package:dormdost/firebase/owner/owner_repository.dart';
+import 'package:dormdost/models/owned_room_model.dart';
+import 'package:dormdost/models/room_model.dart';
+import 'package:dormdost/models/room_private_location.dart';
 
 Map<String, dynamic> _legacyRoomJson() {
   return {

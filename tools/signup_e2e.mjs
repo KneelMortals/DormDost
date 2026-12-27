@@ -110,7 +110,7 @@ async function main() {
     const domains = await json('https://api.mail.tm/domains');
     const domain = domains.body['hydra:member']?.[0]?.domain;
     if (!domain) throw new Error('mail.tm domains unavailable');
-    const address = `stayserve.signup.${Date.now()}@${domain}`;
+    const address = `dormdost.signup.${Date.now()}@${domain}`;
     const created = await json('https://api.mail.tm/accounts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

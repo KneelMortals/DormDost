@@ -825,7 +825,7 @@ class AdminRepository {
     await _firestore.collection('publicSettings').doc('platform').set({
       'maintenanceMode': enabled,
       'maintenanceMessage': enabled
-          ? 'StayServe is under maintenance right now. Please try again in a '
+          ? 'DormDost is under maintenance right now. Please try again in a '
                 'little while.'
           : '',
       'updatedAt': FieldValue.serverTimestamp(),

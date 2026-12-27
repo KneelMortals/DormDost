@@ -2878,7 +2878,7 @@ export const scheduleUserDeletion = callableHttps.onCall(async (data, context) =
   await notifyUser(
     uid,
     'Your account will be deleted',
-    `Your StayServe account has been scheduled for deletion in ${days} ` +
+    `Your DormDost account has been scheduled for deletion in ${days} ` +
       'days. All your data — your listings, requests and invoices — will be ' +
       'removed. Contact support if you did not request this.',
     'account',
@@ -3074,9 +3074,9 @@ export const cancelUserDeletion = callableHttps.onCall(async (data, context) => 
       ? 'Your account was restored'
       : 'Your scheduled deletion was cancelled',
     accountIsActive
-      ? 'The scheduled deletion of your StayServe account was cancelled. ' +
+      ? 'The scheduled deletion of your DormDost account was cancelled. ' +
         'Your account is active again.'
-      : 'The scheduled deletion of your StayServe account was cancelled. ' +
+      : 'The scheduled deletion of your DormDost account was cancelled. ' +
         'The account remains disabled because it was banned.',
     'account',
     { uid },

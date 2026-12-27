@@ -16,13 +16,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/theme/app_theme.dart';
-import 'package:stayserve/features/admin/presentation/providers/admin_providers.dart';
-import 'package:stayserve/features/admin/presentation/screens/admin_dashboard_screen.dart';
-import 'package:stayserve/features/notifications/presentation/providers/notification_providers.dart';
-import 'package:stayserve/firebase/admin/admin_repository.dart';
-import 'package:stayserve/models/join_request_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/theme/app_theme.dart';
+import 'package:dormdost/features/admin/presentation/providers/admin_providers.dart';
+import 'package:dormdost/features/admin/presentation/screens/admin_dashboard_screen.dart';
+import 'package:dormdost/features/notifications/presentation/providers/notification_providers.dart';
+import 'package:dormdost/firebase/admin/admin_repository.dart';
+import 'package:dormdost/models/join_request_model.dart';
 
 final DateTime _now = DateTime(2026, 11, 14);
 

@@ -345,7 +345,7 @@ class _OwnerRequestsScreenState extends ConsumerState<OwnerRequestsScreen> {
       final outcome = await showPlatformFeeSheet(
         context,
         request,
-        title: 'Pay the StayServe platform fee',
+        title: 'Pay the DormDost platform fee',
       );
       if (!mounted) return;
       ref.invalidate(myJoinRequestsProvider);

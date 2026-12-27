@@ -557,7 +557,7 @@ class _GreetingHeader extends ConsumerWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                'Here is what is going on in StayServe today.',
+                'Here is what is going on in DormDost today.',
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),

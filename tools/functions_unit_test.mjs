@@ -1340,7 +1340,7 @@ check(
 check(
   'the client envelope is stripped and parsed',
   unwrapCallableRequest({
-    __stayserve: { clientVersion: ' 1.0.3 ', platform: 'iOS' },
+    __dormdost: { clientVersion: ' 1.0.3 ', platform: 'iOS' },
     data: { roomId: 'room-1' },
   }),
   {
@@ -1353,12 +1353,25 @@ check(
 check(
   'an envelope with null callable data keeps null',
   unwrapCallableRequest({
-    __stayserve: { clientVersion: '1.0.3', platform: 'android' },
+    __dormdost: { clientVersion: '1.0.3', platform: 'android' },
     data: null,
   }),
   {
     payload: null,
     clientVersion: '1.0.3',
+    platform: 'android',
+    wrapped: true,
+  },
+);
+check(
+  'the legacy 1.0.4 envelope is still unwrapped',
+  unwrapCallableRequest({
+    __stayserve: { clientVersion: '1.0.4', platform: 'android' },
+    data: { roomId: 'room-1' },
+  }),
+  {
+    payload: { roomId: 'room-1' },
+    clientVersion: '1.0.4',
     platform: 'android',
     wrapped: true,
   },

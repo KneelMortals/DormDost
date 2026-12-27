@@ -3,10 +3,10 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:stayserve/core/constants/enums.dart';
-import 'package:stayserve/core/errors/failures.dart';
-import 'package:stayserve/models/launch_pincode_config.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/errors/failures.dart';
+import 'package:dormdost/models/launch_pincode_config.dart';
+import 'package:dormdost/models/user_model.dart';
 
 void main() {
   group('UserModel.fromJson', () {
@@ -294,7 +294,7 @@ void main() {
     // admin saved. The two come from different places (the geocoder writes
     // "560 001", the admin's text field writes "560001"), so they have to
     // be normalised before they are compared — otherwise a user is told
-    // that StayServe does not run in their area while it plainly does.
+    // that DormDost does not run in their area while it plainly does.
     test('normalises the pincode before comparing', () {
       expect(LaunchPincodeConfig.normalise(' 560 001 '), '560001');
       expect(LaunchPincodeConfig.normalise('560-001'), '560001');

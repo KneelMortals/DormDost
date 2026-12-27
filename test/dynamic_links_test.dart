@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// email-link sign-in of a mobile app and the OAuth flow of an Android app
 /// with an old Authentication SDK stop working with it.
 ///
-/// StayServe signs in with an email and a **password**; the mail with a code
+/// DormDost signs in with an email and a **password**; the mail with a code
 /// comes from the own Cloud Functions and carries no link at all. The test
 /// makes sure that no dynamic link comes back into the app.
 const List<String> forbiddenCalls = [

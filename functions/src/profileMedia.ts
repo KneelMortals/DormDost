@@ -113,7 +113,7 @@ export function googlePhotoJpegUrl(url: string): string {
  * The profile picture of the Google identity of an account.
  *
  * The picture of the Google provider is preferred: the picture of the account
- * itself may be a StayServe picture which the user uploaded by hand. An empty
+ * itself may be a DormDost picture which the user uploaded by hand. An empty
  * string is returned when the account has no Google picture.
  */
 export function googleProfilePictureUrl(user: {

@@ -3,10 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 
-import 'package:stayserve/core/index.dart';
-import 'package:stayserve/features/auth/presentation/providers/auth_provider.dart';
-import 'package:stayserve/features/auth/presentation/screens/register_screen.dart';
-import 'package:stayserve/firebase/otp/otp_service.dart';
+import 'package:dormdost/core/index.dart';
+import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
+import 'package:dormdost/features/auth/presentation/screens/register_screen.dart';
+import 'package:dormdost/firebase/otp/otp_service.dart';
 
 class _FailingRegistrationController extends AuthController {
   final List<String> challenges = <String>[];

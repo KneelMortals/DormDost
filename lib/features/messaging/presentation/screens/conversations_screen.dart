@@ -144,7 +144,7 @@ class _ConversationTile extends ConsumerWidget {
     final name = storedName.isNotEmpty
         ? storedName
         : isAdminPeer
-        ? 'StayServe Admin'
+        ? 'DormDost Admin'
         : resolvedPeerName.isNotEmpty
         ? resolvedPeerName
         : peerId.isNotEmpty

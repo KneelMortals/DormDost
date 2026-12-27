@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('the web client uses the StayServe logo for branding', () async {
+  test('the web client uses the DormDost logo for branding', () async {
     final logo = await rootBundle.load('assets/images/logo.png');
     final logoBytes = logo.buffer.asUint8List();
     expect(logoBytes.length, greaterThan(1000));
@@ -23,7 +23,7 @@ void main() {
     );
 
     final index = await File('web/index.html').readAsString();
-    expect(index, contains('id="stayserve-loader"'));
+    expect(index, contains('id="dormdost-loader"'));
     expect(index, contains('src="icons/Icon-192.png"'));
     expect(index, contains('flutter-first-frame'));
     expect(index, contains('MutationObserver'));

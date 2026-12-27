@@ -3,9 +3,9 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
 
-import 'package:stayserve/firebase/auth/auth_service.dart';
-import 'package:stayserve/firebase/functions/functions_service.dart';
-import 'package:stayserve/models/user_model.dart';
+import 'package:dormdost/firebase/auth/auth_service.dart';
+import 'package:dormdost/firebase/functions/functions_service.dart';
+import 'package:dormdost/models/user_model.dart';
 
 /// A credential without provider-specific metadata.
 class TestUserCredential implements UserCredential {

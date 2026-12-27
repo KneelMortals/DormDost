@@ -64,7 +64,7 @@ function assertParticipantRoleUnchanged(
 }
 
 /**
- * A personal block between two StayServe accounts.
+ * A personal block between two DormDost accounts.
  *
  * The block is stored below the blocker, so the direction is explicit:
  *
@@ -527,7 +527,7 @@ export async function migrateLegacyAdminSupportConversation(
     const targetName =
       safeDisplayText(storedNames[targetUid], 80) || targetUid;
     const safeParticipantNames: Record<string, string> = {
-      [ADMIN_SUPPORT_IDENTITY]: 'StayServe Admin',
+      [ADMIN_SUPPORT_IDENTITY]: 'DormDost Admin',
       [targetUid]: targetName,
     };
 
@@ -614,7 +614,7 @@ async function hasBookingRelationship(
 }
 
 /**
- * Whether two accounts have a legitimate StayServe relationship.
+ * Whether two accounts have a legitimate DormDost relationship.
  *
  * A caller may only block somebody they booked with or contacted in a
  * server-verified conversation. The exact context is read by the server in
@@ -1066,12 +1066,12 @@ export const getConversationInteractionDetails = callableHttps.onCall(
           success: true,
           conversationId,
           peerId: callerIsLiveAdmin ? targetId : adminId,
-          peerName: callerIsLiveAdmin ? targetName : 'StayServe Admin',
+          peerName: callerIsLiveAdmin ? targetName : 'DormDost Admin',
           peerRole: callerIsLiveAdmin
             ? String(targetSnapshot.get('role') || '').trim().toLowerCase()
             : 'admin',
           roomId: '',
-          roomTitle: 'StayServe Support',
+          roomTitle: 'DormDost Support',
           requestId: null,
           blockedByMe: false,
           blockedMe: false,

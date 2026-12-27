@@ -38,7 +38,7 @@ async function createInbox() {
   const domain = domains.body['hydra:member']?.[0]?.domain;
   if (!domain) throw new Error('mail.tm domains unavailable');
 
-  const address = `stayserve.device.${Date.now()}@${domain}`;
+  const address = `dormdost.device.${Date.now()}@${domain}`;
   const created = await json('https://api.mail.tm/accounts', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

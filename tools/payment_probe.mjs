@@ -27,10 +27,10 @@ const STUDENT_EMAIL = `probe.student.${STAMP}@example.com`;
 const OWNER_EMAIL = `probe.owner.${STAMP}@example.com`;
 const PASSWORD = 'TmpProbe!2026x';
 const STUDENT_PHONE = String(
-  process.env.STAYSERVE_SMOKE_PHONE_STUDENT || '+15555550104',
+  process.env.DORMDOST_SMOKE_PHONE_STUDENT || '+15555550104',
 ).trim();
 const OWNER_PHONE = String(
-  process.env.STAYSERVE_SMOKE_PHONE_OWNER || '+15555550105',
+  process.env.DORMDOST_SMOKE_PHONE_OWNER || '+15555550105',
 ).trim();
 
 /// The access token of the Firebase CLI — refreshed when it is old.

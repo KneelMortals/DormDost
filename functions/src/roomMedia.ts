@@ -19,7 +19,7 @@ import {
 } from './roomListings';
 
 /**
- * The only bucket which may hold StayServe room photos.
+ * The only bucket which may hold DormDost room photos.
  *
  * The value is server configuration, not a client input. A production
  * deployment may override it, but the default is the project's dedicated
