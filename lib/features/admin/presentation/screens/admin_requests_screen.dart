@@ -78,11 +78,19 @@ class _AdminRequestsScreenState extends ConsumerState<AdminRequestsScreen> {
   /// The reason is optional, but it is sent to the server and shown to the
   /// student and the room owner in their notification.
   Future<void> _confirmCancelRequest(JoinRequestModel request) async {
-    final result = await showDialog<({bool confirmed, String reason})>(
-      context: context,
-      builder: (_) => _CancelRequestDialog(request: request),
+    final reason = await CancellationReasonDialog.show(
+      context,
+      title: 'Cancel booking request?',
+      message:
+          'Request ${request.requestId} will be closed and both the student '
+          'and the room owner will be notified. This action cannot be undone.',
+      hint: 'Explain why the request is being cancelled',
+      confirmLabel: 'Cancel request',
+      dismissLabel: 'Keep request',
+      reasonFieldKey: const ValueKey('admin-cancel-request-reason'),
+      confirmButtonKey: const ValueKey('confirm-cancel-booking-request'),
     );
-    if (result == null || !result.confirmed || !mounted) return;
+    if (reason == null || !mounted) return;
 
     setState(() => _busyRequestId = request.requestId);
     try {
@@ -90,7 +98,7 @@ class _AdminRequestsScreenState extends ConsumerState<AdminRequestsScreen> {
           .read(adminControllerProvider.notifier)
           .cancelJoinRequest(
             request.requestId,
-            reason: result.reason.trim().isEmpty ? null : result.reason.trim(),
+            reason: reason.trim().isEmpty ? null : reason.trim(),
           );
       if (!mounted) return;
       if (context.showErrorIfAny(error)) return;
@@ -116,77 +124,6 @@ class _AdminRequestsScreenState extends ConsumerState<AdminRequestsScreen> {
     );
     if (!mounted) return;
     setState(() => _statusFilter = selected);
-  }
-}
-
-/// Confirms an administrator cancellation and captures an optional reason.
-///
-/// The controller belongs to this dialog state and is disposed with it. A
-/// controller created by the screen would leak every time an administrator
-/// opened the confirmation dialog.
-class _CancelRequestDialog extends StatefulWidget {
-  final JoinRequestModel request;
-
-  const _CancelRequestDialog({required this.request});
-
-  @override
-  State<_CancelRequestDialog> createState() => _CancelRequestDialogState();
-}
-
-class _CancelRequestDialogState extends State<_CancelRequestDialog> {
-  final TextEditingController _reasonController = TextEditingController();
-
-  @override
-  void dispose() {
-    _reasonController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Cancel booking request?'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Request ${widget.request.requestId} will be closed and both the '
-            'student and the room owner will be notified. This action cannot '
-            'be undone.',
-          ),
-          const SizedBox(height: AppSpacing.md),
-          TextField(
-            key: const ValueKey('admin-cancel-request-reason'),
-            controller: _reasonController,
-            maxLength: 300,
-            maxLines: 3,
-            textInputAction: TextInputAction.newline,
-            decoration: const InputDecoration(
-              labelText: 'Reason (optional)',
-              hintText: 'Explain why the request is being cancelled',
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Keep request'),
-        ),
-        FilledButton(
-          key: const ValueKey('confirm-cancel-booking-request'),
-          onPressed: () => Navigator.of(
-            context,
-          ).pop((confirmed: true, reason: _reasonController.text.trim())),
-          style: FilledButton.styleFrom(
-            backgroundColor: Theme.of(context).colorScheme.error,
-            foregroundColor: Theme.of(context).colorScheme.onError,
-          ),
-          child: const Text('Cancel request'),
-        ),
-      ],
-    );
   }
 }
 
@@ -335,6 +272,13 @@ class _AdminRequestCard extends ConsumerWidget {
                     ),
                   ],
                 ),
+              ),
+            ],
+            if (request.isCancelled && request.hasCancellationDetails) ...[
+              const SizedBox(height: AppSpacing.md),
+              CancellationSummary(
+                cancelledByRole: request.cancelledByRole,
+                reason: request.cancellationReason,
               ),
             ],
             const SizedBox(height: AppSpacing.md),

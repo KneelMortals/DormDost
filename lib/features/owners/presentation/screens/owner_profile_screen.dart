@@ -96,7 +96,7 @@ class OwnerProfileScreen extends ConsumerWidget {
             _ProfileTile(
               icon: Icons.help_outline,
               title: 'Help & Support',
-              subtitle: 'Write to the DormDost team',
+              subtitle: 'Chat or email the DormDost team',
               // The support team answers inside the app. The screen opens
               // the thread of the account, so the answer arrives there too.
               onTap: () => context.go('/support'),

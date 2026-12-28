@@ -1,6 +1,8 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/index.dart';
 import '../../../../firebase/messaging/conversation_repository.dart';
@@ -8,11 +10,12 @@ import '../../../../models/messaging_model.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../messaging/presentation/providers/messaging_providers.dart';
 
-/// The messageable "Help & Support" screen of a student or a room owner.
+/// The "Help & Support" screen of a student or a room owner.
 ///
-/// The screen writes to the DormDost support team. It never shows an
-/// email address: the support team answers inside the app, in the same
-/// thread which holds the question.
+/// Two ways of reaching the team sit side by side: an in-app thread with the
+/// admin support team (the reply arrives in the same thread) and the public
+/// [AppConstants.supportEmail] mailbox. The chats with owners and students
+/// live in the "Messages" section instead.
 class HelpSupportScreen extends ConsumerWidget {
   const HelpSupportScreen({super.key});
 
@@ -27,6 +30,9 @@ class HelpSupportScreen extends ConsumerWidget {
         .where((conversation) => conversation.isAdminSupport)
         .toList();
 
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Help & Support'),
@@ -36,75 +42,98 @@ class HelpSupportScreen extends ConsumerWidget {
         leading: const PreviousPageButton(),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(AppSpacing.md),
+        padding: const EdgeInsets.fromLTRB(
+          AppSpacing.md,
+          AppSpacing.sm,
+          AppSpacing.md,
+          AppSpacing.xl,
+        ),
         children: [
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Write to the DormDost team',
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+          const _SupportHero(),
+          const SizedBox(height: AppSpacing.lg),
+          _SectionHeading(
+            title: 'Reach the team',
+            subtitle: 'Choose what works best for you.',
+          ),
+          const SizedBox(height: AppSpacing.sm + 4),
+          _ContactOptionCard(
+            icon: Icons.support_agent_rounded,
+            tint: scheme.primary,
+            badge: 'Admin Support',
+            title: 'Write to the DormDost team',
+            description:
+                'Chat with the admin support team. Your answer arrives in the '
+                'same thread, usually within one working day.',
+            action: AppButton(
+              label: 'Write to the support team',
+              icon: const Icon(Icons.edit_outlined, size: 18),
+              onPressed: () => _openComposer(context, ref),
+            ),
+          ),
+          const SizedBox(height: AppSpacing.sm + 4),
+          _ContactOptionCard(
+            icon: Icons.alternate_email_rounded,
+            tint: scheme.secondary,
+            badge: 'Email Support',
+            title: AppConstants.supportEmail,
+            description:
+                'Prefer email? Send us the details and the team will reply '
+                'to your inbox.',
+            action: Row(
+              children: [
+                Expanded(
+                  child: AppButton(
+                    label: 'Email support',
+                    icon: const Icon(Icons.mail_outline_rounded, size: 18),
+                    type: ButtonType.secondary,
+                    onPressed: () => _openEmailSupport(context),
                   ),
-                  const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    'Your message goes straight to the support team, and the '
-                    'answer arrives in the same thread. We usually reply '
-                    'within one working day.',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  AppButton(
-                    label: 'Write to the support team',
-                    icon: const Icon(Icons.edit_outlined, size: 18),
-                    onPressed: () => _openComposer(context, ref),
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                IconButton.filledTonal(
+                  tooltip: 'Copy email address',
+                  onPressed: () => _copySupportEmail(context),
+                  icon: const Icon(Icons.copy_rounded, size: 20),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: AppSpacing.lg),
-          Text(
-            'Your support messages',
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          if (conversationsAsync.isLoading && supportThreads.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: AppSpacing.lg),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (supportThreads.isEmpty)
-            Card(
-              margin: EdgeInsets.zero,
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.md),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.support_agent,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: AppSpacing.md),
-                    const Expanded(
-                      child: Text(
-                        'No support message yet. Write to us and we will '
-                        'answer here.',
-                      ),
-                    ),
-                  ],
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Your support messages',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
-            )
+              if (supportThreads.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm + 2,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    borderRadius: BorderRadius.circular(AppBorderRadius.full),
+                  ),
+                  child: Text(
+                    '${supportThreads.length}',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onPrimaryContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm + 4),
+          if (conversationsAsync.isLoading && supportThreads.isEmpty)
+            const _SupportThreadsSkeleton()
+          else if (supportThreads.isEmpty)
+            const _EmptySupportThreads()
           else
             ...supportThreads.map(
               (conversation) => _SupportThreadTile(
@@ -140,6 +169,421 @@ class HelpSupportScreen extends ConsumerWidget {
       ).toString(),
     );
   }
+
+  /// Opens the device mail app addressed to the public support mailbox.
+  ///
+  /// If no mail app is available the address is copied instead, so the user
+  /// always leaves with a way to reach the team.
+  Future<void> _openEmailSupport(BuildContext context) async {
+    final uri = Uri(
+      scheme: 'mailto',
+      path: AppConstants.supportEmail,
+      queryParameters: const {'subject': 'DormDost support request'},
+    );
+    var launched = false;
+    try {
+      launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (error) {
+      AppLogger.warning('Could not open the support email app', error: error);
+    }
+    if (launched || !context.mounted) return;
+    await _copySupportEmail(
+      context,
+      message:
+          'Could not open your email app. '
+          '${AppConstants.supportEmail} copied to clipboard.',
+    );
+  }
+
+  /// Copies the support address so it can be pasted anywhere.
+  Future<void> _copySupportEmail(
+    BuildContext context, {
+    String message = '${AppConstants.supportEmail} copied to clipboard',
+  }) async {
+    var copied = true;
+    try {
+      await Clipboard.setData(
+        const ClipboardData(text: AppConstants.supportEmail),
+      );
+    } catch (error) {
+      copied = false;
+      AppLogger.warning(
+        'Could not copy the support email address',
+        error: error,
+      );
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            copied ? message : 'Email us at ${AppConstants.supportEmail}',
+          ),
+        ),
+      );
+  }
+}
+
+/// The green welcome panel at the top of the screen.
+class _SupportHero extends StatelessWidget {
+  const _SupportHero();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    const radius = BorderRadius.all(Radius.circular(AppBorderRadius.xl));
+
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: radius,
+        gradient: const LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.primaryDark, AppColors.primary],
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: AppColors.primaryDark.withValues(alpha: 0.22),
+            blurRadius: 24,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          Positioned(
+            right: -36,
+            top: -48,
+            child: Container(
+              width: 150,
+              height: 150,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.10),
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+          Positioned(
+            right: 36,
+            bottom: -58,
+            child: Container(
+              width: 110,
+              height: 110,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.07),
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.lg),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      width: 48,
+                      height: 48,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.16),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.support_agent_rounded,
+                        color: Colors.white,
+                        size: 26,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm + 4),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'DORMDOST SUPPORT',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.82),
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 1.2,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          Text(
+                            'How can we help?',
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.xs + 2),
+                          Text(
+                            'Questions about a room, booking or payment? '
+                            'We are here for you.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: Colors.white.withValues(alpha: 0.88),
+                              height: 1.4,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.md),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.sm + 2,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(AppBorderRadius.full),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(
+                        Icons.schedule_rounded,
+                        size: 15,
+                        color: Colors.white,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'Usually replies within 1 working day',
+                          style: theme.textTheme.labelSmall?.copyWith(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A small heading between two groups of the screen.
+class _SectionHeading extends StatelessWidget {
+  final String title;
+  final String? subtitle;
+
+  const _SectionHeading({required this.title, this.subtitle});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        if (subtitle != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            subtitle!,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// One way of reaching the support team, with its own action.
+class _ContactOptionCard extends StatelessWidget {
+  final IconData icon;
+  final Color tint;
+  final String badge;
+  final String title;
+  final String description;
+  final Widget action;
+
+  const _ContactOptionCard({
+    required this.icon,
+    required this.tint,
+    required this.badge,
+    required this.title,
+    required this.description,
+    required this.action,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppBorderRadius.lg),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.65),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(
+              alpha: theme.brightness == Brightness.dark ? 0.18 : 0.04,
+            ),
+            blurRadius: 16,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                decoration: BoxDecoration(
+                  color: tint.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(AppBorderRadius.md),
+                ),
+                child: Icon(icon, color: tint, size: 23),
+              ),
+              const SizedBox(width: AppSpacing.sm + 4),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      badge.toUpperCase(),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: tint,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.9,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      title,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: AppSpacing.xs),
+                    Text(
+                      description,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.md),
+          action,
+        ],
+      ),
+    );
+  }
+}
+
+/// Loading placeholder for the support threads.
+class _SupportThreadsSkeleton extends StatelessWidget {
+  const _SupportThreadsSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.md),
+        child: SkeletonHandoff(
+          loading: true,
+          placeholderHeight: 14,
+          placeholderLines: 3,
+          child: SizedBox(height: 66, width: double.infinity),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shown when the account has not written to the support team yet.
+class _EmptySupportThreads extends StatelessWidget {
+  const _EmptySupportThreads();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      decoration: BoxDecoration(
+        color: scheme.surface,
+        borderRadius: BorderRadius.circular(AppBorderRadius.lg),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: 0.65),
+        ),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(
+              Icons.forum_outlined,
+              color: scheme.onSurfaceVariant,
+              size: 21,
+            ),
+          ),
+          const SizedBox(width: AppSpacing.sm + 4),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'No support messages yet',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  'Start a chat with Admin Support above. Replies will appear '
+                  'here and in Messages.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 /// One support thread of the account.
@@ -157,22 +601,43 @@ class _SupportThreadTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
     final title = conversation.subject.isNotEmpty
         ? conversation.subject
         : 'DormDost Support';
 
     return Card(
-      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
+      margin: const EdgeInsets.only(bottom: AppSpacing.sm + 2),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppBorderRadius.lg),
+        side: BorderSide(
+          color: unread
+              ? scheme.primary.withValues(alpha: 0.35)
+              : scheme.outlineVariant.withValues(alpha: 0.65),
+        ),
+      ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(AppBorderRadius.lg),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
           child: Row(
             children: [
               Stack(
                 children: [
-                  AppAvatar(name: 'DormDost Admin', radius: 24),
+                  Container(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: scheme.primary.withValues(alpha: 0.16),
+                          blurRadius: 8,
+                          offset: const Offset(0, 3),
+                        ),
+                      ],
+                    ),
+                    child: const AppAvatar(name: 'DormDost Admin', radius: 24),
+                  ),
                   if (unread)
                     Positioned(
                       right: 0,
@@ -181,12 +646,9 @@ class _SupportThreadTile extends StatelessWidget {
                         width: 12,
                         height: 12,
                         decoration: BoxDecoration(
-                          color: theme.colorScheme.primary,
+                          color: scheme.primary,
                           shape: BoxShape.circle,
-                          border: Border.all(
-                            color: theme.colorScheme.surface,
-                            width: 2,
-                          ),
+                          border: Border.all(color: scheme.surface, width: 2),
                         ),
                       ),
                     ),
@@ -200,7 +662,7 @@ class _SupportThreadTile extends StatelessWidget {
                     Text(
                       title,
                       style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: unread ? FontWeight.w700 : FontWeight.w500,
+                        fontWeight: unread ? FontWeight.w700 : FontWeight.w600,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -211,7 +673,8 @@ class _SupportThreadTile extends StatelessWidget {
                           ? 'No messages yet'
                           : conversation.lastMessage,
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
+                        color: scheme.onSurfaceVariant,
+                        fontWeight: unread ? FontWeight.w600 : FontWeight.w400,
                       ),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -220,11 +683,24 @@ class _SupportThreadTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: AppSpacing.sm),
-              Text(
-                AppFormatters.formatRelativeTime(conversation.lastMessageAt),
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    AppFormatters.formatRelativeTime(
+                      conversation.lastMessageAt,
+                    ),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ],
               ),
             ],
           ),
@@ -291,6 +767,8 @@ class _SupportComposerState extends ConsumerState<_SupportComposer> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+
     return Padding(
       // The keyboard covers the lower half of the screen. The sheet moves
       // up with it, so the field and the button stay visible.
@@ -298,62 +776,137 @@ class _SupportComposerState extends ConsumerState<_SupportComposer> {
         bottom: MediaQuery.of(context).viewInsets.bottom,
       ),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              'Write to the support team',
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w600,
+            Container(
+              width: 40,
+              height: 4,
+              margin: const EdgeInsets.only(top: 10, bottom: 4),
+              decoration: BoxDecoration(
+                color: scheme.outlineVariant,
+                borderRadius: BorderRadius.circular(AppBorderRadius.full),
               ),
             ),
-            const SizedBox(height: AppSpacing.sm),
-            Text(
-              'Tell us what happened. The support team answers in this thread.',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.md,
+                AppSpacing.sm,
+                AppSpacing.md,
+                AppSpacing.md,
               ),
-            ),
-            const SizedBox(height: AppSpacing.md),
-            AppTextField(
-              label: 'Subject (optional)',
-              hint: 'What is it about?',
-              controller: _subjectController,
-              maxLength: 120,
-              textInputAction: TextInputAction.next,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            AppTextField(
-              label: 'Your message',
-              hint: 'Describe your problem',
-              controller: _messageController,
-              maxLines: 5,
-              maxLength: 1000,
-              keyboardType: TextInputType.multiline,
-              textInputAction: TextInputAction.newline,
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: AppSpacing.sm),
-              Text(
-                _error!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.error,
-                ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: scheme.primaryContainer.withValues(alpha: 0.7),
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          Icons.chat_bubble_outline_rounded,
+                          color: scheme.primary,
+                          size: 20,
+                        ),
+                      ),
+                      const SizedBox(width: AppSpacing.sm + 4),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Send a message',
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              'Tell us what happened. Admin Support answers '
+                              'in this thread.',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  AppTextField(
+                    label: 'Subject (optional)',
+                    hint: 'What is it about?',
+                    controller: _subjectController,
+                    maxLength: 120,
+                    textInputAction: TextInputAction.next,
+                    prefixIcon: const Icon(Icons.subject_rounded, size: 20),
+                  ),
+                  const SizedBox(height: AppSpacing.sm),
+                  AppTextField(
+                    label: 'Your message',
+                    hint: 'Describe your problem',
+                    controller: _messageController,
+                    maxLines: 5,
+                    maxLength: 1000,
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.newline,
+                    textCapitalization: TextCapitalization.sentences,
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: AppSpacing.sm),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(AppSpacing.sm + 2),
+                      decoration: BoxDecoration(
+                        color: scheme.errorContainer.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(AppBorderRadius.md),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.error_outline_rounded,
+                            size: 18,
+                            color: scheme.error,
+                          ),
+                          const SizedBox(width: AppSpacing.sm),
+                          Expanded(
+                            child: Text(
+                              _error!,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: scheme.error,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.md),
+                  AppButton(
+                    label: 'Send message',
+                    icon: const Icon(Icons.send_rounded, size: 18),
+                    isLoading: _sending,
+                    onPressed: _sending ? null : _send,
+                  ),
+                  const SizedBox(height: AppSpacing.xs),
+                  AppButton(
+                    label: 'Cancel',
+                    type: ButtonType.text,
+                    onPressed: _sending
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                  ),
+                ],
               ),
-            ],
-            const SizedBox(height: AppSpacing.md),
-            AppButton(
-              label: 'Send message',
-              isLoading: _sending,
-              onPressed: _sending ? null : _send,
-            ),
-            const SizedBox(height: AppSpacing.sm),
-            AppButton(
-              label: 'Cancel',
-              type: ButtonType.text,
-              onPressed: _sending ? null : () => Navigator.of(context).pop(),
             ),
           ],
         ),

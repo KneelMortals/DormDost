@@ -58,6 +58,17 @@ import {
 
 const db = firestore.getFirestore();
 
+/**
+ * Formats the optional cancellation reason as part of a notification
+ * sentence. An empty reason leaves just the closing period.
+ */
+function cancellationSentence(reason: string | null): string {
+  const trimmed = String(reason || '')
+    .trim()
+    .replace(/[.!?]+$/, '');
+  return trimmed ? `: ${trimmed}.` : '.';
+}
+
 /** The normalized role stored in a user profile. */
 function participantRole(snapshot: firestore.DocumentSnapshot): string {
   if (!snapshot.exists) return '';
@@ -1205,7 +1216,8 @@ export const cancelJoinRequest = callableHttps.onCall(async (data, context) => {
 
   const uid = context.auth.uid;
   const requestId = String(data?.requestId || '').trim();
-  const reason = data?.reason ? String(data.reason).trim().slice(0, 300) : null;
+  const rawReason = data?.reason ? String(data.reason).trim().slice(0, 300) : '';
+  const reason = rawReason.length > 0 ? rawReason : null;
 
   if (!requestId) {
     throw new functions.https.HttpsError('invalid-argument', 'Missing booking request');
@@ -1402,7 +1414,7 @@ export const cancelJoinRequest = callableHttps.onCall(async (data, context) => {
   if (cancelledByRole === 'admin') {
     const body =
       'A DormDost administrator cancelled the booking request' +
-      (reason ? `: ${reason}` : '.') +
+      cancellationSentence(reason) +
       ' The room is available again.';
     const notificationData = {
       requestId,
@@ -1434,10 +1446,11 @@ export const cancelJoinRequest = callableHttps.onCall(async (data, context) => {
         'Booking cancelled',
         cancelledByOwner
           ? 'The owner cancelled the booking request' +
-            (reason ? `: ${reason}` : '.') +
+            cancellationSentence(reason) +
             ' The room is available again.'
-          : 'The student cancelled the booking request. The room is available ' +
-            'again.',
+          : 'The student cancelled the booking request' +
+            cancellationSentence(reason) +
+            ' The room is available again.',
         'joinRequest',
         { requestId, roomId: String(request.roomId || '') },
       );

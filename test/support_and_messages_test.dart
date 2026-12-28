@@ -1,4 +1,5 @@
 import 'package:firebase_auth_mocks/firebase_auth_mocks.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -111,7 +112,9 @@ List<String> _visibleTexts(WidgetTester tester) {
 
 void main() {
   group('the help and support screen', () {
-    testWidgets('never shows an email address', (tester) async {
+    testWidgets('shows the public support email and never a personal address', (
+      tester,
+    ) async {
       await tester.binding.setSurfaceSize(_phone);
       addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -133,10 +136,142 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      expect(find.text('Write to the DormDost team'), findsOneWidget);
+      expect(find.text('Write to the support team'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('support@dormdost.com'));
+      await tester.pumpAndSettle();
+      expect(find.text('support@dormdost.com'), findsOneWidget);
+      expect(find.text('Email support'), findsOneWidget);
+
       final texts = _visibleTexts(tester).join(' | ');
-      expect(texts, contains('Write to the DormDost team'));
       expect(texts.toLowerCase(), isNot(contains('@gmail')));
       expect(texts.toLowerCase(), isNot(contains('shauryaprataprai')));
+    });
+
+    testWidgets('opens the mail app addressed to the support mailbox', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(_phone);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final launchedUrls = <String>[];
+      const launcherChannel = MethodChannel('plugins.flutter.io/url_launcher');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(launcherChannel, (call) async {
+            if (call.method == 'launch') {
+              final args = call.arguments as Map<dynamic, dynamic>;
+              launchedUrls.add(args['url'] as String);
+              return true;
+            }
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(launcherChannel, null),
+      );
+
+      final router = _router();
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(
+              MockUser(uid: 'user-1', email: 'asha@example.test'),
+            ),
+            conversationsProvider.overrideWith(
+              (ref) => Stream.value(const <ConversationModel>[]),
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Email support'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Email support'));
+      await tester.pumpAndSettle();
+
+      expect(launchedUrls, hasLength(1));
+      final uri = Uri.parse(launchedUrls.single);
+      expect(uri.scheme, 'mailto');
+      expect(uri.path, 'support@dormdost.com');
+      expect(uri.queryParameters['subject'], 'DormDost support request');
+    });
+
+    testWidgets('copies the support email when no mail app is available', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(_phone);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      const launcherChannel = MethodChannel('plugins.flutter.io/url_launcher');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(launcherChannel, (call) async {
+            if (call.method == 'launch') return false;
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(launcherChannel, null),
+      );
+
+      String? copiedText;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'Clipboard.setData') {
+              final args = call.arguments as Map<dynamic, dynamic>;
+              copiedText = args['text'] as String?;
+            }
+            return null;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null),
+      );
+
+      final router = _router();
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(
+              MockUser(uid: 'user-1', email: 'asha@example.test'),
+            ),
+            conversationsProvider.overrideWith(
+              (ref) => Stream.value(const <ConversationModel>[]),
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Email support'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Email support'));
+      await tester.pumpAndSettle();
+
+      expect(copiedText, 'support@dormdost.com');
+      expect(
+        find.text(
+          'Could not open your email app. '
+          'support@dormdost.com copied to clipboard.',
+        ),
+        findsOneWidget,
+      );
+
+      copiedText = null;
+      await tester.tap(find.byTooltip('Copy email address'));
+      await tester.pumpAndSettle();
+      expect(copiedText, 'support@dormdost.com');
+      expect(
+        find.text('support@dormdost.com copied to clipboard'),
+        findsOneWidget,
+      );
     });
 
     testWidgets('sends a message and opens the thread', (tester) async {
@@ -208,6 +343,16 @@ void main() {
           child: MaterialApp.router(routerConfig: router),
         ),
       );
+      await tester.pumpAndSettle();
+
+      // The two contact options come first, so the thread list sits further
+      // down the page on a phone.
+      await tester.scrollUntilVisible(
+        find.text('Booking question'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(find.text('Booking question'));
       await tester.pumpAndSettle();
 
       expect(find.text('Your support messages'), findsOneWidget);

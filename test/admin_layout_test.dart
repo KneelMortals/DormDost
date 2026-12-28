@@ -184,6 +184,8 @@ JoinRequestModel _request({
   String? autoCloseReason,
   DateTime? autoClosedAt,
   String platformFeePayer = 'owner',
+  String? cancelledByRole,
+  String? cancellationReason,
 }) {
   return JoinRequestModel(
     requestId: requestId,
@@ -205,6 +207,9 @@ JoinRequestModel _request({
     platformFeePayer: platformFeePayer,
     autoCloseReason: autoCloseReason,
     autoClosedAt: autoClosedAt,
+    cancelledByRole: cancelledByRole,
+    cancellationReason: cancellationReason,
+    cancelledAt: status == JoinRequestStatus.cancelled ? _now : null,
   );
 }
 
@@ -924,6 +929,31 @@ void main() {
         find.text('Booking request JRQ-1794513452376 was cancelled.'),
         findsOneWidget,
       );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('shows who cancelled a request and their reason', (
+      tester,
+    ) async {
+      final error = await _render(
+        tester,
+        path: '/admin/requests',
+        screen: const AdminRequestsScreen(),
+        size: const Size(400, 800),
+        requests: [
+          _request(
+            requestId: 'CANCEL01',
+            status: JoinRequestStatus.cancelled,
+            cancelledByRole: 'owner',
+            cancellationReason: 'Listing was already rented out',
+          ),
+        ],
+      );
+      expect(error, isNull);
+
+      expect(find.text('Request #CANCEL01'), findsOneWidget);
+      expect(find.text('Cancelled by the room owner'), findsOneWidget);
+      expect(find.text('Listing was already rented out'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

@@ -313,9 +313,15 @@ class _OwnerRequestsScreenState extends ConsumerState<OwnerRequestsScreen> {
   /// This is only possible while nothing was paid for the booking — the
   /// server refuses it otherwise. The student is told about it.
   Future<void> _cancelRequest(JoinRequestModel request) async {
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (context) => _CancelBookingDialog(),
+    final reason = await CancellationReasonDialog.show(
+      context,
+      title: 'Cancel this request?',
+      message:
+          'The request will be closed and the student will be told that you '
+          'cancelled it.',
+      hint: 'Let the student know why',
+      confirmLabel: 'Cancel request',
+      dismissLabel: 'Keep request',
     );
     if (reason == null || !mounted) return;
 
@@ -539,6 +545,13 @@ class _JoinRequestCard extends ConsumerWidget {
           ],
           const SizedBox(height: AppSpacing.md),
           _buildLifecycleNotice(context, theme),
+          if (request.isCancelled && request.hasCancellationDetails) ...[
+            const SizedBox(height: AppSpacing.sm),
+            CancellationSummary(
+              cancelledByRole: request.cancelledByRole,
+              reason: request.cancellationReason,
+            ),
+          ],
           if (!interactionReady) ...[
             const SizedBox(height: AppSpacing.md),
             InteractionStatusNotice(
@@ -880,58 +893,6 @@ class _JoinRequestCard extends ConsumerWidget {
 
   Color _statusColor(BuildContext context, JoinRequestStatus status) =>
       statusColors(context, joinRequestTone(status)).onAccent;
-}
-
-class _CancelBookingDialog extends StatefulWidget {
-  @override
-  State<_CancelBookingDialog> createState() => _CancelBookingDialogState();
-}
-
-class _CancelBookingDialogState extends State<_CancelBookingDialog> {
-  final _reasonController = TextEditingController();
-
-  @override
-  void dispose() {
-    _reasonController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Cancel this request?'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'The request will be closed and the student will be told that you '
-            'cancelled it.',
-          ),
-          const SizedBox(height: AppSpacing.md),
-          TextField(
-            controller: _reasonController,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'Reason (optional)',
-              hintText: 'Let the student know why',
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Keep request'),
-        ),
-        FilledButton(
-          onPressed: () =>
-              Navigator.pop(context, _reasonController.text.trim()),
-          child: const Text('Cancel request'),
-        ),
-      ],
-    );
-  }
 }
 
 class _RejectDialog extends StatefulWidget {

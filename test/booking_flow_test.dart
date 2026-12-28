@@ -64,6 +64,9 @@ class _FakeJoinRequestRepository extends StudentJoinRequestRepository {
   /// The request that was cancelled — `null` when nothing was cancelled.
   String? cancelledRequestId;
 
+  /// The optional reason sent with the last cancellation.
+  String? cancelledReason;
+
   /// When this is set, the creation fails with this message.
   String? createError;
 
@@ -98,6 +101,7 @@ class _FakeJoinRequestRepository extends StudentJoinRequestRepository {
   @override
   Future<void> cancelJoinRequest(String requestId, {String? reason}) async {
     cancelledRequestId = requestId;
+    cancelledReason = reason;
   }
 }
 
@@ -287,6 +291,7 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Cancel booking'));
     await tester.pumpAndSettle();
     expect(joinRequests.cancelledRequestId, 'JRQ-test');
+    expect(joinRequests.cancelledReason, isNull);
   });
 
   testWidgets('cancelling the booking dialog does not send a request', (
@@ -383,16 +388,51 @@ void main() {
 
       // The student is asked first — a cancellation cannot be undone.
       expect(find.text('Cancel booking?'), findsOneWidget);
+      expect(find.text('Reason (optional)'), findsOneWidget);
+      await tester.enterText(
+        find.byType(TextField).last,
+        '  Found a room closer to college  ',
+      );
       await tester.tap(find.widgetWithText(FilledButton, 'Cancel booking'));
       await tester.pumpAndSettle();
 
       expect(joinRequests.cancelledRequestId, 'JRQ-test');
+      expect(joinRequests.cancelledReason, 'Found a room closer to college');
 
       // The request is gone — the button offers the request again.
       studentRepository.requests = [];
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets('keeping the booking in the cancel dialog sends nothing', (
+    tester,
+  ) async {
+    final joinRequests = _FakeJoinRequestRepository();
+    final studentRepository = _FakeStudentRepository()..requests = [_request()];
+    final user = MockUser(uid: 'student-1', email: 'student@example.com');
+
+    await _pumpRoom(
+      tester,
+      joinRequests: joinRequests,
+      studentRepository: studentRepository,
+      user: user,
+    );
+
+    await tester.ensureVisible(
+      find.widgetWithText(AppButton, 'Cancel booking'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(AppButton, 'Cancel booking'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Cancel booking?'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Keep booking'));
+    await tester.pumpAndSettle();
+
+    expect(joinRequests.cancelledRequestId, isNull);
+    expect(find.widgetWithText(AppButton, 'Cancel booking'), findsOneWidget);
+  });
 
   testWidgets('a booking that already has money in it cannot be cancelled', (
     tester,

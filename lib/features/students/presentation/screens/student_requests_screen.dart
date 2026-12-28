@@ -215,9 +215,15 @@ class _StudentRequestsViewState extends ConsumerState<StudentRequestsView> {
   }
 
   Future<void> _cancelRequest(JoinRequestModel request) async {
-    final reason = await showDialog<String>(
-      context: context,
-      builder: (context) => const _CancelRequestDialog(),
+    final reason = await CancellationReasonDialog.show(
+      context,
+      title: 'Cancel request?',
+      message:
+          'The owner will be notified that you are no longer interested. '
+          'You can ask for the room again later.',
+      hint: 'Let the owner know why',
+      confirmLabel: 'Cancel request',
+      dismissLabel: 'Keep it',
     );
     if (reason == null || !mounted) return;
 
@@ -528,6 +534,13 @@ class _StudentRequestCard extends ConsumerWidget {
               ),
             ),
           ],
+          if (request.isCancelled && request.hasCancellationDetails) ...[
+            const SizedBox(height: AppSpacing.sm),
+            CancellationSummary(
+              cancelledByRole: request.cancelledByRole,
+              reason: request.cancellationReason,
+            ),
+          ],
           const SizedBox(height: AppSpacing.md),
           // The buttons are put in a `Wrap` and not in a `Row`: with the
           // extra "Visit" and "Review" buttons three of them did not fit on
@@ -650,60 +663,6 @@ class _StudentRequestCard extends ConsumerWidget {
 
   Color _statusColor(BuildContext context, JoinRequestStatus status) =>
       statusColors(context, joinRequestTone(status)).onAccent;
-}
-
-/// Asks the student whether they really want to cancel — and why.
-class _CancelRequestDialog extends StatefulWidget {
-  const _CancelRequestDialog();
-
-  @override
-  State<_CancelRequestDialog> createState() => _CancelRequestDialogState();
-}
-
-class _CancelRequestDialogState extends State<_CancelRequestDialog> {
-  final _reasonController = TextEditingController();
-
-  @override
-  void dispose() {
-    _reasonController.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('Cancel request?'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'The owner will be notified that you are no longer interested.',
-          ),
-          const SizedBox(height: AppSpacing.md),
-          TextField(
-            controller: _reasonController,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'Reason (optional)',
-              hintText: 'Let the owner know why',
-            ),
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Keep it'),
-        ),
-        FilledButton(
-          onPressed: () =>
-              Navigator.pop(context, _reasonController.text.trim()),
-          child: const Text('Cancel request'),
-        ),
-      ],
-    );
-  }
 }
 
 /// Explains where the payment stands.

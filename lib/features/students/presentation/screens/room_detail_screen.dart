@@ -1173,28 +1173,18 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
     final messenger = ScaffoldMessenger.of(context);
     final errorColor = Theme.of(context).colorScheme.error;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('Cancel booking?'),
-        content: const Text(
+    final reason = await CancellationReasonDialog.show(
+      context,
+      title: 'Cancel booking?',
+      message:
           'Your request for this room will be withdrawn. You can ask for the '
           'room again later.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('Keep booking'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('Cancel booking'),
-          ),
-        ],
-      ),
+      hint: 'Let the owner know why',
+      confirmLabel: 'Cancel booking',
+      dismissLabel: 'Keep booking',
     );
 
-    if (confirmed != true || !mounted) return;
+    if (reason == null || !mounted) return;
 
     setState(() => _busy = true);
 
@@ -1203,7 +1193,7 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
           .read(studentJoinRequestProvider)
           .cancelJoinRequest(
             requestId,
-            reason: 'Cancelled by the student from the room page',
+            reason: reason.trim().isEmpty ? null : reason.trim(),
           );
       if (!mounted) return;
       setState(() {

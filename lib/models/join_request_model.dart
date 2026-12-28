@@ -88,6 +88,12 @@ class JoinRequestModel {
   /// owner acceptance) or `roomTaken` (another student paid for the room).
   final DateTime? autoClosedAt;
   final String? autoCloseReason;
+
+  /// Who cancelled the request (`student`, `owner` or `admin`), when, and
+  /// the optional reason they gave. Only the server writes these fields.
+  final DateTime? cancelledAt;
+  final String? cancelledByRole;
+  final String? cancellationReason;
   final double monthlyRentAtJoin;
   final double commissionPercentageAtJoin;
   final String? invoiceId;
@@ -137,6 +143,9 @@ class JoinRequestModel {
     this.rejectionReason,
     this.autoClosedAt,
     this.autoCloseReason,
+    this.cancelledAt,
+    this.cancelledByRole,
+    this.cancellationReason,
     required this.monthlyRentAtJoin,
     required this.commissionPercentageAtJoin,
     this.invoiceId,
@@ -181,6 +190,9 @@ class JoinRequestModel {
       rejectionReason: _optionalString(json['rejectionReason']),
       autoClosedAt: _toDateOrNull(json['autoClosedAt']),
       autoCloseReason: _optionalString(json['autoCloseReason']),
+      cancelledAt: _toDateOrNull(json['cancelledAt']),
+      cancelledByRole: _optionalString(json['cancelledByRole']),
+      cancellationReason: _optionalString(json['cancellationReason']),
       monthlyRentAtJoin: _doubleOr(json['monthlyRentAtJoin'], 0),
       commissionPercentageAtJoin: _doubleOr(
         json['commissionPercentageAtJoin'],
@@ -228,6 +240,11 @@ class JoinRequestModel {
           ? Timestamp.fromDate(autoClosedAt!)
           : null,
       'autoCloseReason': autoCloseReason,
+      'cancelledAt': cancelledAt != null
+          ? Timestamp.fromDate(cancelledAt!)
+          : null,
+      'cancelledByRole': cancelledByRole,
+      'cancellationReason': cancellationReason,
       'monthlyRentAtJoin': monthlyRentAtJoin,
       'commissionPercentageAtJoin': commissionPercentageAtJoin,
       'invoiceId': invoiceId,
@@ -263,6 +280,9 @@ class JoinRequestModel {
     String? rejectionReason,
     DateTime? autoClosedAt,
     String? autoCloseReason,
+    DateTime? cancelledAt,
+    String? cancelledByRole,
+    String? cancellationReason,
     double? monthlyRentAtJoin,
     double? commissionPercentageAtJoin,
     String? invoiceId,
@@ -294,6 +314,9 @@ class JoinRequestModel {
       rejectionReason: rejectionReason ?? this.rejectionReason,
       autoClosedAt: autoClosedAt ?? this.autoClosedAt,
       autoCloseReason: autoCloseReason ?? this.autoCloseReason,
+      cancelledAt: cancelledAt ?? this.cancelledAt,
+      cancelledByRole: cancelledByRole ?? this.cancelledByRole,
+      cancellationReason: cancellationReason ?? this.cancellationReason,
       monthlyRentAtJoin: monthlyRentAtJoin ?? this.monthlyRentAtJoin,
       commissionPercentageAtJoin:
           commissionPercentageAtJoin ?? this.commissionPercentageAtJoin,
@@ -317,6 +340,11 @@ class JoinRequestModel {
   bool get isRejected => status == JoinRequestStatus.rejected;
   bool get isCancelled => status == JoinRequestStatus.cancelled;
   bool get isAutoClosed => status == JoinRequestStatus.autoClosed;
+
+  /// Whether the cancellation carries an actor or a reason to display.
+  bool get hasCancellationDetails =>
+      (cancellationReason?.trim().isNotEmpty ?? false) ||
+      (cancelledByRole?.trim().isNotEmpty ?? false);
   bool get isCompleted => isAdminReviewed;
 
   /// Whether the request is over — it was declined, cancelled or closed

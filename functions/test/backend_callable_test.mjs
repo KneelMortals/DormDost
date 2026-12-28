@@ -7789,13 +7789,42 @@ async function testStudentCancellationStopsAfterJoining() {
 
   const pendingCancellation = await invoke(
     cancelJoinRequest,
-    { requestId: 'JRQ-NOT-JOINED' },
+    {
+      requestId: 'JRQ-NOT-JOINED',
+      reason: 'Found a room closer to college',
+    },
     'student-1',
   );
   check(
     'a student may still cancel before the owner accepts the booking',
     pendingCancellation.status,
     'cancelled',
+  );
+  const cancelledRequest = await db
+    .collection('joinRequests')
+    .doc('JRQ-NOT-JOINED')
+    .get();
+  check(
+    'the student cancellation role was recorded',
+    cancelledRequest.get('cancelledByRole'),
+    'student',
+  );
+  check(
+    'the student cancellation reason was recorded',
+    cancelledRequest.get('cancellationReason'),
+    'Found a room closer to college',
+  );
+  const ownerNotifications = (await notificationsFor('JRQ-NOT-JOINED')).filter(
+    (doc) => doc.get('userId') === 'owner-1',
+  );
+  check(
+    'the owner was told the student cancelled and why',
+    ownerNotifications.length === 1 &&
+      ownerNotifications[0].get('title') === 'Booking cancelled' &&
+      ownerNotifications[0].get('body') ===
+        'The student cancelled the booking request: Found a room closer to ' +
+          'college. The room is available again.',
+    true,
   );
 
   const confirmedCancellation = await invoke(

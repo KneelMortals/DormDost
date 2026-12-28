@@ -2,6 +2,10 @@ class AppConstants {
   static const String appName = 'DormDost';
   static const String appVersion = '1.0.5';
 
+  /// Public support mailbox used by the Help & Support screen and the store
+  /// listings.
+  static const String supportEmail = 'support@dormdost.com';
+
   // ---------------------------------------------------------------------------
   // Payments
   // ---------------------------------------------------------------------------

@@ -1091,6 +1091,83 @@ void main() {
     });
   });
 
+  group('cancelled booking requests show who cancelled and why', () {
+    testWidgets('a student sees the owner cancellation reason', (tester) async {
+      final repository = _MutableConversationRepository(
+        peerId: 'owner-1',
+        peerName: 'Meera Nair',
+        peerRole: 'owner',
+        roomTitle: 'Garden Flat',
+      );
+      final request = _request(
+        status: JoinRequestStatus.cancelled,
+        cancelledByRole: 'owner',
+        cancellationReason: 'Listing was already rented out',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(
+              MockUser(uid: 'student-1', email: 'student@example.test'),
+            ),
+            conversationRepositoryProvider.overrideWithValue(repository),
+            student.myJoinRequestsProvider.overrideWith(
+              (ref) => Stream.value([request]),
+            ),
+          ],
+          child: const MaterialApp(home: StudentRequestsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cancelled by the room owner'), findsOneWidget);
+      expect(find.text('Listing was already rented out'), findsOneWidget);
+    });
+
+    testWidgets('an owner sees the student cancellation reason', (
+      tester,
+    ) async {
+      final repository = _MutableConversationRepository(
+        peerId: 'student-1',
+        peerName: 'Arjun Shah',
+        peerRole: 'student',
+        roomTitle: 'Sunset Studio',
+      );
+      final request = _request(
+        studentName: 'Arjun Shah',
+        status: JoinRequestStatus.cancelled,
+        cancelledByRole: 'student',
+        cancellationReason: 'Found a room closer to college',
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(
+              MockUser(uid: 'owner-1', email: 'owner@example.test'),
+            ),
+            conversationRepositoryProvider.overrideWithValue(repository),
+            owner_repository.ownerRepositoryProvider.overrideWithValue(
+              FakeOwnerRepository(),
+            ),
+            owner.myJoinRequestsProvider.overrideWith(
+              (ref) => Stream.value([request]),
+            ),
+          ],
+          child: const MaterialApp(home: OwnerRequestsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('All Requests'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cancelled by the student'), findsOneWidget);
+      expect(find.text('Found a room closer to college'), findsOneWidget);
+    });
+  });
+
   test('malformed interaction responses fail closed', () {
     expect(
       () => ConversationInteractionDetails.fromJson({
@@ -1188,6 +1265,8 @@ JoinRequestModel _request({
   String platformFeePayer = 'owner',
   String? autoCloseReason,
   PaymentStatus? advancePaymentStatus,
+  String? cancelledByRole,
+  String? cancellationReason,
 }) {
   return JoinRequestModel(
     requestId: 'request-1',
@@ -1208,6 +1287,11 @@ JoinRequestModel _request({
         ? DateTime(2026, 1, 2)
         : null,
     advancePaymentStatus: advancePaymentStatus,
+    cancelledByRole: cancelledByRole,
+    cancellationReason: cancellationReason,
+    cancelledAt: status == JoinRequestStatus.cancelled
+        ? DateTime(2026, 1, 2)
+        : null,
   );
 }
 

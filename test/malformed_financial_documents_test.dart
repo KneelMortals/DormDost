@@ -16,6 +16,9 @@ void main() {
         'rejectionReason': 42,
         'autoClosedAt': 123,
         'autoCloseReason': [],
+        'cancelledAt': 'yesterday',
+        'cancelledByRole': 7,
+        'cancellationReason': ['because'],
         'monthlyRentAtJoin': '5000',
         'commissionPercentageAtJoin': 'thirty',
         'invoiceId': 99,
@@ -33,6 +36,10 @@ void main() {
       expect(request.rejectionReason, isNull);
       expect(request.autoClosedAt, isNull);
       expect(request.autoCloseReason, isNull);
+      expect(request.cancelledAt, isNull);
+      expect(request.cancelledByRole, isNull);
+      expect(request.cancellationReason, isNull);
+      expect(request.hasCancellationDetails, isFalse);
       expect(request.monthlyRentAtJoin, 0);
       expect(request.commissionPercentageAtJoin, 0);
       expect(request.invoiceId, isNull);

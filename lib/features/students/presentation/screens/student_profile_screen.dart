@@ -159,7 +159,7 @@ class StudentProfileScreen extends ConsumerWidget {
                       _ProfileActionTile(
                         icon: Icons.help_outline,
                         title: 'Help & Support',
-                        subtitle: 'Write to the DormDost team',
+                        subtitle: 'Chat or email the DormDost team',
                         onTap: () => context.go('/support'),
                       ),
                       const Divider(height: 1),
