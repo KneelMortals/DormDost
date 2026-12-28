@@ -12,7 +12,9 @@ void main() {
     final logoBytes = logo.buffer.asUint8List();
     expect(logoBytes.length, greaterThan(1000));
 
-    final webIcon = await File('web/icons/Icon-512.png').readAsBytes();
+    // The web HTML points at cache-busted DormDost filenames so Google and
+    // browsers do not reuse the old StayServe images cached under Icon-*.png.
+    final webIcon = await File('web/icons/dormdost-icon-512.png').readAsBytes();
     expect(webIcon, orderedEquals(logoBytes));
 
     final favicon = await File('web/favicon.png').readAsBytes();
@@ -30,7 +32,9 @@ void main() {
 
     const pngMagic = [137, 80, 78, 71, 13, 10, 26, 10];
     for (final size in [48, 96, 144, 192]) {
-      final icon = await File('web/icons/Icon-$size.png').readAsBytes();
+      final icon = await File(
+        'web/icons/dormdost-icon-$size.png',
+      ).readAsBytes();
       expect(icon.sublist(0, 8), orderedEquals(pngMagic));
     }
 
@@ -47,12 +51,16 @@ void main() {
     ]) {
       final html = await File(page).readAsString();
       expect(html, contains('rel="icon" href="/favicon.ico"'), reason: page);
-      expect(html, contains('href="/icons/Icon-192.png"'), reason: page);
+      expect(
+        html,
+        contains('href="/icons/dormdost-icon-192.png"'),
+        reason: page,
+      );
     }
 
     final index = await File('web/index.html').readAsString();
     expect(index, contains('id="dormdost-loader"'));
-    expect(index, contains('src="icons/Icon-192.png"'));
+    expect(index, contains('src="icons/dormdost-icon-192.png"'));
     expect(index, contains('flutter-first-frame'));
     expect(index, contains('MutationObserver'));
 

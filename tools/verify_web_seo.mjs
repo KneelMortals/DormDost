@@ -63,18 +63,20 @@ for (const [file, content] of [
   );
   requireText(
     content,
-    'rel="icon" type="image/png" sizes="192x192" href="/icons/Icon-192.png"',
+    'rel="icon" type="image/png" sizes="192x192" href="/icons/dormdost-icon-192.png"',
     `${file} 192px favicon link`,
   );
 }
 for (const asset of [
   'favicon.ico',
   'favicon.png',
-  'icons/Icon-48.png',
-  'icons/Icon-96.png',
-  'icons/Icon-144.png',
-  'icons/Icon-192.png',
-  'icons/Icon-512.png',
+  'icons/dormdost-icon-48.png',
+  'icons/dormdost-icon-96.png',
+  'icons/dormdost-icon-144.png',
+  'icons/dormdost-icon-192.png',
+  'icons/dormdost-icon-512.png',
+  'icons/dormdost-icon-maskable-192.png',
+  'icons/dormdost-icon-maskable-512.png',
 ]) {
   const absolute = path.join(outputDirectory, asset);
   if (!fs.existsSync(absolute)) {
@@ -131,6 +133,11 @@ if (!sitemapMatch) {
     landing,
     'name="robots" content="index, follow',
     'home/index.html robots metadata',
+  );
+  requireText(
+    landing,
+    'https://dormdost.com/icons/dormdost-icon-512.png',
+    'home/index.html DormDost logo metadata',
   );
   const publicPages = [
     ['terms/index.html', '/terms/', terms],
