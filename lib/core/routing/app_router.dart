@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/enums.dart';
+import '../utils/app_haptics.dart';
 import 'back_to_dashboard.dart';
 import 'navigation_history.dart';
 import '../../features/admin/presentation/widgets/admin_scaffold.dart';
@@ -725,22 +726,38 @@ class _StudentBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = kStudentNavItems;
+    final selected = _navIndex(items, currentRoute);
 
-    return NavigationBar(
-      // The index has to be a real one: a route that is **not** a tab (the
-      // requests of the student) used to give `-1`, and the `NavigationBar`
-      // threw an assertion — the whole screen went down with it.
-      selectedIndex: _navIndex(items, currentRoute),
-      onDestinationSelected: (index) => context.go(items[index].route),
-      destinations: items
-          .map(
-            (item) => NavigationDestination(
-              icon: Icon(item.iconOut),
-              selectedIcon: Icon(item.iconIn),
-              label: item.label,
-            ),
-          )
-          .toList(),
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: Theme.of(
+              context,
+            ).colorScheme.outlineVariant.withValues(alpha: 0.6),
+          ),
+        ),
+      ),
+      child: NavigationBar(
+        // The index has to be a real one: a route that is **not** a tab (the
+        // requests of the student) used to give `-1`, and the `NavigationBar`
+        // threw an assertion — the whole screen went down with it.
+        selectedIndex: selected,
+        onDestinationSelected: (index) {
+          if (currentRoute != items[index].route) AppHaptics.select();
+          context.go(items[index].route);
+        },
+        destinations: items
+            .map(
+              (item) => NavigationDestination(
+                icon: Icon(item.iconOut),
+                selectedIcon: Icon(item.iconIn),
+                label: item.label,
+              ),
+            )
+            .toList(),
+      ),
     );
   }
 }
@@ -819,22 +836,38 @@ class _OwnerBottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final items = kOwnerNavItems;
+    final selected = _navIndex(items, currentRoute);
 
-    return NavigationBar(
-      // The index has to be a real one: a route that is **not** a tab (the
-      // requests of the student) used to give `-1`, and the `NavigationBar`
-      // threw an assertion — the whole screen went down with it.
-      selectedIndex: _navIndex(items, currentRoute),
-      onDestinationSelected: (index) => context.go(items[index].route),
-      destinations: items
-          .map(
-            (item) => NavigationDestination(
-              icon: Icon(item.iconOut),
-              selectedIcon: Icon(item.iconIn),
-              label: item.label,
-            ),
-          )
-          .toList(),
+    return DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: Theme.of(
+              context,
+            ).colorScheme.outlineVariant.withValues(alpha: 0.6),
+          ),
+        ),
+      ),
+      child: NavigationBar(
+        // The index has to be a real one: a route that is **not** a tab (the
+        // requests of the student) used to give `-1`, and the `NavigationBar`
+        // threw an assertion — the whole screen went down with it.
+        selectedIndex: selected,
+        onDestinationSelected: (index) {
+          if (currentRoute != items[index].route) AppHaptics.select();
+          context.go(items[index].route);
+        },
+        destinations: items
+            .map(
+              (item) => NavigationDestination(
+                icon: Icon(item.iconOut),
+                selectedIcon: Icon(item.iconIn),
+                label: item.label,
+              ),
+            )
+            .toList(),
+      ),
     );
   }
 }

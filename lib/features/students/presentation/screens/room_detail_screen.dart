@@ -25,15 +25,19 @@ class RoomDetailScreen extends ConsumerWidget {
     final roomAsync = ref.watch(roomProvider(roomId));
 
     return Scaffold(
-      body: roomAsync.when(
-        data: (room) {
-          if (room == null) {
-            return const Center(child: Text('Room not found'));
-          }
-          return _RoomDetailContent(room: room);
-        },
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, st) => Center(child: Text('Error: $e')),
+      body: SkeletonCrossfade(
+        loading: roomAsync.isLoading && !roomAsync.hasValue,
+        skeleton: const SingleChildScrollView(child: RoomDetailSkeleton()),
+        child: roomAsync.when(
+          data: (room) {
+            if (room == null) {
+              return const Center(child: Text('Room not found'));
+            }
+            return _RoomDetailContent(room: room);
+          },
+          loading: () => const SizedBox.shrink(),
+          error: (e, st) => Center(child: Text('Error: $e')),
+        ),
       ),
     );
   }
@@ -327,7 +331,6 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
               onTap: () => _openRoomImage(context, room, index),
               placeholder: Container(
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: const Center(child: CircularProgressIndicator()),
               ),
               errorWidget: Container(
                 color: Theme.of(context).colorScheme.surfaceContainerHighest,

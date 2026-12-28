@@ -71,84 +71,91 @@ class _StudentRequestsViewState extends ConsumerState<StudentRequestsView> {
   Widget build(BuildContext context) {
     final requestsAsync = ref.watch(myJoinRequestsProvider);
 
-    return requestsAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, stackTrace) {
-        // The reason is logged: the screen itself keeps a friendly message,
-        // but a support request needs the real cause.
-        AppLogger.error(
-          'Could not load the join requests of the student',
-          error: error,
-          stackTrace: stackTrace,
-        );
-        return Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.error_outline,
-                size: 64,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              const Text('Could not load your requests'),
-              const SizedBox(height: AppSpacing.md),
-              TextButton(
-                onPressed: () => ref.invalidate(myJoinRequestsProvider),
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
-        );
-      },
-      data: (requests) {
-        if (requests.isEmpty) {
-          return EmptyState(
-            icon: Icons.inbox_outlined,
-            title: 'No Requests Yet',
-            message:
-                'When you request a room it will show up here, together with '
-                'the platform fee status.',
-            actionLabel: 'Browse Rooms',
-            onAction: () => context.go('/student/search'),
+    return SkeletonCrossfade(
+      loading: requestsAsync.isLoading && !requestsAsync.hasValue,
+      skeleton: const SingleChildScrollView(
+        padding: EdgeInsets.all(AppSpacing.md),
+        child: RequestListSkeleton(count: 3),
+      ),
+      child: requestsAsync.when(
+        loading: () => const SizedBox.shrink(),
+        error: (error, stackTrace) {
+          // The reason is logged: the screen itself keeps a friendly message,
+          // but a support request needs the real cause.
+          AppLogger.error(
+            'Could not load the join requests of the student',
+            error: error,
+            stackTrace: stackTrace,
           );
-        }
-
-        return RefreshIndicator(
-          onRefresh: () async {
-            // The indicator has to wait for the **new** data —
-            // `invalidate` returns nothing, so the spinner
-            // disappeared while the list was still loading.
-            final _ = await ref.refresh(myJoinRequestsProvider.future);
-          },
-          child: ListView.builder(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            itemCount: requests.length,
-            itemBuilder: (context, index) {
-              final request = requests[index];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                child: _StudentRequestCard(
-                  request: request,
-                  isBusy: _busyRequestId == request.requestId,
-                  busyAction: _busyRequestId == request.requestId
-                      ? _busyAction
-                      : null,
-                  onConfirm: () => _confirmRequest(request),
-                  onPay: () => _startPayment(request),
-                  onCancel: () => _cancelRequest(request),
-                  onOpenRoom: () => context.push('/room/${request.roomId}'),
-                  onVisit: () => showRoomVisitSheet(context, request.roomId),
-                  onReview: () => openRoomReviews(context, request.roomId),
-                  onMessage: () => _openChat(request),
-                  onToggleBlock: (name, blockedByMe) =>
-                      _toggleBlock(request, name, blockedByMe),
+          return Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 64,
+                  color: Theme.of(context).colorScheme.error,
                 ),
-              );
+                const SizedBox(height: AppSpacing.md),
+                const Text('Could not load your requests'),
+                const SizedBox(height: AppSpacing.md),
+                TextButton(
+                  onPressed: () => ref.invalidate(myJoinRequestsProvider),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          );
+        },
+        data: (requests) {
+          if (requests.isEmpty) {
+            return EmptyState(
+              icon: Icons.inbox_outlined,
+              title: 'No Requests Yet',
+              message:
+                  'When you request a room it will show up here, together with '
+                  'the platform fee status.',
+              actionLabel: 'Browse Rooms',
+              onAction: () => context.go('/student/search'),
+            );
+          }
+
+          return RefreshIndicator(
+            onRefresh: () async {
+              // The indicator has to wait for the **new** data —
+              // `invalidate` returns nothing, so the spinner
+              // disappeared while the list was still loading.
+              final _ = await ref.refresh(myJoinRequestsProvider.future);
             },
-          ),
-        );
-      },
+            child: ListView.builder(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              itemCount: requests.length,
+              itemBuilder: (context, index) {
+                final request = requests[index];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                  child: _StudentRequestCard(
+                    request: request,
+                    isBusy: _busyRequestId == request.requestId,
+                    busyAction: _busyRequestId == request.requestId
+                        ? _busyAction
+                        : null,
+                    onConfirm: () => _confirmRequest(request),
+                    onPay: () => _startPayment(request),
+                    onCancel: () => _cancelRequest(request),
+                    onOpenRoom: () => context.push('/room/${request.roomId}'),
+                    onVisit: () => showRoomVisitSheet(context, request.roomId),
+                    onReview: () => openRoomReviews(context, request.roomId),
+                    onMessage: () => _openChat(request),
+                    onToggleBlock: (name, blockedByMe) =>
+                        _toggleBlock(request, name, blockedByMe),
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
     );
   }
 

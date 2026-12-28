@@ -31,57 +31,64 @@ class NotificationsScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: notificationsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.error_outline,
-                size: 64,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              const Text('Could not load notifications'),
-              const SizedBox(height: AppSpacing.md),
-              TextButton(
-                onPressed: () => ref.invalidate(notificationsProvider),
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
+      body: SkeletonCrossfade(
+        loading: notificationsAsync.isLoading && !notificationsAsync.hasValue,
+        skeleton: const SingleChildScrollView(
+          padding: EdgeInsets.all(AppSpacing.md),
+          child: TileListSkeleton(count: 6),
         ),
-        data: (notifications) {
-          if (notifications.isEmpty) {
-            return const EmptyState(
-              icon: Icons.notifications_none,
-              title: 'No Notifications',
-              message:
-                  'You will be notified here about requests, messages and invoices.',
-            );
-          }
-
-          return RefreshIndicator(
-            onRefresh: () async {
-              // The indicator has to wait for the **new** data —
-              // `invalidate` returns nothing, so the spinner
-              // disappeared while the list was still loading.
-              final _ = await ref.refresh(notificationsProvider.future);
-            },
-            child: ListView.builder(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              itemCount: notifications.length,
-              itemBuilder: (context, index) {
-                final notification = notifications[index];
-                return _NotificationTile(
-                  notification: notification,
-                  onTap: () => _open(context, ref, notification),
-                );
-              },
+        child: notificationsAsync.when(
+          loading: () => const SizedBox.shrink(),
+          error: (error, _) => Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 64,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                const Text('Could not load notifications'),
+                const SizedBox(height: AppSpacing.md),
+                TextButton(
+                  onPressed: () => ref.invalidate(notificationsProvider),
+                  child: const Text('Retry'),
+                ),
+              ],
             ),
-          );
-        },
+          ),
+          data: (notifications) {
+            if (notifications.isEmpty) {
+              return const EmptyState(
+                icon: Icons.notifications_none,
+                title: 'No Notifications',
+                message:
+                    'You will be notified here about requests, messages and invoices.',
+              );
+            }
+
+            return RefreshIndicator(
+              onRefresh: () async {
+                // The indicator has to wait for the **new** data —
+                // `invalidate` returns nothing, so the spinner
+                // disappeared while the list was still loading.
+                final _ = await ref.refresh(notificationsProvider.future);
+              },
+              child: ListView.builder(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                itemCount: notifications.length,
+                itemBuilder: (context, index) {
+                  final notification = notifications[index];
+                  return _NotificationTile(
+                    notification: notification,
+                    onTap: () => _open(context, ref, notification),
+                  );
+                },
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -161,10 +168,16 @@ class _NotificationTile extends StatelessWidget {
     final (icon, tone) = switch (notification.type) {
       NotificationType.newMessage => (Icons.message, StatusTone.info),
       NotificationType.joinRequest => (Icons.person_add, StatusTone.warning),
-      NotificationType.joinConfirmed => (Icons.check_circle, StatusTone.success),
+      NotificationType.joinConfirmed => (
+        Icons.check_circle,
+        StatusTone.success,
+      ),
       NotificationType.invoiceCreated => (Icons.receipt, StatusTone.accent),
       NotificationType.invoicePaid => (Icons.paid, StatusTone.highlight),
-      NotificationType.adminReview => (Icons.admin_panel_settings, StatusTone.danger),
+      NotificationType.adminReview => (
+        Icons.admin_panel_settings,
+        StatusTone.danger,
+      ),
       NotificationType.account => (Icons.person_off, StatusTone.neutral),
       NotificationType.review => (Icons.star_outline, StatusTone.warning),
       NotificationType.general => (Icons.info, StatusTone.info),
@@ -179,7 +192,10 @@ class _NotificationTile extends StatelessWidget {
           ? theme.colorScheme.surface
           : theme.colorScheme.primaryContainer.withValues(alpha: 0.3),
       child: InkWell(
-        onTap: onTap,
+        onTap: () {
+          AppHaptics.tap();
+          onTap();
+        },
         borderRadius: BorderRadius.circular(AppBorderRadius.lg),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),

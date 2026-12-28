@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../utils/app_haptics.dart';
 import 'motion.dart';
 
 /// A heart which fills with a **liquid** when it is tapped.
@@ -82,7 +83,13 @@ class _LiquidHeartState extends State<LiquidHeart>
   void _toggle() {
     final onChanged = widget.onChanged;
     if (onChanged == null) return;
-    onChanged(!widget.filled);
+    final next = !widget.filled;
+    if (next) {
+      AppHaptics.success();
+    } else {
+      AppHaptics.select();
+    }
+    onChanged(next);
   }
 
   @override
@@ -165,8 +172,7 @@ class _LiquidHeartPainter extends CustomPainter {
 
       final liquidPath = Path()..moveTo(0, top);
       for (var x = 0.0; x <= size.width; x += 2) {
-        final y = top +
-            math.sin((x / size.width * math.pi * 2) + phase) * wave;
+        final y = top + math.sin((x / size.width * math.pi * 2) + phase) * wave;
         liquidPath.lineTo(x, y);
       }
       liquidPath

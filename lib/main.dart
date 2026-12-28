@@ -5,6 +5,7 @@ import 'package:firebase_core/firebase_core.dart';
 import 'core/constants/app_constants.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_controller.dart';
+import 'core/motion/app_scroll_behavior.dart';
 import 'core/routing/app_router.dart';
 import 'core/routing/back_to_dashboard.dart';
 import 'features/notifications/presentation/providers/notification_tap_handler.dart';
@@ -78,6 +79,7 @@ class DormDostApp extends ConsumerWidget {
       theme: lightTheme,
       darkTheme: darkTheme,
       themeMode: themeMode,
+      scrollBehavior: const AppScrollBehavior(),
       routerConfig: router,
       onNavigationNotification: handleNavigationNotification,
       builder: (context, child) {

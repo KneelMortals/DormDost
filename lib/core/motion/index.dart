@@ -7,6 +7,8 @@
 library;
 
 export 'motion.dart';
+export 'app_scroll_behavior.dart';
+export 'soft_page_transitions.dart';
 export 'squash_toggle.dart';
 export 'hold_to_confirm.dart';
 export 'magnetic_button.dart';

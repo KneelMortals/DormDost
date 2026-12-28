@@ -35,70 +35,77 @@ class ConversationsList extends ConsumerWidget {
     final conversationsAsync = ref.watch(conversationsProvider);
     final currentUid = ref.watch(currentUserProvider)?.uid ?? '';
 
-    return conversationsAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator()),
-      error: (error, _) => Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.error_outline,
-              size: 64,
-              color: Theme.of(context).colorScheme.error,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            const Text('Could not load conversations'),
-            const SizedBox(height: AppSpacing.md),
-            TextButton(
-              onPressed: () => ref.invalidate(conversationsProvider),
-              child: const Text('Retry'),
-            ),
-          ],
-        ),
+    return SkeletonCrossfade(
+      loading: conversationsAsync.isLoading && !conversationsAsync.hasValue,
+      skeleton: const SingleChildScrollView(
+        padding: EdgeInsets.all(AppSpacing.md),
+        child: TileListSkeleton(count: 6),
       ),
-      data: (conversations) {
-        if (conversations.isEmpty) {
-          return const EmptyState(
-            icon: Icons.chat_bubble_outline,
-            title: 'No Conversations',
-            message: 'Messages with owners and students will show up here.',
-          );
-        }
-
-        return RefreshIndicator(
-          onRefresh: () async {
-            // The indicator has to wait for the **new** data —
-            // `invalidate` returns nothing, so the spinner
-            // disappeared while the list was still loading.
-            final _ = await ref.refresh(conversationsProvider.future);
-          },
-          child: ListView.builder(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            itemCount: conversations.length,
-            itemBuilder: (context, index) {
-              final conversation = conversations[index];
-              final otherParticipant = conversation.getPeerForViewer(
-                currentUid,
-              );
-              return _ConversationTile(
-                conversation: conversation,
-                peerId: otherParticipant,
-                unread: conversation.getUnreadCountForViewer(currentUid) > 0,
-                onTap: () => context.push(
-                  Uri(
-                    path: '/chat/${conversation.conversationId}',
-                    queryParameters: {
-                      'peer': otherParticipant,
-                      if (conversation.roomId?.isNotEmpty ?? false)
-                        'room': conversation.roomId!,
-                    },
-                  ).toString(),
-                ),
-              );
-            },
+      child: conversationsAsync.when(
+        loading: () => const SizedBox.shrink(),
+        error: (error, _) => Center(
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(
+                Icons.error_outline,
+                size: 64,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              const SizedBox(height: AppSpacing.md),
+              const Text('Could not load conversations'),
+              const SizedBox(height: AppSpacing.md),
+              TextButton(
+                onPressed: () => ref.invalidate(conversationsProvider),
+                child: const Text('Retry'),
+              ),
+            ],
           ),
-        );
-      },
+        ),
+        data: (conversations) {
+          if (conversations.isEmpty) {
+            return const EmptyState(
+              icon: Icons.chat_bubble_outline,
+              title: 'No Conversations',
+              message: 'Messages with owners and students will show up here.',
+            );
+          }
+
+          return RefreshIndicator(
+            onRefresh: () async {
+              // The indicator has to wait for the **new** data —
+              // `invalidate` returns nothing, so the spinner
+              // disappeared while the list was still loading.
+              final _ = await ref.refresh(conversationsProvider.future);
+            },
+            child: ListView.builder(
+              padding: const EdgeInsets.all(AppSpacing.md),
+              itemCount: conversations.length,
+              itemBuilder: (context, index) {
+                final conversation = conversations[index];
+                final otherParticipant = conversation.getPeerForViewer(
+                  currentUid,
+                );
+                return _ConversationTile(
+                  conversation: conversation,
+                  peerId: otherParticipant,
+                  unread: conversation.getUnreadCountForViewer(currentUid) > 0,
+                  onTap: () => context.push(
+                    Uri(
+                      path: '/chat/${conversation.conversationId}',
+                      queryParameters: {
+                        'peer': otherParticipant,
+                        if (conversation.roomId?.isNotEmpty ?? false)
+                          'room': conversation.roomId!,
+                      },
+                    ).toString(),
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -157,7 +164,10 @@ class _ConversationTile extends ConsumerWidget {
     return Card(
       margin: const EdgeInsets.only(bottom: AppSpacing.sm),
       child: InkWell(
-        onTap: onTap,
+        onTap: () {
+          AppHaptics.tap();
+          onTap();
+        },
         borderRadius: BorderRadius.circular(AppBorderRadius.lg),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),

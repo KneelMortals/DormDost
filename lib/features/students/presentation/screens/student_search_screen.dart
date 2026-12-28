@@ -100,6 +100,7 @@ class _StudentSearchScreenState extends ConsumerState<StudentSearchScreen> {
                   onChanged: _onSearchChanged,
                   onSubmitted: (value) {
                     _debounce?.cancel();
+                    FocusScope.of(context).unfocus();
                     _updateFilters(
                       ref
                           .read(roomSearchFiltersProvider)
@@ -118,105 +119,126 @@ class _StudentSearchScreenState extends ConsumerState<StudentSearchScreen> {
           _buildFilters(context, filters),
           const Divider(height: 1),
           Expanded(
-            child: roomsAsync.when(
-              loading: () => const SkeletonHandoff(
-                loading: true,
-                skeleton: _RoomListSkeleton(),
-                child: SizedBox.shrink(),
+            child: SkeletonCrossfade(
+              loading: roomsAsync.isLoading && !roomsAsync.hasValue,
+              skeleton: const SingleChildScrollView(
+                padding: EdgeInsets.all(AppSpacing.md),
+                child: RoomListSkeleton(count: 3),
               ),
-              error: (error, _) => _ErrorState(
-                message: 'Could not load rooms',
-                onRetry: () {
-                  ref.invalidate(filteredRoomsProvider);
-                  ref.invalidate(roomSearchPaginationProvider);
-                },
-              ),
-              data: (firstPageRooms) {
-                final pagination = paginationAsync.valueOrNull;
-                final additionalRooms =
-                    pagination?.rooms ?? const <RoomModel>[];
-                final seen = <String>{};
-                final combined = <RoomModel>[];
-                for (final room in [...firstPageRooms, ...additionalRooms]) {
-                  if (!seen.add(room.roomId)) continue;
-                  combined.add(room);
-                }
-                final rooms = StudentRepository.sortRooms(
-                  combined,
-                  filters.sort,
-                  latitude: location?.latitude,
-                  longitude: location?.longitude,
-                );
-
-                // Until the first explicit page request, another page may
-                // still exist. This keeps a selective filter from hiding
-                // deeper matches behind a page which happened to contain
-                // none of them.
-                final canLoadMore = pagination?.hasMore ?? true;
-                if (rooms.isEmpty && !canLoadMore) {
-                  return _ErrorState(
-                    message: filters.hasActiveFilters
-                        ? 'No rooms match your filters.'
-                        : 'No rooms have been listed yet. Check back soon.',
-                    onRetry: filters.hasActiveFilters
-                        ? () => _clearFilters(filters)
-                        : null,
+              child: roomsAsync.when(
+                loading: () => const SizedBox.shrink(),
+                error: (error, _) => _ErrorState(
+                  message: 'Could not load rooms',
+                  onRetry: () {
+                    ref.invalidate(filteredRoomsProvider);
+                    ref.invalidate(roomSearchPaginationProvider);
+                  },
+                ),
+                data: (firstPageRooms) {
+                  final pagination = paginationAsync.valueOrNull;
+                  final additionalRooms =
+                      pagination?.rooms ?? const <RoomModel>[];
+                  final seen = <String>{};
+                  final combined = <RoomModel>[];
+                  for (final room in [...firstPageRooms, ...additionalRooms]) {
+                    if (!seen.add(room.roomId)) continue;
+                    combined.add(room);
+                  }
+                  final rooms = StudentRepository.sortRooms(
+                    combined,
+                    filters.sort,
+                    latitude: location?.latitude,
+                    longitude: location?.longitude,
                   );
-                }
 
-                final extraItems = canLoadMore ? (rooms.isEmpty ? 2 : 1) : 0;
-                return ListView.builder(
-                  padding: const EdgeInsets.all(AppSpacing.md),
-                  itemCount: rooms.length + extraItems,
-                  itemBuilder: (context, index) {
-                    if (rooms.isEmpty && index == 0) {
-                      return const Padding(
-                        padding: EdgeInsets.only(bottom: AppSpacing.md),
-                        child: Center(
-                          child: Text('No rooms in this page yet.'),
-                        ),
-                      );
-                    }
+                  // Until the first explicit page request, another page may
+                  // still exist. This keeps a selective filter from hiding
+                  // deeper matches behind a page which happened to contain
+                  // none of them.
+                  final canLoadMore = pagination?.hasMore ?? true;
+                  if (rooms.isEmpty && !canLoadMore) {
+                    return _ErrorState(
+                      message: filters.hasActiveFilters
+                          ? 'No rooms match your filters.'
+                          : 'No rooms have been listed yet. Check back soon.',
+                      onRetry: filters.hasActiveFilters
+                          ? () => _clearFilters(filters)
+                          : null,
+                    );
+                  }
 
-                    final roomIndex = rooms.isEmpty ? index - 1 : index;
-                    if (roomIndex < rooms.length) {
-                      final room = rooms[roomIndex];
+                  final hasRooms = rooms.isNotEmpty;
+                  final extraItems = canLoadMore ? (hasRooms ? 1 : 2) : 0;
+                  return ListView.builder(
+                    padding: const EdgeInsets.all(AppSpacing.md),
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    itemCount: rooms.length + extraItems + (hasRooms ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (hasRooms && index == 0) {
+                        final theme = Theme.of(context);
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.sm),
+                          child: Text(
+                            '${rooms.length} '
+                            '${rooms.length == 1 ? 'room' : 'rooms'} found',
+                            style: theme.textTheme.labelMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        );
+                      }
+
+                      final position = hasRooms ? index - 1 : index;
+                      if (rooms.isEmpty && position == 0) {
+                        return const Padding(
+                          padding: EdgeInsets.only(bottom: AppSpacing.md),
+                          child: Center(
+                            child: Text('No rooms in this page yet.'),
+                          ),
+                        );
+                      }
+
+                      final roomIndex = hasRooms ? position : position - 1;
+                      if (roomIndex < rooms.length) {
+                        final room = rooms[roomIndex];
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                          // The card leans into the movement of the finger
+                          // and settles back when it rests.
+                          child: VelocityTilt(
+                            child: RoomCard(
+                              room: room,
+                              distanceKm: roomDistanceFromUser(room, location),
+                            ),
+                          ),
+                        );
+                      }
+
+                      final loading = pagination?.isLoadingMore == true;
                       return Padding(
                         padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                        // The card leans into the movement of the finger
-                        // and settles back when it rests.
-                        child: VelocityTilt(
-                          child: RoomCard(
-                            room: room,
-                            distanceKm: roomDistanceFromUser(room, location),
+                        child: FilledButton.tonalIcon(
+                          onPressed: loading
+                              ? null
+                              : () => _loadMoreRooms(context, ref, rooms),
+                          icon: loading
+                              ? const SizedBox.square(
+                                  dimension: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.expand_more),
+                          label: Text(
+                            loading ? 'Loading more rooms…' : 'Load more rooms',
                           ),
                         ),
                       );
-                    }
-
-                    final loading = pagination?.isLoadingMore == true;
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                      child: FilledButton.tonalIcon(
-                        onPressed: loading
-                            ? null
-                            : () => _loadMoreRooms(context, ref, rooms),
-                        icon: loading
-                            ? const SizedBox.square(
-                                dimension: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.expand_more),
-                        label: Text(
-                          loading ? 'Loading more rooms…' : 'Load more rooms',
-                        ),
-                      ),
-                    );
-                  },
-                );
-              },
+                    },
+                  );
+                },
+              ),
             ),
           ),
         ],
@@ -539,38 +561,6 @@ const Object _anyFilter = _AnyFilter();
 
 class _AnyFilter {
   const _AnyFilter();
-}
-
-/// The placeholder of the list of rooms while they are loading.
-///
-/// It has the shape of the cards which are coming, so the list does not
-/// jump when the rooms arrive.
-class _RoomListSkeleton extends StatelessWidget {
-  const _RoomListSkeleton();
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-
-    return Padding(
-      padding: const EdgeInsets.all(AppSpacing.md),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (var i = 0; i < 3; i++) ...[
-            if (i > 0) const SizedBox(height: AppSpacing.md),
-            Container(
-              height: 120,
-              decoration: BoxDecoration(
-                color: scheme.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(AppBorderRadius.lg),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
 }
 
 class _ErrorState extends StatelessWidget {

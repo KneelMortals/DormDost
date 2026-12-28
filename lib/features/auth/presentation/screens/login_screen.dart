@@ -102,18 +102,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   child: Column(
                     children: [
                       Container(
-                        width: 80,
-                        height: 80,
+                        width: 84,
+                        height: 84,
+                        clipBehavior: Clip.antiAlias,
                         decoration: BoxDecoration(
                           color: theme.colorScheme.primaryContainer,
                           borderRadius: BorderRadius.circular(
                             AppBorderRadius.xl,
                           ),
+                          boxShadow: AppShadows.level1,
                         ),
-                        child: Icon(
-                          Icons.home_outlined,
-                          size: 40,
-                          color: theme.colorScheme.primary,
+                        child: Image.asset(
+                          'assets/images/logo.png',
+                          fit: BoxFit.cover,
+                          semanticLabel: 'DormDost logo',
                         ),
                       ),
                       const SizedBox(height: AppSpacing.lg),

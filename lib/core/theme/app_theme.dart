@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../motion/soft_page_transitions.dart';
+
 class AppColors {
   static const Color primary = Color(0xFF2E7D32);
   static const Color primaryDark = Color(0xFF1B5E20);
@@ -274,6 +276,20 @@ ThemeData buildAppTheme(Brightness brightness) {
     useMaterial3: true,
     brightness: brightness,
     colorScheme: scheme,
+    // Android, web and the desktop platforms fade every pushed page in with a
+    // small rise. iOS and macOS keep their native transition so the edge
+    // swipe back still works.
+    pageTransitionsTheme: PageTransitionsTheme(
+      builders: {
+        // iOS and macOS keep their platform transition (and edge-swipe
+        // back gesture); the other platforms get the soft fade-and-rise.
+        ...const PageTransitionsTheme().builders,
+        TargetPlatform.android: const SoftPageTransitionsBuilder(),
+        TargetPlatform.fuchsia: const SoftPageTransitionsBuilder(),
+        TargetPlatform.linux: const SoftPageTransitionsBuilder(),
+        TargetPlatform.windows: const SoftPageTransitionsBuilder(),
+      },
+    ),
     // The grouped background of iOS: the cards float on it, so they do not
     // need a border of their own.
     scaffoldBackgroundColor: isDark
@@ -299,6 +315,9 @@ ThemeData buildAppTheme(Brightness brightness) {
         borderRadius: BorderRadius.circular(AppBorderRadius.lg),
       ),
       margin: const EdgeInsets.all(AppSpacing.sm),
+      // The ripple of a card that is tapped stops at the rounded corner
+      // instead of spilling over it.
+      clipBehavior: Clip.antiAlias,
     ),
     elevatedButtonTheme: ElevatedButtonThemeData(
       style: ElevatedButton.styleFrom(
@@ -307,6 +326,18 @@ ThemeData buildAppTheme(Brightness brightness) {
         foregroundColor: scheme.onPrimary,
         disabledBackgroundColor: scheme.onSurface.withValues(alpha: 0.12),
         disabledForegroundColor: scheme.onSurface.withValues(alpha: 0.38),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.lg,
+          vertical: AppSpacing.md,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppBorderRadius.md),
+        ),
+        textStyle: textTheme.labelLarge,
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
         padding: const EdgeInsets.symmetric(
           horizontal: AppSpacing.lg,
           vertical: AppSpacing.md,
@@ -416,6 +447,9 @@ ThemeData buildAppTheme(Brightness brightness) {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: scheme.surface,
       indicatorColor: scheme.primary.withValues(alpha: 0.15),
+      elevation: 0,
+      shadowColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
           return textTheme.labelSmall?.copyWith(color: scheme.primary);
@@ -460,6 +494,12 @@ ThemeData buildAppTheme(Brightness brightness) {
         borderRadius: BorderRadius.circular(AppBorderRadius.md),
       ),
       elevation: 4,
+      insetPadding: const EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        0,
+        AppSpacing.md,
+        AppSpacing.md,
+      ),
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
       backgroundColor: scheme.primary,

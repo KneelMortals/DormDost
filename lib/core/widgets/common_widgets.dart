@@ -3,6 +3,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 
 import '../motion/index.dart';
 import '../theme/app_theme.dart';
+import '../utils/app_haptics.dart';
 import '../utils/validators.dart';
 
 class AppButton extends StatelessWidget {
@@ -67,28 +68,32 @@ class AppButton extends StatelessWidget {
       idleChild: idle,
       foregroundColor: foreground,
       buttonBuilder: (context, content, onPressed) {
+        // A light tap under the finger — the button answers before the
+        // action has even started.
+        final handled = onPressed == null
+            ? null
+            : () {
+                AppHaptics.tap();
+                onPressed();
+              };
         switch (type) {
           case ButtonType.primary:
             return ElevatedButton(
-              onPressed: onPressed,
+              onPressed: handled,
               style: style,
               child: content,
             );
           case ButtonType.secondary:
             return OutlinedButton(
-              onPressed: onPressed,
+              onPressed: handled,
               style: style,
               child: content,
             );
           case ButtonType.text:
-            return TextButton(
-              onPressed: onPressed,
-              style: style,
-              child: content,
-            );
+            return TextButton(onPressed: handled, style: style, child: content);
           case ButtonType.danger:
             return ElevatedButton(
-              onPressed: onPressed,
+              onPressed: handled,
               style:
                   style ??
                   ElevatedButton.styleFrom(
@@ -207,7 +212,7 @@ class InfoDialog {
   }
 }
 
-class AppCard extends StatelessWidget {
+class AppCard extends StatefulWidget {
   final Widget child;
   final EdgeInsetsGeometry? padding;
   final EdgeInsetsGeometry? margin;
@@ -230,28 +235,71 @@ class AppCard extends StatelessWidget {
   });
 
   @override
+  State<AppCard> createState() => _AppCardState();
+}
+
+class _AppCardState extends State<AppCard> {
+  bool _pressed = false;
+
+  void _setPressed(bool value) {
+    if (!mounted || _pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final card = Container(
-      padding: padding ?? const EdgeInsets.all(AppSpacing.md),
-      margin: margin ?? const EdgeInsets.all(AppSpacing.sm),
-      decoration: BoxDecoration(
-        color: color ?? theme.cardColor,
-        borderRadius: borderRadius ?? BorderRadius.circular(AppBorderRadius.lg),
-        boxShadow: shadows ?? AppShadows.level1,
-        border: border ?? Border.all(color: theme.dividerColor),
-      ),
-      child: child,
-    );
+    final radius =
+        widget.borderRadius ?? BorderRadius.circular(AppBorderRadius.lg);
+    final margin = widget.margin ?? const EdgeInsets.all(AppSpacing.sm);
+    final padding = widget.padding ?? const EdgeInsets.all(AppSpacing.md);
+    final shadows = widget.shadows ?? AppShadows.level1;
+    final border = widget.border ?? Border.all(color: theme.dividerColor);
+    final color = widget.color ?? theme.cardColor;
 
-    if (onTap != null) {
-      return InkWell(
-        onTap: onTap,
-        borderRadius: borderRadius ?? BorderRadius.circular(AppBorderRadius.lg),
-        child: card,
+    if (widget.onTap == null) {
+      return Container(
+        padding: padding,
+        margin: margin,
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: radius,
+          boxShadow: shadows,
+          border: border,
+        ),
+        child: widget.child,
       );
     }
-    return card;
+
+    // The ripple needs its own Material **above** the background of the
+    // card: an InkWell which wraps an opaque Container paints its splash
+    // behind that Container and the user never sees it.
+    return AnimatedScale(
+      scale: _pressed && motionAllowed(context) ? 0.985 : 1,
+      duration: quickMotion,
+      curve: softEase,
+      child: Container(
+        margin: margin,
+        decoration: BoxDecoration(borderRadius: radius, boxShadow: shadows),
+        child: Material(
+          color: color,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              AppHaptics.tap();
+              widget.onTap!();
+            },
+            onHighlightChanged: _setPressed,
+            child: Container(
+              padding: padding,
+              decoration: BoxDecoration(borderRadius: radius, border: border),
+              child: widget.child,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -283,11 +331,32 @@ class AppImage extends StatelessWidget {
       return _buildPlaceholder(context);
     }
 
+    // Decode the image at the size it is shown on this screen instead of
+    // at its full camera resolution. A list of full-size room photos used
+    // to take hundreds of megabytes of memory.
+    final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+    final cacheWidth = width != null && width!.isFinite && width! > 0
+        ? (width! * dpr).round()
+        : null;
+    final cacheHeight = height != null && height!.isFinite && height! > 0
+        ? (height! * dpr).round()
+        : null;
+    final animate = motionAllowed(context);
+
     final image = CachedNetworkImage(
       imageUrl: imageUrl!,
       width: width,
       height: height,
       fit: fit,
+      memCacheWidth: cacheWidth,
+      memCacheHeight: cacheHeight,
+      fadeInDuration: animate
+          ? const Duration(milliseconds: 220)
+          : Duration.zero,
+      fadeOutDuration: animate
+          ? const Duration(milliseconds: 120)
+          : Duration.zero,
+      fadeInCurve: softEase,
       placeholder: (context, url) => placeholder ?? _buildPlaceholder(context),
       errorWidget: (context, url, error) => errorWidget ?? _buildError(context),
     );
@@ -359,9 +428,15 @@ class AppAvatar extends StatelessWidget {
     final bgColor = backgroundColor ?? theme.colorScheme.primaryContainer;
 
     if (imageUrl != null && imageUrl!.isNotEmpty) {
+      final dpr = MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0;
+      final cacheSize = (radius * 2 * dpr).round().clamp(1, 4096);
       return CircleAvatar(
         radius: radius,
-        backgroundImage: CachedNetworkImageProvider(imageUrl!),
+        backgroundImage: CachedNetworkImageProvider(
+          imageUrl!,
+          maxWidth: cacheSize,
+          maxHeight: cacheSize,
+        ),
         backgroundColor: bgColor,
       );
     }
@@ -466,7 +541,10 @@ class AppFilterChip extends StatelessWidget {
     return InputChip(
       label: Text(label),
       selected: selected,
-      onSelected: (_) => onTap?.call(),
+      onSelected: (_) {
+        AppHaptics.select();
+        onTap?.call();
+      },
       avatar: avatar,
       selectedColor: theme.colorScheme.primaryContainer,
       checkmarkColor: theme.colorScheme.primary,

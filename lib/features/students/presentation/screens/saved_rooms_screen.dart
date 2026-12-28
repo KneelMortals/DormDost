@@ -24,58 +24,66 @@ class SavedRoomsScreen extends ConsumerWidget {
           ),
         ],
       ),
-      body: roomsAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (error, _) => Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.error_outline,
-                size: 64,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              const Text('Could not load your saved rooms'),
-              const SizedBox(height: AppSpacing.md),
-              TextButton(
-                onPressed: () => ref.invalidate(savedRoomsProvider),
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
+      body: SkeletonCrossfade(
+        loading: roomsAsync.isLoading && !roomsAsync.hasValue,
+        skeleton: const SingleChildScrollView(
+          padding: EdgeInsets.all(AppSpacing.md),
+          child: RoomListSkeleton(count: 4),
         ),
-        data: (rooms) {
-          if (rooms.isEmpty) {
-            return EmptyState(
-              icon: Icons.bookmark_outline,
-              title: 'No Saved Rooms',
-              message: 'Tap the bookmark icon on rooms you like to save them here.',
-              actionLabel: 'Browse Rooms',
-              onAction: () => context.go('/student/search'),
-            );
-          }
+        child: roomsAsync.when(
+          loading: () => const SizedBox.shrink(),
+          error: (error, _) => Center(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 64,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                const Text('Could not load your saved rooms'),
+                const SizedBox(height: AppSpacing.md),
+                TextButton(
+                  onPressed: () => ref.invalidate(savedRoomsProvider),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          ),
+          data: (rooms) {
+            if (rooms.isEmpty) {
+              return EmptyState(
+                icon: Icons.bookmark_outline,
+                title: 'No Saved Rooms',
+                message:
+                    'Tap the bookmark icon on rooms you like to save them here.',
+                actionLabel: 'Browse Rooms',
+                onAction: () => context.go('/student/search'),
+              );
+            }
 
-          return RefreshIndicator(
-            onRefresh: () async {
-              // The indicator has to wait for the **new** data —
-              // `invalidate` returns nothing, so the spinner
-              // disappeared while the list was still loading.
-              final _ = await ref.refresh(savedRoomsProvider.future);
-            },
-            child: ListView.builder(
-              padding: const EdgeInsets.all(AppSpacing.md),
-              itemCount: rooms.length,
-              itemBuilder: (context, index) => Padding(
-                padding: const EdgeInsets.only(bottom: AppSpacing.md),
-                child: RoomCard(
-                  room: rooms[index],
-                  distanceKm: roomDistanceFromUser(rooms[index], location),
+            return RefreshIndicator(
+              onRefresh: () async {
+                // The indicator has to wait for the **new** data —
+                // `invalidate` returns nothing, so the spinner
+                // disappeared while the list was still loading.
+                final _ = await ref.refresh(savedRoomsProvider.future);
+              },
+              child: ListView.builder(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                itemCount: rooms.length,
+                itemBuilder: (context, index) => Padding(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.md),
+                  child: RoomCard(
+                    room: rooms[index],
+                    distanceKm: roomDistanceFromUser(rooms[index], location),
+                  ),
                 ),
               ),
-            ),
-          );
-        },
+            );
+          },
+        ),
       ),
     );
   }

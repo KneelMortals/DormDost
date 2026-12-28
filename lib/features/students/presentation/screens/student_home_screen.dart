@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/index.dart';
 import '../../../../../models/room_model.dart';
 import '../../../../../services/user_location_provider.dart';
+import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../notifications/presentation/widgets/notification_bell.dart';
 import '../../../messaging/presentation/widgets/messages_button.dart';
 import '../providers/student_providers.dart';
@@ -17,6 +18,11 @@ class StudentHomeScreen extends ConsumerWidget {
     final roomsAsync = ref.watch(roomsSearchProvider);
     final location = ref.watch(userLocationProvider);
     final requestsAsync = ref.watch(myJoinRequestsProvider);
+    final profileName = ref
+        .watch(authSessionProvider)
+        .valueOrNull
+        ?.profile
+        ?.name;
 
     // The number of requests that still need something from the student.
     // A request is "open" until it was rejected or cancelled.
@@ -54,6 +60,8 @@ class StudentHomeScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
+            _buildGreeting(context, profileName),
+            const SizedBox(height: AppSpacing.md),
             _buildSearchBar(context),
             const SizedBox(height: AppSpacing.lg),
             _buildSectionHeader(context, 'Quick Filters', () {
@@ -66,33 +74,71 @@ class StudentHomeScreen extends ConsumerWidget {
               context.push('/student/search');
             }),
             const SizedBox(height: AppSpacing.md),
-            roomsAsync.when(
-              loading: () => const _LoadingRow(),
-              error: (error, _) => _ErrorRow(
-                message: 'Could not load rooms',
-                onRetry: () => ref.invalidate(roomsSearchProvider),
-              ),
-              data: (rooms) {
-                if (rooms.isEmpty) {
-                  return const _EmptyRow(
-                    message: 'No rooms have been listed yet. Check back soon.',
-                  );
-                }
-                return _RoomList(
-                  rooms: rooms.take(6).toList(),
-                  location: location,
-                );
-              },
-            ),
+            _buildRoomsSection(context, ref, roomsAsync, location),
           ],
         ),
       ),
     );
   }
 
+  Widget _buildGreeting(BuildContext context, String? name) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          homeGreeting(DateTime.now(), name),
+          style: theme.textTheme.headlineSmall,
+        ),
+        const SizedBox(height: AppSpacing.xs),
+        Text(
+          'Find a room that feels like home.',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRoomsSection(
+    BuildContext context,
+    WidgetRef ref,
+    AsyncValue<List<RoomModel>> roomsAsync,
+    UserLocation? location,
+  ) {
+    final rooms = roomsAsync.valueOrNull;
+    final waiting = roomsAsync.isLoading && rooms == null;
+
+    final Widget content;
+    if (rooms == null) {
+      content = roomsAsync.hasError
+          ? _ErrorRow(
+              message: 'Could not load rooms',
+              onRetry: () => ref.invalidate(roomsSearchProvider),
+            )
+          : const SizedBox.shrink();
+    } else if (rooms.isEmpty) {
+      content = const _EmptyRow(
+        message: 'No rooms have been listed yet. Check back soon.',
+      );
+    } else {
+      content = _RoomList(rooms: rooms.take(6).toList(), location: location);
+    }
+
+    return SkeletonCrossfade(
+      loading: waiting,
+      skeleton: const RoomListSkeleton(count: 3),
+      child: content,
+    );
+  }
+
   Widget _buildSearchBar(BuildContext context) {
     return InkWell(
-      onTap: () => context.push('/student/search'),
+      onTap: () {
+        AppHaptics.tap();
+        context.push('/student/search');
+      },
       borderRadius: BorderRadius.circular(AppBorderRadius.lg),
       child: Container(
         padding: const EdgeInsets.symmetric(
@@ -235,18 +281,6 @@ class _RoomList extends StatelessWidget {
             ),
           )
           .toList(),
-    );
-  }
-}
-
-class _LoadingRow extends StatelessWidget {
-  const _LoadingRow();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(vertical: AppSpacing.xl),
-      child: Center(child: CircularProgressIndicator()),
     );
   }
 }
