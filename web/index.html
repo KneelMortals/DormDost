@@ -57,10 +57,14 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <meta name="apple-mobile-web-app-title" content="DormDost">
-  <link rel="apple-touch-icon" href="icons/Icon-192.png">
-
-  <!-- Favicon -->
-  <link rel="icon" type="image/png" href="favicon.png">
+  <!-- Favicons: explicit DormDost icons on every page; /favicon.ico is a
+       real multi-size icon file rather than the SPA fallback HTML. -->
+  <link rel="icon" href="/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="48x48" href="/icons/Icon-48.png">
+  <link rel="icon" type="image/png" sizes="96x96" href="/icons/Icon-96.png">
+  <link rel="icon" type="image/png" sizes="144x144" href="/icons/Icon-144.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/Icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/Icon-192.png">
 
   <title>DormDost | Student Accommodation and Room Booking</title>
   <link rel="manifest" href="manifest.json">

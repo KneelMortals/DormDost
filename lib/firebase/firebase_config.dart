@@ -57,7 +57,9 @@ class DefaultFirebaseOptions {
   static const FirebaseOptions web = FirebaseOptions(
     apiKey: 'AIzaSyDB_GhneMC3DcwRj52WAhTirNZvvy0yl7M',
     appId: '1:96035616668:web:21b41ac4b3224e4d88fa59',
-    authDomain: 'myfirstapp-fa30f52b.firebaseapp.com',
+    // The custom domain connected to Firebase Hosting serves /__/auth/handler
+    // and makes the Google consent page show "continue to dormdost.com".
+    authDomain: 'dormdost.com',
     messagingSenderId: '96035616668',
     projectId: 'myfirstapp-fa30f52b',
     storageBucket: 'myfirstapp-fa30f52b.firebasestorage.app',

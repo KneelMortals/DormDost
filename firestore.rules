@@ -94,10 +94,18 @@ service cloud.firestore {
     // window is open; every current profile must also have the server-owned
     // cache flag.
     function hasVerifiedPhoneToken() {
+      // 1.0.5 renamed the signed phone claim. Tokens issued before the
+      // rename still carry the old server-signed claim for up to an hour;
+      // accept it during the migration so existing sessions keep working
+      // until their next token refresh.
       return request.auth != null &&
         request.auth.token.get('phone_number', '') != '' &&
-        request.auth.token.get('dormDostVerifiedPhone', '') ==
-        request.auth.token.get('phone_number', '');
+        (
+          request.auth.token.get('dormDostVerifiedPhone', '') ==
+            request.auth.token.get('phone_number', '') ||
+          request.auth.token.get('stayServeVerifiedPhone', '') ==
+            request.auth.token.get('phone_number', '')
+        );
     }
 
     // A live account is one whose registration has completed and which is

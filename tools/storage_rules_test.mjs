@@ -87,6 +87,22 @@ const TOKENS = {
     role: 'owner',
     phone_number: '+919876500014',
   }),
+  // 1.0.5 renamed the claim; tokens minted before the rename still carry the
+  // old server-signed claim until their next refresh.
+  legacyClaimOwner: jwt({
+    sub: 'owner1',
+    user_id: 'owner1',
+    role: 'owner',
+    phone_number: '+919876500001',
+    stayServeVerifiedPhone: '+919876500001',
+  }),
+  legacyClaimMismatch: jwt({
+    sub: 'owner1',
+    user_id: 'owner1',
+    role: 'owner',
+    phone_number: '+919876500001',
+    stayServeVerifiedPhone: '+919876599999',
+  }),
   legacyOwner: tenantToken('legacy-owner1', 'owner', '+919876500013'),
   admin: jwt({
     sub: 'admin1',
@@ -514,6 +530,16 @@ async function main() {
     'a live owner may read another owner photo',
     await get(TOKENS.owner, OTHER_OBJECT),
     true,
+  );
+  check(
+    'a pre-1.0.5 token carrying the legacy verified-phone claim can read a room photo',
+    await get(TOKENS.legacyClaimOwner, OWN_OBJECT),
+    true,
+  );
+  check(
+    'a legacy verified-phone claim for a different number is denied',
+    await get(TOKENS.legacyClaimMismatch, OWN_OBJECT),
+    false,
   );
   check(
     'a student without a verified phone may not read a room photo',

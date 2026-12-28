@@ -42,6 +42,53 @@ const pricing = read(path.join('pricing', 'index.html'));
 const refundPolicy = read(path.join('refund-policy', 'index.html'));
 const sampleInvoice = read(path.join('sample-invoice', 'index.html'));
 
+// Every public page must point at the DormDost favicon set. Search engines and
+// browsers request /favicon.ico directly, so it has to be a real icon file and
+// not fall through to the SPA's index.html rewrite.
+for (const [file, content] of [
+  ['index.html', index],
+  ['home/index.html', landing],
+  ['about/index.html', about],
+  ['contact/index.html', contact],
+  ['pricing/index.html', pricing],
+  ['privacy-policy/index.html', privacy],
+  ['refund-policy/index.html', refundPolicy],
+  ['sample-invoice/index.html', sampleInvoice],
+  ['terms/index.html', terms],
+]) {
+  requireText(
+    content,
+    'rel="icon" href="/favicon.ico"',
+    `${file} favicon.ico link`,
+  );
+  requireText(
+    content,
+    'rel="icon" type="image/png" sizes="192x192" href="/icons/Icon-192.png"',
+    `${file} 192px favicon link`,
+  );
+}
+for (const asset of [
+  'favicon.ico',
+  'favicon.png',
+  'icons/Icon-48.png',
+  'icons/Icon-96.png',
+  'icons/Icon-144.png',
+  'icons/Icon-192.png',
+  'icons/Icon-512.png',
+]) {
+  const absolute = path.join(outputDirectory, asset);
+  if (!fs.existsSync(absolute)) {
+    failures.push(`Missing build output: ${asset}`);
+  }
+}
+const faviconIcoPath = path.join(outputDirectory, 'favicon.ico');
+if (fs.existsSync(faviconIcoPath)) {
+  const ico = fs.readFileSync(faviconIcoPath);
+  if (ico.length < 4 || ico[0] !== 0 || ico[1] !== 0 || ico[2] !== 1 || ico[3] !== 0) {
+    failures.push('favicon.ico is not a valid icon file');
+  }
+}
+
 const sitemapMatch = robots.match(/^Sitemap:\s+(\S+)\s*$/m);
 if (!sitemapMatch) {
   failures.push('robots.txt does not declare an absolute sitemap URL');
@@ -238,6 +285,25 @@ if (baseUrl) {
         `${requestPath} is missing the configured one-hour cache header`,
       );
     }
+  }
+
+  const faviconResponse = await fetch(new URL('/favicon.ico', baseUrl));
+  const faviconContentType = faviconResponse.headers.get('content-type') ?? '';
+  const faviconBytes = Buffer.from(await faviconResponse.arrayBuffer());
+  if (!faviconResponse.ok) {
+    failures.push(`/favicon.ico returned HTTP ${faviconResponse.status}`);
+  }
+  if (/text\/html/.test(faviconContentType)) {
+    failures.push('/favicon.ico is being rewritten to the SPA index.html');
+  }
+  if (
+    faviconBytes.length < 4 ||
+    faviconBytes[0] !== 0 ||
+    faviconBytes[1] !== 0 ||
+    faviconBytes[2] !== 1 ||
+    faviconBytes[3] !== 0
+  ) {
+    failures.push('/favicon.ico did not serve a valid icon file');
   }
 }
 

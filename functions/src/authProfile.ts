@@ -11,7 +11,9 @@ import {
   LEGACY_EMAIL_PROOF_SOURCE,
 } from './authIdentity';
 import { recordPhoneVerificationProof } from './phoneVerification';
+import { publishLatestRoleClaims } from './roleClaims';
 import {
+  claimedVerifiedPhone,
   readPhoneVerificationProof,
   verifiedPhoneForUser,
 } from './verifiedPhone';
@@ -1017,6 +1019,25 @@ export const syncAuthProfile = callableHttps.onCall(async (_data, context) => {
     const verifiedPhone =
       recordedPhone || verifiedPhoneForUser(firebaseUser, proofPhone);
     identity = firebaseIdentityFromAuthUser(firebaseUser, verifiedPhone);
+
+    // Repair accounts whose Auth claims still use the pre-1.0.5 phone-claim
+    // name. The durable proof may already exist while the signed projection
+    // does not, and a Google/password session cannot refresh the projection
+    // through `recordPhoneVerificationProof` alone. Publishing here makes the
+    // token refresh in the client pick up the new claim immediately.
+    if (
+      verifiedPhone &&
+      claimedVerifiedPhone(firebaseUser) !== verifiedPhone
+    ) {
+      try {
+        await publishLatestRoleClaims(uid);
+      } catch (publishError) {
+        console.error(
+          `Could not publish the verified-phone claim of ${uid}:`,
+          publishError,
+        );
+      }
+    }
   } catch (error) {
     const code = String((error as { code?: unknown })?.code || '').trim();
     console.error('Could not read the live Firebase Auth identity:', error);

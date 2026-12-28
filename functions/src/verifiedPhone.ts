@@ -21,6 +21,15 @@ const db = firestore.getFirestore();
 export const VERIFIED_PHONE_CLAIM = 'dormDostVerifiedPhone';
 
 /**
+ * The pre-1.0.5 name of the signed phone claim.
+ *
+ * Existing Auth accounts still carried this claim after the rebrand. It is
+ * read only as a migration source so `publishLatestRoleClaims` can promote it
+ * to [VERIFIED_PHONE_CLAIM] on the next publication; it is never written.
+ */
+export const LEGACY_VERIFIED_PHONE_CLAIM = 'stayServeVerifiedPhone';
+
+/**
  * The server-only durable proof collection.
  *
  * One document per account records that the account completed Firebase's
@@ -120,8 +129,15 @@ export function verifiedPhoneForUser(
   const claimed = claimedVerifiedPhone(user);
   if (claimed) return claimed;
   const live = String(user?.phoneNumber || '').trim();
+  if (!live) return '';
+  const legacyClaim = String(
+    (user?.customClaims as Record<string, unknown> | null | undefined)?.[
+      LEGACY_VERIFIED_PHONE_CLAIM
+    ] || '',
+  ).trim();
+  if (legacyClaim === live) return live;
   const proof = String(proofPhone || '').trim();
-  return live && proof === live ? live : '';
+  return proof === live ? live : '';
 }
 
 /** The durable proof document of one account. */

@@ -28,10 +28,7 @@ void main() {
     );
     expect(DefaultFirebaseOptions.web.messagingSenderId, '96035616668');
     expect(DefaultFirebaseOptions.web.projectId, 'myfirstapp-fa30f52b');
-    expect(
-      DefaultFirebaseOptions.web.authDomain,
-      'myfirstapp-fa30f52b.firebaseapp.com',
-    );
+    expect(DefaultFirebaseOptions.web.authDomain, 'dormdost.com');
     expect(
       DefaultFirebaseOptions.web.storageBucket,
       'myfirstapp-fa30f52b.firebasestorage.app',

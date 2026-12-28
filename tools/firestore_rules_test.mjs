@@ -73,6 +73,22 @@ const TOKENS = {
   // A number which an administrator attached with the Admin SDK carries the
   // phone attribute but no server-issued proof.
   adminProvisionedPhone: jwt({ sub: 'admin-provisioned', user_id: 'admin-provisioned', role: 'student', phone_number: '+919876500013' }),
+  // 1.0.5 renamed the claim; tokens minted before the rename still carry the
+  // old server-signed claim until their next refresh.
+  legacyClaimStudent: jwt({
+    sub: 'student1',
+    user_id: 'student1',
+    role: 'student',
+    phone_number: '+919876500001',
+    stayServeVerifiedPhone: '+919876500001',
+  }),
+  legacyClaimMismatch: jwt({
+    sub: 'student1',
+    user_id: 'student1',
+    role: 'student',
+    phone_number: '+919876500001',
+    stayServeVerifiedPhone: '+919876599999',
+  }),
   legacy: tenantToken('legacy1', 'student', '+919876500012'),
 };
 
@@ -1207,6 +1223,16 @@ async function main() {
     'a live student can still list the rooms collection',
     await call(TOKENS.student, 'GET', '/rooms'),
     true,
+  );
+  check(
+    'a pre-1.0.5 token carrying the legacy verified-phone claim can read rooms',
+    await call(TOKENS.legacyClaimStudent, 'GET', '/rooms/room1'),
+    true,
+  );
+  check(
+    'a legacy verified-phone claim for a different number is denied',
+    await call(TOKENS.legacyClaimMismatch, 'GET', '/rooms/room1'),
+    false,
   );
   check(
     'a signed-in stranger cannot edit another owner room',
