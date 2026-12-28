@@ -1,39 +1,38 @@
 # DormDost domain and Google Search readiness
 
-Last reviewed: **2026-12-27**
+Last reviewed: **2026-12-28**
 
-This document records the non-production domain and search readiness work for
-DormDost. It does **not** authorize a production deployment or a registrar
-DNS change.
+This document records the domain and search readiness work for DormDost.
 
 ## Current state
 
 - Firebase project: `myfirstapp-fa30f52b` (immutable project ID)
 - Firebase Hosting site: `myfirstapp-fa30f52b` (immutable default site ID)
-- Current public Hosting origin: `https://myfirstapp-fa30f52b.web.app`
-- Planned custom domains:
-  - `dormdost.com` — canonical host;
-  - `www.dormdost.com` — permanent redirect to `dormdost.com`.
-- Selected target domain: **`dormdost.com`**
-- Domain purchase status: **not registered yet**; RDAP returned no
-  registration for `dormdost.com`, `dormdost.in` and `dormdost.co.in` on
-  2026-12-27. Availability can change, so re-check at checkout.
-- Remote readiness of both Hosting mappings: **waiting for DNS**
-  (`OWNERSHIP_MISSING`, `HOST_UNHOSTED`, `CERT_VALIDATING`)
-- Checked-in canonical origin: `https://myfirstapp-fa30f52b.web.app`
-- Production deployment performed during this work: **none**
+- Public custom domains:
+  - `https://dormdost.com` — canonical host, **live**;
+  - `https://www.dormdost.com` — 301 redirect to `dormdost.com`, **live**.
+- Legacy Hosting origins: `https://myfirstapp-fa30f52b.web.app` and
+  `https://myfirstapp-fa30f52b.firebaseapp.com` (same site, kept as fallback
+  and in Storage CORS for existing web clients).
+- Domain: `dormdost.com` bought from Cloudflare on 2026-12-28; nameservers
+  `burt.ns.cloudflare.com` / `ariella.ns.cloudflare.com`. Firebase DNS
+  ownership, Host routing and TLS certificate are **active** for both hosts,
+  and Cloudflare Email Routing forwards `support@dormdost.com` to the owner's
+  Gmail (tested).
+- Checked-in canonical origin: `https://dormdost.com` (aligned in commit
+  `916094f`; `storage.cors.json` also allows it and the policy was applied to
+  the production bucket).
+- Public pages deployed 2026-12-28: `/home/`, `/about/`, `/contact/`,
+  `/pricing/`, `/refund-policy/`, `/sample-invoice/`, `/terms/`,
+  `/privacy-policy/`, `robots.txt`, `sitemap.xml`, favicon/icons/manifest.
+  **Use `https://dormdost.com/home/` as the public website URL** for gateway
+  submissions. The root `/` still serves the old production 1.0.4 Flutter
+  app shell (`noindex, follow`) until the 1.0.5 web launch; the new 1.0.5 web
+  build and Functions/rules were not deployed in this change.
 
-The checked-in canonical origin deliberately points to the domain that is
-actually attached and serving on Hosting today. Do not point canonical
-metadata, the sitemap, or the robots sitemap directive at a candidate domain
-until that domain is registered, connected and its managed TLS certificate is
-active.
-
-The Firebase-side attachment is separate from registrar DNS. Once the domain
-is registered, the owner must apply the exact records which
-`npm run domain:status` prints. Until Firebase reports `OWNERSHIP_ACTIVE`,
-`HOST_ACTIVE` and `CERT_ACTIVE`, the custom domain cannot serve traffic and
-the alignment helper refuses to rewrite the checked-in URLs.
+The checked-in canonical origin now points to the live, connected custom
+domain. The original readiness plan and commands below are retained for
+reference; `npm run domain:status` remains the source of truth.
 
 ## Implemented technical readiness
 

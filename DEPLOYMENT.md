@@ -62,15 +62,19 @@ The published web app lives on **Firebase Hosting**:
 
 | What | Value |
 |---|---|
-| the site | `https://myfirstapp-fa30f52b.web.app` |
+| the site | `https://dormdost.com` (canonical; legacy `https://myfirstapp-fa30f52b.web.app` serves the same Hosting site) |
 | the folder which is uploaded | `build/web` — the output of `flutter build web` |
 | the rewrite | every unknown path goes to `/index.html` (the single page application) |
 | the functions | `functions/` — the same backend which the app uses |
-| the custom domain | `dormdost.com` and `www.dormdost.com` |
+| the custom domain | `dormdost.com` and `www.dormdost.com` (attached and live since 2026-12-28) |
 
 The custom domain is attached to **Hosting** and **not** to App Hosting (see
-below). Its DNS records are still missing — the owner has to add them at the
-registrar, see section 9.
+below). Its Cloudflare DNS records and managed TLS are active, `www` redirects
+to `dormdost.com`, and `support@dormdost.com` forwards to the owner's Gmail
+through Cloudflare Email Routing. Public static pages (`/home/`, `/about/`,
+`/contact/`, `/pricing/`, `/refund-policy/`, `/sample-invoice/`, `/terms/`,
+`/privacy-policy/`) are live; the root `/` remains the Flutter app shell. See
+`docs/DOMAIN_AND_SEARCH_READINESS.md`.
 
 #### The legacy App Hosting backends were deleted
 
