@@ -20,4 +20,4 @@ Disallow: /invoice/
 Disallow: /notifications
 Disallow: /room/
 
-Sitemap: https://myfirstapp-fa30f52b.web.app/sitemap.xml
+Sitemap: https://dormdost.com/sitemap.xml

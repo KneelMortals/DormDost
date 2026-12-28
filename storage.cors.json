@@ -4,9 +4,13 @@
       "https://myfirstapp-fa30f52b.web.app",
       "https://myfirstapp-fa30f52b.firebaseapp.com",
       "http://localhost:8080",
-      "http://127.0.0.1:8080"
+      "http://127.0.0.1:8080",
+      "https://dormdost.com"
     ],
-    "method": ["GET", "HEAD"],
+    "method": [
+      "GET",
+      "HEAD"
+    ],
     "responseHeader": [
       "Content-Type",
       "Content-Encoding",
