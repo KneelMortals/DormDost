@@ -22,13 +22,15 @@ This document records the domain and search readiness work for DormDost.
 - Checked-in canonical origin: `https://dormdost.com` (aligned in commit
   `916094f`; `storage.cors.json` also allows it and the policy was applied to
   the production bucket).
-- Public pages deployed 2026-12-28: `/home/`, `/about/`, `/contact/`,
+- Public pages live 2026-12-28: `/home/`, `/about/`, `/contact/`,
   `/pricing/`, `/refund-policy/`, `/sample-invoice/`, `/terms/`,
   `/privacy-policy/`, `robots.txt`, `sitemap.xml`, favicon/icons/manifest.
-  **Use `https://dormdost.com/home/` as the public website URL** for gateway
-  submissions. The root `/` still serves the old production 1.0.4 Flutter
-  app shell (`noindex, follow`) until the 1.0.5 web launch; the new 1.0.5 web
-  build and Functions/rules were not deployed in this change.
+  The root `/` now serves the DormDost 1.0.5 Flutter web app
+  (`version.json` 1.0.5+6; `main.dart.js` SHA-256 `221e504b…`), and the 1.0.5
+  Functions/rules/Hosting were deployed with the forced update to 1.0.5
+  active. **Use `https://dormdost.com/home/` as the website URL** for gateway
+  submissions (static public landing + compliance pages; never an app route
+  such as `/#/student/home`).
 
 The checked-in canonical origin now points to the live, connected custom
 domain. The original readiness plan and commands below are retained for

@@ -48,13 +48,14 @@ in the repository:
 - callable metadata envelope: `__dormdost` only
 
 Those identifier changes are intentionally breaking for pre-rebrand builds and
-existing auth metadata. Do not deploy this Functions/rules code while 1.0.4
-clients still have to be served unchanged: release 1.0.5 and the gated backend
-together, expect existing sessions to republish their claims or re-verify, and
-treat a pre-rebrand install as a separate app. The previous pre-rebrand
-Android/iOS Firebase app registrations are retained in the project only while
-production stays on 1.0.4; delete them after 1.0.5 is live and no older client
-is supported.
+existing auth metadata. They were deployed together with 1.0.5 on 2026-12-28
+(the 1.0.5 release was published first, then Functions/rules/Hosting, then the
+forced update to 1.0.5 was activated), so 1.0.4 and older clients are rejected
+by the server gate and asked to update; existing sessions republish their
+claims or re-verify, and a pre-rebrand install is treated as a separate app.
+The previous pre-rebrand Android/iOS Firebase app registrations are now kept
+only for historical releases / legacy `stayserve.co.in` Hosting domains and
+can be deleted once those are removed.
 
 ### 2.1 The web app is served by Firebase Hosting
 
@@ -344,21 +345,21 @@ crashing or locking users out. If `update_url_android` or `update_url_ios`
 is empty, the app shows a message naming the right store and does **not**
 open the other platform's link.
 
-**Active production setting (2026-12-25):** `min_app_version=1.0.4`,
-`latest_version=1.0.4`, `force_update=true`,
+**Active production setting (2026-12-28):** `min_app_version=1.0.5`,
+`latest_version=1.0.5`, `force_update=true`,
 `update_url_android=https://github.com/KneelMortals/DormDost/releases/latest`
 (the GitHub release page — switch it to the Play Store URL once that listing
 exists), `update_url_ios` empty until an iOS build is distributed, and
-`MIN_APP_VERSION=1.0.4` in `functions/.env`. The 1.0.4 client passes both
-gates; 1.0.3 and older clients get the forced-update dialog and their
+`MIN_APP_VERSION=1.0.5` in `functions/.env`. The 1.0.5 client passes both
+gates; 1.0.4 and older clients get the forced-update dialog and their
 callables are rejected with `failed-precondition`.
 
 **Turn a forced update on (client-side gate):**
 
 1. Publish the new release first — users must have somewhere to download it.
 2. Edit Firebase Console → Remote Config (or `remoteconfig.json` and
-   `firebase deploy --only remoteconfig`). Use **plain `1.0.4`**, not
-   `v1.0.4` and not `1.0.4+5`.
+   `firebase deploy --only remoteconfig`). Use a **plain dotted version**
+   such as `1.0.5`, not `v1.0.5` and not `1.0.5+6`.
 3. Set `min_app_version` to the new version, `force_update` to `true`,
    fill `update_url_android` (and `update_url_ios` once the iOS listing
    exists), and update `update_message`.
@@ -377,7 +378,7 @@ redeploy the functions:
 
 ```dotenv
 # functions/.env — only after the new version is downloadable
-MIN_APP_VERSION=1.0.4
+MIN_APP_VERSION=1.0.5
 ```
 
 Older versions — and raw callers with no version metadata — then receive
@@ -1203,16 +1204,16 @@ holds nothing else:
 ```bash
 cd build/app/outputs/flutter-apk
 rm -f ./*.sha1
-mv app-arm64-v8a-release.apk DormDost-1.0.4-arm64-v8a.apk
-mv app-armeabi-v7a-release.apk DormDost-1.0.4-armeabi-v7a.apk
-mv app-x86_64-release.apk DormDost-1.0.4-x86_64.apk
+mv app-arm64-v8a-release.apk DormDost-1.0.5-arm64-v8a.apk
+mv app-armeabi-v7a-release.apk DormDost-1.0.5-armeabi-v7a.apk
+mv app-x86_64-release.apk DormDost-1.0.5-x86_64.apk
 ```
 
 | File | Size | For |
 |---|---|---|
-| `DormDost-1.0.4-arm64-v8a.apk` | 27.4 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
-| `DormDost-1.0.4-armeabi-v7a.apk` | 25.8 MB | old phones (before ~2017) |
-| `DormDost-1.0.4-x86_64.apk` | 28.8 MB | only the Android emulator on a computer with an Intel/AMD processor |
+| `DormDost-1.0.5-arm64-v8a.apk` | 27.5 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
+| `DormDost-1.0.5-armeabi-v7a.apk` | 25.9 MB | old phones (before ~2017) |
+| `DormDost-1.0.5-x86_64.apk` | 29.0 MB | only the Android emulator on a computer with an Intel/AMD processor |
 
 Every one of them is below the limit of **40 MB per device**. A **universal**
 APK (one file for every processor) would be about 70 MB — it carries the
@@ -1223,7 +1224,7 @@ runs only its own part, so the space it takes on the phone is the same.
 phone: it is the file for Google Play (the Play Console splits it into the
 right file for every phone itself).
 
-The package name is `com.dormdost.dormdost`, the version is `1.0.4+5`, and
+The package name is `com.dormdost.dormdost`, the version is `1.0.5+6`, and
 the name on the home screen is **DormDost**.
 
 The application id is now `com.dormdost.dormdost`, so a phone with a
@@ -2251,23 +2252,14 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
     ours: it becomes `dormdost.com` as soon as the own address points to
     Firebase and `lib/firebase/firebase_config.dart` uses it. §7.5 ("The
     Google page shows …") lists the two ways and what they need.
-17. **The DNS records of the custom domain are missing.** The domains
-    `dormdost.com` and `www.dormdost.com` are attached to Firebase
-    Hosting, but the registrar still serves the old records, so the names do
-    not reach Firebase (`dnsStatus: DNS_MISSING`,
-    `ownershipState: OWNERSHIP_MISSING`). The owner has to add these two
-    records at the registrar:
-
-    | Type | Name | Value |
-    |---|---|---|
-    | A | `dormdost.com` | `199.36.158.100` |
-    | TXT | `dormdost.com` | `hosting-site=myfirstapp-fa30f52b` |
-
-    The TXT record proves the ownership of the domain to Firebase. Without
-    it the certificate for the domain is not issued and the address stays
-    `HOST_UNHOSTED`. Both names are then served by the same Hosting site,
-    and `lib/firebase/firebase_config.dart` has to use the own address as
-    the `authDomain` instead of `myfirstapp-fa30f52b.firebaseapp.com`.
+17. **Custom-domain DNS is live (resolved 2026-12-28).** The records
+    `A dormdost.com → 199.36.158.100`, `TXT dormdost.com →
+    hosting-site=myfirstapp-fa30f52b`, `CNAME www → myfirstapp-fa30f52b.web.app`
+    and both `_acme-challenge` TXT records are live in Cloudflare DNS
+    (DNS-only); Firebase reports ownership, Hosting and TLS active for both
+    hosts and `www` redirects to the apex. `lib/firebase/firebase_config.dart`
+    still uses `myfirstapp-fa30f52b.firebaseapp.com` as `authDomain`;
+    switching it to `dormdost.com` is an optional follow-up.
 18. **No Apple Development Team is selected in the Xcode project.** The
     project has `CODE_SIGN_STYLE = Automatic`, but no `DEVELOPMENT_TEAM`,
     so a local release build stops with *"Building a deployable iOS app
