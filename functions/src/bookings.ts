@@ -260,24 +260,63 @@ export async function addBookingActivation(
   // admin may have marked the invoice as paid after the activation. A
   // missing invoice for a legacy active request is left alone; a later
   // repair/migration can create it without changing the booking state.
+  //
+  // The platform fee is settled before the booking is activated: a verified
+  // activation (a captured Razorpay payment or a waived 0% fee) writes the
+  // invoice as **paid** immediately, so the owner never has to wait for an
+  // admin to mark it paid. Only a legacy/non-paid activation leaves the
+  // invoice pending.
   // -----------------------------------------------------------------------
+  const paymentSettled =
+    options.advancePaymentStatus === 'verified' &&
+    (options.advancePaid === true ||
+      options.advancePaymentMethod === 'waived');
   if (!wasAlreadyActive && (!invoice || !invoice.exists)) {
+    const waived = options.advancePaymentMethod === 'waived';
+    const invoiceData: Record<string, any> = {
+      invoiceId,
+      roomId: request.roomId,
+      ownerId: request.ownerId,
+      tenantId: request.studentId,
+      joinRequestId: request.requestId,
+      monthlyRent: request.monthlyRentAtJoin,
+      commissionPercentage: options.commissionPercentage,
+      commissionAmount,
+      status: paymentSettled ? 'paid' : 'pending',
+      createdAt: firestore.FieldValue.serverTimestamp(),
+      updatedAt: firestore.FieldValue.serverTimestamp(),
+    };
+    if (paymentSettled) {
+      invoiceData.paidAt =
+        options.paidAt ?? firestore.FieldValue.serverTimestamp();
+      invoiceData.paymentReference =
+        options.advancePaymentReference ?? (waived ? 'waived' : null);
+      invoiceData.paymentMethod = options.advancePaymentMethod ?? null;
+      invoiceData.upiTransactionId = options.advanceUpiTransactionId ?? null;
+    }
     writer.set(
       db.collection('commissionInvoices').doc(invoiceId),
-      {
-        invoiceId,
-        roomId: request.roomId,
-        ownerId: request.ownerId,
-        tenantId: request.studentId,
-        joinRequestId: request.requestId,
-        monthlyRent: request.monthlyRentAtJoin,
-        commissionPercentage: options.commissionPercentage,
-        commissionAmount,
-        status: 'pending',
-        createdAt: firestore.FieldValue.serverTimestamp(),
-        updatedAt: firestore.FieldValue.serverTimestamp(),
-      },
+      invoiceData,
     );
+  } else if (
+    !wasAlreadyActive &&
+    paymentSettled &&
+    invoice &&
+    invoice.exists &&
+    String(invoice.get('status') || '') === 'pending'
+  ) {
+    // A legacy pending invoice for a booking which is being paid now is
+    // upgraded in the same transaction instead of staying pending forever.
+    const waived = options.advancePaymentMethod === 'waived';
+    writer.update(db.collection('commissionInvoices').doc(invoiceId), {
+      status: 'paid',
+      paidAt: options.paidAt ?? firestore.FieldValue.serverTimestamp(),
+      paymentReference:
+        options.advancePaymentReference ?? (waived ? 'waived' : null),
+      paymentMethod: options.advancePaymentMethod ?? null,
+      upiTransactionId: options.advanceUpiTransactionId ?? null,
+      updatedAt: firestore.FieldValue.serverTimestamp(),
+    });
   }
 
   // -----------------------------------------------------------------------

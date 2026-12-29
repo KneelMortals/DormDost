@@ -20,16 +20,28 @@ export async function startMockRazorpay() {
   const state = {
     orders: new Map(),
     payments: new Map(),
+    paymentLinks: new Map(),
     refundsByKey: new Map(),
     orderRequests: [],
     paymentFetchRequests: [],
+    paymentLinkRequests: [],
+    paymentLinkFetchRequests: [],
+    paymentLinkCancelRequests: [],
     captureRequests: [],
     refundAttempts: [],
-    failureQueues: { order: [], payment: [], capture: [], refund: [] },
+    failureQueues: {
+      order: [],
+      payment: [],
+      capture: [],
+      refund: [],
+      paymentLink: [],
+      paymentLinkFetch: [],
+    },
     orderTransforms: [],
     nextOrder: 1,
     nextPayment: 1,
     nextRefund: 1,
+    nextPaymentLink: 1,
   };
 
   const expectedAuth =
@@ -96,7 +108,117 @@ export async function startMockRazorpay() {
         return send(res, 200, order);
       }
 
-      let match = url.pathname.match(/^\/payments\/([^/]+)$/);
+      let match = url.pathname.match(/^\/orders\/([^/]+)$/);
+      if (match && method === 'GET') {
+        const orderId = decodeURIComponent(match[1]);
+        const order = state.orders.get(orderId);
+        if (!order) {
+          return send(res, 404, {
+            error: {
+              code: 'BAD_REQUEST_ERROR',
+              description: 'The order id does not exist',
+            },
+          });
+        }
+        return send(res, 200, order);
+      }
+
+      if (method === 'POST' && url.pathname === '/payment_links') {
+        const body = raw ? JSON.parse(raw) : {};
+        state.paymentLinkRequests.push(body);
+        const failure = takeFailure('paymentLink');
+        if (failure) return fail(res, failure);
+        const now = Math.floor(Date.now() / 1000);
+        if (
+          !Number.isInteger(body.amount) ||
+          body.amount <= 0 ||
+          String(body.currency || '').toUpperCase() !== 'INR' ||
+          !body.reference_id ||
+          typeof body.reference_id !== 'string' ||
+          body.reference_id.length > 40 ||
+          !Number.isFinite(Number(body.expire_by)) ||
+          Number(body.expire_by) < now + 900
+        ) {
+          return send(res, 400, {
+            error: {
+              code: 'BAD_REQUEST_ERROR',
+              description: 'Invalid payment link request',
+            },
+          });
+        }
+        const id = `plink_MOCK${String(state.nextPaymentLink++).padStart(6, '0')}`;
+        const link = {
+          id,
+          entity: 'payment_link',
+          amount: body.amount,
+          amount_paid: 0,
+          currency: body.currency,
+          status: 'created',
+          reference_id: body.reference_id,
+          short_url: `https://rzp.io/rzp/${id.slice(-8)}`,
+          description: body.description || '',
+          expire_by: Number(body.expire_by),
+          expired_at: 0,
+          cancelled_at: 0,
+          created_at: now,
+          customer: body.customer || {},
+          notes: body.notes || {},
+          notify: body.notify || { sms: false, email: false },
+          reminder_enable: body.reminder_enable === true,
+          accept_partial: body.accept_partial === true,
+          order_id: null,
+          payments: null,
+          upi_link: body.upi_link || false,
+        };
+        state.paymentLinks.set(id, link);
+        return send(res, 200, link);
+      }
+
+      match = url.pathname.match(/^\/payment_links\/([^/]+)\/cancel$/);
+      if (match && method === 'POST') {
+        const linkId = decodeURIComponent(match[1]);
+        state.paymentLinkCancelRequests.push(linkId);
+        const link = state.paymentLinks.get(linkId);
+        if (!link) {
+          return send(res, 404, {
+            error: {
+              code: 'BAD_REQUEST_ERROR',
+              description: 'The payment link id does not exist',
+            },
+          });
+        }
+        if (link.status !== 'created') {
+          return send(res, 400, {
+            error: {
+              code: 'BAD_REQUEST_ERROR',
+              description: 'Only links in created status can be cancelled',
+            },
+          });
+        }
+        link.status = 'cancelled';
+        link.cancelled_at = Math.floor(Date.now() / 1000);
+        return send(res, 200, link);
+      }
+
+      match = url.pathname.match(/^\/payment_links\/([^/]+)$/);
+      if (match && method === 'GET') {
+        const linkId = decodeURIComponent(match[1]);
+        state.paymentLinkFetchRequests.push(linkId);
+        const failure = takeFailure('paymentLinkFetch');
+        if (failure) return fail(res, failure);
+        const link = state.paymentLinks.get(linkId);
+        if (!link) {
+          return send(res, 404, {
+            error: {
+              code: 'BAD_REQUEST_ERROR',
+              description: 'The payment link id does not exist',
+            },
+          });
+        }
+        return send(res, 200, link);
+      }
+
+      match = url.pathname.match(/^\/payments\/([^/]+)$/);
       if (match && method === 'GET') {
         const paymentId = decodeURIComponent(match[1]);
         state.paymentFetchRequests.push(paymentId);
@@ -227,9 +349,13 @@ export async function startMockRazorpay() {
   function reset() {
     state.orders.clear();
     state.payments.clear();
+    state.paymentLinks.clear();
     state.refundsByKey.clear();
     state.orderRequests.length = 0;
     state.paymentFetchRequests.length = 0;
+    state.paymentLinkRequests.length = 0;
+    state.paymentLinkFetchRequests.length = 0;
+    state.paymentLinkCancelRequests.length = 0;
     state.captureRequests.length = 0;
     state.refundAttempts.length = 0;
     for (const queue of Object.values(state.failureQueues)) queue.length = 0;
@@ -237,6 +363,7 @@ export async function startMockRazorpay() {
     state.nextOrder = 1;
     state.nextPayment = 1;
     state.nextRefund = 1;
+    state.nextPaymentLink = 1;
   }
 
   function issuePayment({ orderId, id, amount, status = 'captured', method = 'upi' }) {
@@ -259,6 +386,71 @@ export async function startMockRazorpay() {
     };
     state.payments.set(paymentId, record);
     return record;
+  }
+
+  function payPaymentLink(linkId, options = {}) {
+    const link = state.paymentLinks.get(linkId);
+    if (!link) throw new Error(`Unknown mock payment link ${linkId}`);
+    if (link.status === 'cancelled' || link.status === 'expired') {
+      throw new Error(`Mock payment link ${linkId} is ${link.status}`);
+    }
+    const amount = options.amount !== undefined ? options.amount : link.amount;
+    const now = Math.floor(Date.now() / 1000);
+    let orderId = link.order_id;
+    let order = orderId ? state.orders.get(orderId) : null;
+    if (!order) {
+      orderId =
+        options.orderId ||
+        `order_MOCKLINK${String(state.nextOrder++).padStart(4, '0')}`;
+      order = {
+        id: orderId,
+        entity: 'order',
+        amount,
+        amount_paid: amount,
+        amount_due: 0,
+        currency: link.currency,
+        receipt: link.reference_id,
+        status: 'paid',
+        attempts: 1,
+        notes: link.notes || {},
+        created_at: now,
+        product_type: 'payment_link_v2',
+      };
+      state.orders.set(orderId, order);
+    }
+    const payment = issuePayment({
+      orderId,
+      id: options.id,
+      amount,
+      status: options.status || 'captured',
+      method: options.method || 'upi',
+    });
+    payment.notes = link.notes || {};
+    const linkPayment = {
+      amount,
+      created_at: now,
+      method: payment.method,
+      payment_id: payment.id,
+      status: payment.status,
+    };
+    link.payments = Array.isArray(link.payments)
+      ? link.payments.concat([linkPayment])
+      : [linkPayment];
+    link.amount_paid = Number(link.amount_paid || 0) + amount;
+    link.status = 'paid';
+    link.order_id = orderId;
+    link.paid_at = now;
+    return { link, order, payment };
+  }
+
+  function expirePaymentLink(linkId) {
+    const link = state.paymentLinks.get(linkId);
+    if (!link) throw new Error(`Unknown mock payment link ${linkId}`);
+    if (link.status === 'created') {
+      link.status = 'expired';
+      link.expired_at = Math.floor(Date.now() / 1000);
+    }
+    return link;
   }
 
   function signCheckout(orderId, paymentId) {
@@ -294,6 +486,8 @@ export async function startMockRazorpay() {
     baseUrl,
     reset,
     issuePayment,
+    payPaymentLink,
+    expirePaymentLink,
     signCheckout,
     signWebhook,
     queueFailure,

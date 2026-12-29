@@ -331,9 +331,12 @@ export {
 // signature verification, webhook settlement and automatic refunds).
 export {
   createRazorpayOrder,
+  createRazorpayPaymentLink,
+  checkRazorpayPaymentLink,
   verifyRazorpayPayment,
   razorpayWebhook,
   retryPendingRazorpayRefunds,
+  reconcileRazorpayPaymentLinks,
 } from './payments';
 
 // Booking requests and client notifications.

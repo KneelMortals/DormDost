@@ -3070,6 +3070,43 @@ async function main() {
     await call(TOKENS.student, 'DELETE', '/razorpayOrders/order_client'),
     false,
   );
+  // Razorpay payment links (used for the QR payment option) are server-only:
+  // no client or administrator may read or write the collection directly.
+  check(
+    'a student cannot create a Razorpay payment link',
+    await create(TOKENS.student, 'razorpayPaymentLinks', 'plink_client', {
+      linkId: string('plink_client'),
+      requestId: string('JRQ-TEST-1'),
+    }),
+    false,
+  );
+  check(
+    'an owner cannot read a Razorpay payment link',
+    await readAllowed(TOKENS.owner, '/razorpayPaymentLinks/plink_client'),
+    false,
+  );
+  check(
+    'a student cannot list Razorpay payment links',
+    await call(TOKENS.student, 'GET', '/razorpayPaymentLinks'),
+    false,
+  );
+  check(
+    'an administrator cannot read a Razorpay payment link',
+    await readAllowed(TOKENS.admin, '/razorpayPaymentLinks/plink_client'),
+    false,
+  );
+  check(
+    'an administrator cannot update a Razorpay payment link',
+    await update(TOKENS.admin, 'razorpayPaymentLinks', 'plink_client', {
+      status: string('paid'),
+    }),
+    false,
+  );
+  check(
+    'a student cannot delete a Razorpay payment link',
+    await call(TOKENS.student, 'DELETE', '/razorpayPaymentLinks/plink_client'),
+    false,
+  );
   check(
     'a student cannot create a refund record',
     await create(TOKENS.student, 'paymentRefunds', 'pay_client', {

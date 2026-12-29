@@ -1198,6 +1198,21 @@ export async function deleteUserEverywhere(uid: string): Promise<void> {
       .orderBy('__name__'),
   );
 
+  // Open Payment Links (QR codes) of the deleted account are removed as well:
+  // a late payment must go through the unknown-order refund path instead of
+  // activating a booking of a deleted profile.
+  await deleteWhere(() =>
+    db.collection('razorpayPaymentLinks')
+      .where('studentId', '==', uid)
+      .orderBy('__name__'),
+  );
+
+  await deleteWhere(() =>
+    db.collection('razorpayPaymentLinks')
+      .where('ownerId', '==', uid)
+      .orderBy('__name__'),
+  );
+
   // Refund records are keyed by the Razorpay payment id and may still have
   // to be retried, so the ones of this account are kept but stripped of
   // personal ids. Processed records are removed entirely.

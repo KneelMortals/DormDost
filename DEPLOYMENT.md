@@ -252,13 +252,36 @@ In the Razorpay Dashboard create a webhook with:
 * URL: `https://us-central1-myfirstapp-fa30f52b.cloudfunctions.net/razorpayWebhook`
 * Secret: the same value as `RAZORPAY_WEBHOOK_SECRET`
 * Events: `payment.captured`, `order.paid`, `payment.failed`,
-  `refund.created`, `refund.processed`
+  `refund.created`, `refund.processed`, plus the payment-link events
+  `payment_link.paid`, `payment_link.expired`, `payment_link.cancelled`
+  (recommended — without them the app's status polling and the
+  `reconcileRazorpayPaymentLinks` sweep still settle or close every link)
 
-Tapping **Pay** in the app opens Razorpay Checkout automatically once the server
-has created the order (cancelling leaves the sheet open with a retry button).
+The platform-fee sheet offers two ways to pay, both priced by the server:
+
+* **Scan QR (default)** — `createRazorpayPaymentLink` creates (or reuses) a
+  Razorpay Standard Payment Link for the fee at the `short_url` rendered as a
+  QR code by `qr_flutter`. The sheet has **Open page** and **Copy link**
+  buttons (for paying on the same phone) and polls `checkRazorpayPaymentLink`
+  every 3 seconds. Links expire after 30 minutes and can be regenerated in one
+  tap. The hosted Razorpay page lists the UPI / card / net-banking / wallet
+  methods enabled on the account.
+* **Razorpay Checkout** — the existing in-app / browser checkout; cancelling
+  leaves the sheet open with a retry button.
+
 Checkout shows the methods enabled on the Razorpay account, including UPI,
 cards, net banking and wallets; make sure UPI is enabled under Razorpay
 Dashboard → Account & Settings → Payment Methods.
+
+> **UPI ID entry (UPI Collect) limitation:** NPCI deprecated manual VPA / UPI
+> ID entry (UPI Collect) from 28 February 2026 for Android apps and non-exempt
+> flows. Razorpay's Smart Collect virtual accounts / UPI QR Codes API are not
+> enabled on the live account (they need Razorpay Support activation) and the
+> S2S UPI endpoints are unavailable, so DormDost cannot collect a typed UPI ID
+> itself without faking or manually verifying settlement. The QR code (a
+> Razorpay Payment Link) and Checkout are the supported automatic-settlement
+> options; the Razorpay-hosted page may still show UPI ID entry where NPCI's
+> exemptions (e.g. iOS / mobile web) apply.
 
 Razorpay's website review requires public About us, Contact us, Pricing,
 Terms, Privacy, Refund policy pages and a sample invoice. The static pages are
@@ -277,9 +300,11 @@ local mock-server tests and must stay unset in production.
 > **Active production setting (2026-12-29):** live Razorpay keys
 > (`rzp_live_…`, no IP allowlist — Cloud Functions egress IPs are dynamic) and
 > the matching webhook secret are configured in git-ignored `functions/.env`.
-> The four functions `createRazorpayOrder`, `verifyRazorpayPayment`,
-> `razorpayWebhook` and `retryPendingRazorpayRefunds` are deployed with those
-> values. Live `settings/platform` uses `commissionPercentage=15` and
+> The seven Razorpay functions `createRazorpayOrder`,
+> `createRazorpayPaymentLink`, `checkRazorpayPaymentLink`,
+> `verifyRazorpayPayment`, `razorpayWebhook`, `retryPendingRazorpayRefunds`
+> and `reconcileRazorpayPaymentLinks` are deployed with those values. Live
+> `settings/platform` uses `commissionPercentage=15` and
 > `feePayer=student`. Rotating a key means updating `functions/.env` **and**
 > redeploying those functions — the deployed values do not change by
 > themselves.
@@ -306,8 +331,9 @@ Or only the OTP + payment surface, while iterating:
 ```bash
 firebase deploy --only \
   functions:sendOtp,functions:verifyOtp,functions:registerUserRole,functions:completeRegistration,\
-  functions:createRazorpayOrder,functions:verifyRazorpayPayment,functions:razorpayWebhook,\
-  functions:retryPendingRazorpayRefunds
+  functions:createRazorpayOrder,functions:createRazorpayPaymentLink,\
+  functions:checkRazorpayPaymentLink,functions:verifyRazorpayPayment,functions:razorpayWebhook,\
+  functions:retryPendingRazorpayRefunds,functions:reconcileRazorpayPaymentLinks
 ```
 
 > The `predeploy` hook in `firebase.json` runs `npm --prefix functions run
@@ -316,8 +342,9 @@ firebase deploy --only \
 > lists (`studentId`/`ownerId`/`status` + `submittedAt`) — without them
 > those queries fail with "The query requires an index". Deploy them with
 > `firebase deploy --only firestore:indexes`. The new
-> `razorpayOrders` and `paymentRefunds` collections need no composite index
-> (they are read by document id or a single equality filter).
+> `razorpayOrders`, `razorpayPaymentLinks` and `paymentRefunds` collections
+> need no composite index (they are read by document id or a single equality
+> filter).
 
 ### 3.7 Firebase App Check (staged rollout)
 
@@ -369,13 +396,13 @@ crashing or locking users out. If `update_url_android` or `update_url_ios`
 is empty, the app shows a message naming the right store and does **not**
 open the other platform's link.
 
-**Active production setting (2026-12-29):** `min_app_version=1.0.7`,
-`latest_version=1.0.7`, `force_update=true`,
+**Active production setting (2026-12-29):** `min_app_version=1.0.8`,
+`latest_version=1.0.8`, `force_update=true`,
 `update_url_android=https://github.com/KneelMortals/DormDost/releases/latest`
 (the GitHub release page — switch it to the Play Store URL once that listing
 exists), `update_url_ios` empty until an iOS build is distributed, and
-`MIN_APP_VERSION=1.0.7` in `functions/.env`. The 1.0.7 client passes both
-gates; 1.0.6 and older clients get the forced-update dialog and their
+`MIN_APP_VERSION=1.0.8` in `functions/.env`. The 1.0.8 client passes both
+gates; 1.0.7 and older clients get the forced-update dialog and their
 callables are rejected with `failed-precondition`.
 
 **Turn a forced update on (client-side gate):**
@@ -552,9 +579,12 @@ site / Auth domain and the password-reset callback;
 | Function | Type | Purpose |
 |----------|------|---------|
 | `createRazorpayOrder` | callable | Creates (or reuses) the server-priced Razorpay order for the configured payer and returns the Checkout session; confirms fee-waived (0 %) bookings immediately |
+| `createRazorpayPaymentLink` | callable | Creates (or reuses) a server-priced Razorpay Standard Payment Link (30-minute expiry) for the QR code option; confirms fee-waived bookings and reuses an open link for the same fee |
+| `checkRazorpayPaymentLink` | callable | Refreshes the link from Razorpay (participants only); once paid, settles the booking automatically through the same idempotent transaction and returns the verification result |
 | `verifyRazorpayPayment` | callable | Verifies the Checkout signature, fetches the payment from Razorpay, requires a captured payment matching the order, amount and currency, and activates the booking atomically |
-| `razorpayWebhook` | HTTPS request | Verifies `X-Razorpay-Signature` over the raw body; settles captured payments (`payment.captured`, `order.paid`), records failures (`payment.failed`) and tracks refunds (`refund.created`, `refund.processed`) |
+| `razorpayWebhook` | HTTPS request | Verifies `X-Razorpay-Signature` over the raw body; settles captured payments (`payment.captured`, `order.paid`, `payment_link.paid`), records failures (`payment.failed`), tracks refunds (`refund.created`, `refund.processed`) and closes expired/cancelled links (`payment_link.expired`, `payment_link.cancelled`) |
 | `retryPendingRazorpayRefunds` | scheduled (every 15 minutes) | Retries refunds that failed at the provider, with the same idempotency key |
+| `reconcileRazorpayPaymentLinks` | scheduled (every 5 minutes) | Sweeps up to 50 open (`created`) payment links, settles any paid ones and marks expired/cancelled ones closed |
 
 The full money and booking flow is:
 
@@ -562,16 +592,25 @@ The full money and booking flow is:
 student requests room       → joinRequests.status = pending
 owner accepts               → joinRequests.status = ownerConfirmed
 student confirms            → joinRequests.status = studentConfirmed
-payer starts checkout       → createRazorpayOrder
-                              razorpayOrders/{orderId} created
+payer starts payment        → createRazorpayOrder (Checkout)
+                              or createRazorpayPaymentLink (QR code)
+                              razorpayOrders/{orderId} or
+                              razorpayPaymentLinks/{linkId} created
                               payments.status = pending
-Razorpay captures payment   → verifyRazorpayPayment and/or razorpayWebhook
+Razorpay captures payment   → verifyRazorpayPayment, checkRazorpayPaymentLink,
+                              razorpayWebhook and/or reconcileRazorpayPaymentLinks
                               payments.status = verified
                               joinRequests.status = adminReviewed
                               joinRequests.advancePaid = true (when money is due)
-                              commission invoice created
+                              commission invoice created as paid (paidAt set)
                               room currentOccupancy incremented
 ```
+
+The commission invoice is written with `status: 'paid'` in the same
+transaction that activates the booking (waived bookings store
+`paymentReference: 'waived'`); a legacy pending invoice on a booking being
+paid now is upgraded to `paid` at the same time. There is no pending-invoice
+waiting period and no admin "Mark as Paid" step in the normal flow.
 
 `adminReviewed` is the internal name of the joined-room state; the app shows
 it as **Confirmed**. There is **no admin payment verification** any more: the
@@ -583,8 +622,9 @@ needed."); it remains for declining an unpaid `ownerConfirmed` /
 `ownerConfirmed` / `studentConfirmed` request whose fee was already settled
 cannot be declined through it.
 
-Both the Checkout result and the webhook converge on the same idempotent
-settlement transaction. A booking is activated only when the captured payment
+The Checkout result, the QR link status check, the webhook and the payment
+link reconciliation sweep all converge on the same idempotent settlement
+transaction. A booking is activated only when the captured payment
 is for the expected order, has the expected amount and currency (in paise),
 and the request is still `studentConfirmed`, the room still has a free slot
 and its terms still match. If any check fails after the money was captured
@@ -601,8 +641,11 @@ Security properties:
   fee percentage snapshot — the client cannot choose what it pays. Razorpay
   orders are created with the server's own key secret.
 * The **Razorpay order → request** mapping lives in the server-only
-  `razorpayOrders/{orderId}` collection. Clients cannot create, read or modify
-  it, nor the `paymentRefunds/{paymentId}` tracker.
+  `razorpayOrders/{orderId}` collection and the **payment link → request**
+  mapping in `razorpayPaymentLinks/{linkId}`. Clients cannot create, read or
+  modify either collection, nor the `paymentRefunds/{paymentId}` tracker.
+  `checkRazorpayPaymentLink` accepts only a participant (student or owner) of
+  the link's request and checks the fee snapshot / amount before settling.
 * `verifyRazorpayPayment` checks the Checkout signature
   (`HMAC-SHA256(orderId|paymentId, key secret)`), then fetches the payment from
   Razorpay and requires `captured`, the matching order, and the exact amount
@@ -624,7 +667,8 @@ Security properties:
   `joinRequests` (`advancePaid`, `advanceAmount`, `advancePaymentReference`,
   `advancePaymentMethod`, `advanceUpiTransactionId`, `advancePaidAt`,
   `advancePaymentStatus`), denies every client write on `payments`, and denies
-  all reads and writes on `razorpayOrders` and `paymentRefunds`.
+  all reads and writes on `razorpayOrders`, `razorpayPaymentLinks` and
+  `paymentRefunds`.
 
 ### 4.2 OTP delivery failures
 
@@ -806,7 +850,7 @@ firebase deploy --only firestore:rules
 ```
 
 Key collections: `users`, `rooms`, `joinRequests`, `payments`,
-`razorpayOrders`, `paymentRefunds`, `commissionInvoices`,
+`razorpayOrders`, `razorpayPaymentLinks`, `paymentRefunds`, `commissionInvoices`,
 `notifications`, `conversations` (+ `messages`
 subcollection), `settings`, `publicSettings`, `roomReviews`, `otpCodes`,
 `otpSendQuota`, `paymentReferences`, `joinRequestLocks`, `system`.
@@ -824,6 +868,7 @@ membership. The corresponding work happens in a Cloud Function that checks the
 | `joinRequests/{id}` | read own/own-room requests | **everything** — create, update and delete |
 | `payments/{id}` | read own/own-room payments | **everything** — write |
 | `razorpayOrders/{orderId}` | nothing | **everything** — server-only order → request mapping |
+| `razorpayPaymentLinks/{linkId}` | nothing | **everything** — server-only payment link → request mapping, status and stored settlement |
 | `paymentRefunds/{paymentId}` | nothing | **everything** — server-only idempotent refund tracker |
 | `commissionInvoices/{id}` | live admin may set `status` + bookkeeping | create, delete, amount, rent, parties |
 | `notifications/{id}` | read own, set the read bookkeeping | create, content, routing, **delete** |
@@ -839,9 +884,12 @@ The callables (and other server entry points) that replace those client writes:
 | `deleteRoomListing` | live owner (own listing) or live admin | cancels the open requests, keeps their history, removes the listing; refuses an active booking or a settled payment (pending/failed checkouts do not block) |
 | `deleteNotification` | the owner of the notification | removes one notification |
 | `createRazorpayOrder` | live participant of the request (the configured payer) | creates or reuses the Razorpay order and returns the Checkout session; confirms fee-waived bookings immediately |
+| `createRazorpayPaymentLink` | live participant of the request (the configured payer) | creates or reuses a Razorpay Payment Link (QR code) for the fee; confirms fee-waived bookings immediately |
+| `checkRazorpayPaymentLink` | live participant of the request | refreshes the link at Razorpay and settles the booking automatically when it has been paid |
 | `verifyRazorpayPayment` | live participant of the request | verifies the Checkout signature and captured payment, activates the booking (request, payment, invoice, occupancy) atomically, or refunds an unpayable captured payment |
-| `razorpayWebhook` | Razorpay (signature-verified HTTPS) | settles captured payments, records failures and tracks refunds |
+| `razorpayWebhook` | Razorpay (signature-verified HTTPS) | settles captured payments (including payment links), records failures, tracks refunds and closes expired/cancelled links |
 | `retryPendingRazorpayRefunds` | scheduler | retries pending refunds with the same idempotency key |
+| `reconcileRazorpayPaymentLinks` | scheduler | checks open payment links and settles or closes them |
 | `unbanUser` / `banUser` / `revokeUserTokens` | live admin | account state and token revocation |
 
 Every one of them re-reads the profile of the caller, so a demoted or banned
@@ -1326,16 +1374,16 @@ holds nothing else:
 ```bash
 cd build/app/outputs/flutter-apk
 rm -f ./*.sha1
-mv app-arm64-v8a-release.apk DormDost-1.0.7-arm64-v8a.apk
-mv app-armeabi-v7a-release.apk DormDost-1.0.7-armeabi-v7a.apk
-mv app-x86_64-release.apk DormDost-1.0.7-x86_64.apk
+mv app-arm64-v8a-release.apk DormDost-1.0.8-arm64-v8a.apk
+mv app-armeabi-v7a-release.apk DormDost-1.0.8-armeabi-v7a.apk
+mv app-x86_64-release.apk DormDost-1.0.8-x86_64.apk
 ```
 
 | File | Size | For |
 |---|---|---|
-| `DormDost-1.0.7-arm64-v8a.apk` | ~27.5 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
-| `DormDost-1.0.7-armeabi-v7a.apk` | ~25.9 MB | old phones (before ~2017) |
-| `DormDost-1.0.7-x86_64.apk` | ~29.0 MB | only the Android emulator on a computer with an Intel/AMD processor |
+| `DormDost-1.0.8-arm64-v8a.apk` | ~27.5 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
+| `DormDost-1.0.8-armeabi-v7a.apk` | ~25.9 MB | old phones (before ~2017) |
+| `DormDost-1.0.8-x86_64.apk` | ~29.0 MB | only the Android emulator on a computer with an Intel/AMD processor |
 
 Every one of them is below the limit of **40 MB per device**. A **universal**
 APK (one file for every processor) would be about 70 MB — it carries the
@@ -1346,7 +1394,7 @@ runs only its own part, so the space it takes on the phone is the same.
 phone: it is the file for Google Play (the Play Console splits it into the
 right file for every phone itself).
 
-The package name is `com.dormdost.dormdost`, the version is `1.0.7+8`, and
+The package name is `com.dormdost.dormdost`, the version is `1.0.8+9`, and
 the name on the home screen is **DormDost**.
 
 The application id is now `com.dormdost.dormdost`, so a phone with a

@@ -1232,6 +1232,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    match /razorpayPaymentLinks/{linkId} {
+      allow read, write: if false;
+    }
+
     match /paymentRefunds/{paymentId} {
       allow read, write: if false;
     }

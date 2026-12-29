@@ -55,9 +55,12 @@ const {
 } = require(path.join(ROOT, 'lib', 'requests.js'));
 const {
   createRazorpayOrder,
+  createRazorpayPaymentLink,
+  checkRazorpayPaymentLink,
   verifyRazorpayPayment,
   razorpayWebhook,
   retryPendingRazorpayRefunds,
+  reconcileRazorpayPaymentLinks,
 } = require(path.join(ROOT, 'lib', 'payments.js'));
 const {
   getConversationInteractionDetails,
@@ -546,6 +549,7 @@ async function reset() {
     'joinRequests',
     'payments',
     'razorpayOrders',
+    'razorpayPaymentLinks',
     'paymentRefunds',
     'commissionInvoices',
     'joinRequestLocks',
@@ -15074,6 +15078,812 @@ async function testRazorpayWebhookAndRefundRetry() {
   check('the unknown order refund stays pending after the provider rejects it', unknownRefund.get('state'), 'pending');
 }
 
+async function testPaymentLinkCreationAndReuse() {
+  section('Payment Link (QR) creation validates the payer and reuses an open link');
+
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedUser('outsider-1', 'student');
+  await seedRoom('RM-LINK', 'owner-1');
+  await seedRequest('JRQ-LINK', {
+    roomId: 'RM-LINK',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+
+  await expectDenied(
+    'an outsider cannot create a payment link',
+    () =>
+      invoke(
+        createRazorpayPaymentLink,
+        { joinRequestId: 'JRQ-LINK' },
+        'outsider-1',
+      ),
+  );
+  const notPayer = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-LINK' },
+    'student-1',
+  );
+  check('the non-payer is not asked to pay', notPayer.youPay, false);
+  check(
+    'the non-payer learns who pays the fee',
+    String(notPayer.message).includes('paid by the room owner'),
+    true,
+  );
+  check(
+    'no Razorpay payment link was created for the non-payer',
+    mockRazorpay.state.paymentLinkRequests.length,
+    0,
+  );
+
+  const created = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-LINK' },
+    'owner-1',
+  );
+  check('the payer gets a payment link', created.youPay, true);
+  check('the payment link charges the platform fee', created.amount, 1500);
+  check(
+    'the payment link short url is a Razorpay link',
+    String(created.shortUrl).startsWith('https://rzp.io/'),
+    true,
+  );
+  check(
+    'the payment link reference is prefixed for webhook recognition',
+    String(created.referenceId).startsWith('ddlink_'),
+    true,
+  );
+  check('the payment link has an expiry', typeof created.expiresAt, 'string');
+  check(
+    'one Razorpay payment link was requested',
+    mockRazorpay.state.paymentLinkRequests.length,
+    1,
+  );
+  const linkRequest = mockRazorpay.state.paymentLinkRequests[0];
+  check('the link request amount is in paise', linkRequest.amount, 150000);
+  check('the link is not partially payable', linkRequest.accept_partial, false);
+  check(
+    'the link request carries the booking request id',
+    linkRequest.notes.requestId,
+    'JRQ-LINK',
+  );
+  check(
+    'the link request carries the purpose',
+    linkRequest.notes.purpose,
+    'platform_fee',
+  );
+  check(
+    'the link expiry respects the Razorpay minimum',
+    linkRequest.expire_by >= Math.floor(Date.now() / 1000) + 900,
+    true,
+  );
+
+  const linkDoc = await db
+    .collection('razorpayPaymentLinks')
+    .doc(created.paymentLinkId)
+    .get();
+  check('the payment link is stored as created', linkDoc.get('status'), 'created');
+  check('the payment link stores the booking request', linkDoc.get('requestId'), 'JRQ-LINK');
+  check('the payment link stores the payer', linkDoc.get('payer'), 'owner');
+  check('the payment link stores the reference id', linkDoc.get('referenceId'), created.referenceId);
+  const paymentDoc = await db.collection('payments').doc('JRQ-LINK').get();
+  check(
+    'the payment record points at the open payment link',
+    paymentDoc.get('paymentLinkId'),
+    created.paymentLinkId,
+  );
+  check('the payment record is pending', paymentDoc.get('status'), 'pending');
+  check(
+    'the request is marked as awaiting payment',
+    (await db.collection('joinRequests').doc('JRQ-LINK').get()).get('advancePaymentStatus'),
+    'pending',
+  );
+
+  const reused = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-LINK' },
+    'owner-1',
+  );
+  check(
+    'reopening the sheet reuses the open payment link',
+    reused.paymentLinkId,
+    created.paymentLinkId,
+  );
+  check(
+    'reusing the link does not call Razorpay again',
+    mockRazorpay.state.paymentLinkRequests.length,
+    1,
+  );
+
+  // A Razorpay failure surfaces as an unavailable callable and leaves no
+  // link document behind.
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-LINK', 'owner-1');
+  await seedRequest('JRQ-LINK', {
+    roomId: 'RM-LINK',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  mockRazorpay.queueFailure('paymentLink', {
+    status: 500,
+    code: 'SERVER_ERROR',
+    description: 'gateway down',
+  });
+  await expectDenied(
+    'a Razorpay link failure surfaces as unavailable',
+    () =>
+      invoke(
+        createRazorpayPaymentLink,
+        { joinRequestId: 'JRQ-LINK' },
+        'owner-1',
+      ),
+    'unavailable',
+  );
+  check(
+    'a failed link creation stores no payment link',
+    (await db.collection('razorpayPaymentLinks').get()).size,
+    0,
+  );
+  check(
+    'a failed link creation leaves the request unconfirmed',
+    (await db.collection('joinRequests').doc('JRQ-LINK').get()).get('status'),
+    'studentConfirmed',
+  );
+  check(
+    'a failed link creation did not notify anyone',
+    (await notificationsFor('JRQ-LINK')).length,
+    0,
+  );
+}
+
+async function testPaymentLinkPaidSettlesAutomatically() {
+  section('a paid Payment Link settles the booking automatically without an admin');
+
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedUser('outsider-1', 'student');
+  await seedRoom('RM-QR', 'owner-1');
+  await seedRequest('JRQ-QR', {
+    roomId: 'RM-QR',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+
+  const session = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-QR' },
+    'owner-1',
+  );
+
+  const pending = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-QR', linkId: session.paymentLinkId },
+    'owner-1',
+  );
+  check('an unpaid link reports pending', pending.status, 'pending');
+  check('an unpaid link confirms nothing', pending.bookingConfirmed, false);
+  check('an unpaid link still exists at Razorpay', pending.linkStatus, 'created');
+  check('the pending check reports the link expiry', typeof pending.expiresAt, 'string');
+
+  await expectDenied(
+    'a non-participant cannot poll a payment link',
+    () =>
+      invoke(
+        checkRazorpayPaymentLink,
+        { requestId: 'JRQ-QR', linkId: session.paymentLinkId },
+        'outsider-1',
+      ),
+  );
+  await expectDenied(
+    'checking a link against another booking is refused',
+    () =>
+      invoke(
+        checkRazorpayPaymentLink,
+        { requestId: 'JRQ-OTHER', linkId: session.paymentLinkId },
+        'owner-1',
+      ),
+    'failed-precondition',
+  );
+  await expectDenied(
+    'checking an unknown payment link reports not found',
+    () =>
+      invoke(
+        checkRazorpayPaymentLink,
+        { requestId: 'JRQ-QR', linkId: 'plink_DOES_NOT_EXIST' },
+        'owner-1',
+      ),
+    'not-found',
+  );
+
+  const paid = mockRazorpay.payPaymentLink(session.paymentLinkId, {
+    method: 'upi',
+  });
+  const fetchesBeforeSettle = mockRazorpay.state.paymentLinkFetchRequests.length;
+  const settled = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-QR', linkId: session.paymentLinkId },
+    'owner-1',
+  );
+  check('the paid link settles the payment', settled.status, 'verified');
+  check('the paid link confirms the booking', settled.bookingConfirmed, true);
+  check('the paid link is marked paid', settled.linkStatus, 'paid');
+  check('the settlement reports the booking invoice', settled.invoiceId, 'INV-JRQ-QR');
+  check('the settlement amount is the platform fee', settled.amount, 1500);
+  check(
+    'the settlement fetched the link again before settling',
+    mockRazorpay.state.paymentLinkFetchRequests.length,
+    fetchesBeforeSettle + 1,
+  );
+
+  const request = await db.collection('joinRequests').doc('JRQ-QR').get();
+  check('the booking is activated without an admin', request.get('status'), 'adminReviewed');
+  check(
+    'the request records the verified payment status',
+    request.get('advancePaymentStatus'),
+    'verified',
+  );
+  check(
+    'the request records the payment reference',
+    request.get('advancePaymentReference'),
+    paid.payment.id,
+  );
+  check(
+    'the room occupancy was incremented',
+    (await db.collection('rooms').doc('RM-QR').get()).get('currentOccupancy'),
+    1,
+  );
+
+  const payment = await db.collection('payments').doc('JRQ-QR').get();
+  check('the payment record is verified', payment.get('status'), 'verified');
+  check(
+    'the payment record names the payment link verifier',
+    payment.get('verifiedBy'),
+    'razorpay_payment_link',
+  );
+  check(
+    'the payment record stores the captured payment id',
+    payment.get('razorpayPaymentId'),
+    paid.payment.id,
+  );
+  check(
+    'the payment record stores the internal order id',
+    payment.get('razorpayOrderId'),
+    paid.order.id,
+  );
+  check('the payment record stores the provider method', payment.get('providerMethod'), 'upi');
+  check(
+    'the payment record keeps the payment link id',
+    payment.get('paymentLinkId'),
+    session.paymentLinkId,
+  );
+
+  const invoice = await db
+    .collection('commissionInvoices')
+    .doc('INV-JRQ-QR')
+    .get();
+  check('the commission invoice exists', invoice.exists, true);
+  check('the commission invoice is marked paid automatically', invoice.get('status'), 'paid');
+  check(
+    'the commission invoice records the payment reference',
+    invoice.get('paymentReference'),
+    paid.payment.id,
+  );
+  check('the commission invoice records the payment method', invoice.get('paymentMethod'), 'razorpay');
+  check(
+    'the commission invoice has a paid timestamp',
+    invoice.get('paidAt') !== undefined && invoice.get('paidAt') !== null,
+    true,
+  );
+
+  const linkDoc = await db
+    .collection('razorpayPaymentLinks')
+    .doc(session.paymentLinkId)
+    .get();
+  check('the stored link is marked paid', linkDoc.get('status'), 'paid');
+  check('the stored link records its internal order', linkDoc.get('orderId'), paid.order.id);
+  check('the stored link records its payment id', linkDoc.get('paymentId'), paid.payment.id);
+  check('the stored link keeps the settlement result', linkDoc.get('settlement')?.status, 'verified');
+
+  const notices = (await notificationsFor('JRQ-QR')).length;
+  check('the confirmation notifies both parties once', notices, 2);
+
+  const fetchesBeforeRepeat = mockRazorpay.state.paymentLinkFetchRequests.length;
+  const again = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-QR', linkId: session.paymentLinkId },
+    'owner-1',
+  );
+  check('polling again returns the stored settlement', again.status, 'verified');
+  check(
+    'polling again does not call Razorpay again',
+    mockRazorpay.state.paymentLinkFetchRequests.length,
+    fetchesBeforeRepeat,
+  );
+  check(
+    'polling again does not notify a second time',
+    (await notificationsFor('JRQ-QR')).length,
+    notices,
+  );
+  check(
+    'polling again does not increment the room twice',
+    (await db.collection('rooms').doc('RM-QR').get()).get('currentOccupancy'),
+    1,
+  );
+  check(
+    'no refund was created for the settled payment',
+    (await db.collection('paymentRefunds').get()).size,
+    0,
+  );
+
+  const afterPaid = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-QR' },
+    'owner-1',
+  );
+  check('opening the sheet after payment reports already settled', afterPaid.alreadySettled, true);
+  check(
+    'no second payment link is created after payment',
+    mockRazorpay.state.paymentLinkRequests.length,
+    1,
+  );
+}
+
+async function testPaymentLinkWebhooksAndUnknownOrderMapping() {
+  section('Payment Link webhooks settle the booking and map an unknown internal order');
+
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-WEB-LINK', 'owner-1');
+  await seedRequest('JRQ-WEB-LINK', {
+    roomId: 'RM-WEB-LINK',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  const session = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-WEB-LINK' },
+    'owner-1',
+  );
+  const paid = mockRazorpay.payPaymentLink(session.paymentLinkId, {
+    method: 'upi',
+  });
+
+  // The `payment_link.paid` payload has the link and the payment entity, but
+  // not the link's `payments` array; the handler fetches the full link.
+  const linkPaidEvent = {
+    event: 'payment_link.paid',
+    payload: {
+      payment_link: {
+        entity: {
+          id: session.paymentLinkId,
+          entity: 'payment_link',
+          amount: 150000,
+          currency: 'INR',
+          status: 'paid',
+          reference_id: session.referenceId,
+          order_id: paid.order.id,
+        },
+      },
+      payment: {
+        entity: {
+          id: paid.payment.id,
+          order_id: paid.order.id,
+          amount: 150000,
+          currency: 'INR',
+          status: 'captured',
+          method: 'upi',
+        },
+      },
+    },
+  };
+  const delivered = await invokeWebhook(linkPaidEvent);
+  check('the payment_link.paid webhook is acknowledged', delivered.status, 200);
+  check('the payment_link.paid webhook settled the booking', delivered.body.outcome, 'settled');
+  check(
+    'the webhook activated the booking without an admin',
+    (await db.collection('joinRequests').doc('JRQ-WEB-LINK').get()).get('status'),
+    'adminReviewed',
+  );
+  const payment = await db.collection('payments').doc('JRQ-WEB-LINK').get();
+  check('the webhook verified the payment', payment.get('status'), 'verified');
+  check('the webhook recorded the webhook verifier', payment.get('verifiedBy'), 'razorpay_webhook');
+  check('the webhook recorded the captured payment id', payment.get('razorpayPaymentId'), paid.payment.id);
+  check(
+    'the webhook wrote the invoice as paid',
+    (await db.collection('commissionInvoices').doc('INV-JRQ-WEB-LINK').get()).get('status'),
+    'paid',
+  );
+  const linkDoc = await db
+    .collection('razorpayPaymentLinks')
+    .doc(session.paymentLinkId)
+    .get();
+  check('the webhook marked the link paid', linkDoc.get('status'), 'paid');
+  check('the webhook stored the link settlement', linkDoc.get('settlement')?.status, 'verified');
+
+  const notices = (await notificationsFor('JRQ-WEB-LINK')).length;
+  const duplicate = await invokeWebhook(linkPaidEvent);
+  check('a duplicate payment_link.paid webhook is acknowledged', duplicate.status, 200);
+  check(
+    'a duplicate payment_link.paid webhook is idempotent',
+    duplicate.body.outcome,
+    'already-settled',
+  );
+  check(
+    'a duplicate webhook does not notify a second time',
+    (await notificationsFor('JRQ-WEB-LINK')).length,
+    notices,
+  );
+  check(
+    'a duplicate webhook does not increment the room twice',
+    (await db.collection('rooms').doc('RM-WEB-LINK').get()).get('currentOccupancy'),
+    1,
+  );
+
+  const polled = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-WEB-LINK', linkId: session.paymentLinkId },
+    'owner-1',
+  );
+  check('polling after the webhook returns the stored settlement', polled.status, 'verified');
+
+  // A generic payment.captured webhook can arrive before the app has polled
+  // the link. The internal order is unknown in `razorpayOrders`; the handler
+  // recovers the link through the Razorpay order receipt and settles it
+  // instead of refunding it as an unknown order.
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-STUDENT-LINK', 'owner-1');
+  await seedRequest('JRQ-STUDENT-LINK', {
+    roomId: 'RM-STUDENT-LINK',
+    status: 'studentConfirmed',
+    platformFeePayer: 'student',
+  });
+  const studentSession = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-STUDENT-LINK' },
+    'student-1',
+  );
+  check('the student payer gets a payment link', studentSession.youPay, true);
+  const studentPaid = mockRazorpay.payPaymentLink(
+    studentSession.paymentLinkId,
+    { method: 'upi' },
+  );
+  check(
+    'no order mapping exists before the webhook arrives',
+    (await db.collection('razorpayOrders').doc(studentPaid.order.id).get()).exists,
+    false,
+  );
+  const captured = await invokeWebhook({
+    event: 'payment.captured',
+    payload: {
+      payment: {
+        entity: {
+          id: studentPaid.payment.id,
+          order_id: studentPaid.order.id,
+          amount: 150000,
+          currency: 'INR',
+          status: 'captured',
+          method: 'upi',
+        },
+      },
+    },
+  });
+  check('the link payment captured webhook is acknowledged', captured.status, 200);
+  check('the link payment captured webhook settled the booking', captured.body.outcome, 'settled');
+  check(
+    'the unknown internal order was mapped to the booking request',
+    (await db.collection('razorpayOrders').doc(studentPaid.order.id).get()).get('requestId'),
+    'JRQ-STUDENT-LINK',
+  );
+  check(
+    'the link payment activated the booking without an admin',
+    (await db.collection('joinRequests').doc('JRQ-STUDENT-LINK').get()).get('status'),
+    'adminReviewed',
+  );
+  check(
+    'the link payment verified the payment record',
+    (await db.collection('payments').doc('JRQ-STUDENT-LINK').get()).get('status'),
+    'verified',
+  );
+  check(
+    'the link payment wrote the invoice as paid',
+    (await db.collection('commissionInvoices').doc('INV-JRQ-STUDENT-LINK').get()).get('status'),
+    'paid',
+  );
+  const studentLink = await db
+    .collection('razorpayPaymentLinks')
+    .doc(studentSession.paymentLinkId)
+    .get();
+  check('the generic webhook marked the link paid', studentLink.get('status'), 'paid');
+  check(
+    'the generic webhook stored the link settlement',
+    studentLink.get('settlement')?.status,
+    'verified',
+  );
+  check(
+    'the link payment was not refunded as an unknown order',
+    (await db.collection('paymentRefunds').get()).size,
+    0,
+  );
+  check('no refund call was made to Razorpay', mockRazorpay.state.refundAttempts.length, 0);
+
+  const studentPoll = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-STUDENT-LINK', linkId: studentSession.paymentLinkId },
+    'student-1',
+  );
+  check('polling after the generic webhook returns verified', studentPoll.status, 'verified');
+}
+
+async function testPaymentLinkExpiryCancellationAndReconciliation() {
+  section('expired and cancelled payment links are closed and reconciliation settles paid ones');
+
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-EXP', 'owner-1');
+  await seedRequest('JRQ-EXP', {
+    roomId: 'RM-EXP',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+
+  const first = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-EXP' },
+    'owner-1',
+  );
+  mockRazorpay.expirePaymentLink(first.paymentLinkId);
+  const expired = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-EXP', linkId: first.paymentLinkId },
+    'owner-1',
+  );
+  check('an expired link reports expired', expired.status, 'expired');
+  check('an expired link is not confirmed', expired.bookingConfirmed, false);
+  check('an expired link reports its link status', expired.linkStatus, 'expired');
+  check(
+    'the stored link is marked expired',
+    (await db.collection('razorpayPaymentLinks').doc(first.paymentLinkId).get()).get('status'),
+    'expired',
+  );
+
+  const second = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-EXP' },
+    'owner-1',
+  );
+  check('an expired link is replaced with a new one', second.paymentLinkId !== first.paymentLinkId, true);
+  check(
+    'the replacement created a second Razorpay link',
+    mockRazorpay.state.paymentLinkRequests.length,
+    2,
+  );
+  check(
+    'the payment record points at the new link',
+    (await db.collection('payments').doc('JRQ-EXP').get()).get('paymentLinkId'),
+    second.paymentLinkId,
+  );
+
+  mockRazorpay.state.paymentLinks.get(second.paymentLinkId).status = 'cancelled';
+  const cancelled = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-EXP', linkId: second.paymentLinkId },
+    'owner-1',
+  );
+  check('a cancelled link reports cancelled', cancelled.status, 'cancelled');
+  check('a cancelled link is not confirmed', cancelled.bookingConfirmed, false);
+  check(
+    'the stored link is marked cancelled',
+    (await db.collection('razorpayPaymentLinks').doc(second.paymentLinkId).get()).get('status'),
+    'cancelled',
+  );
+
+  const third = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-EXP' },
+    'owner-1',
+  );
+  check('a cancelled link is replaced with a new one', third.paymentLinkId !== second.paymentLinkId, true);
+
+  // The user scans the QR, closes the app and pays from another device: only
+  // the scheduled reconciliation sees the payment.
+  const paid = mockRazorpay.payPaymentLink(third.paymentLinkId, {
+    method: 'card',
+  });
+  const sweep = await reconcileRazorpayPaymentLinks.run({});
+  check('reconciliation checked the open link', sweep.checked, 1);
+  check('reconciliation settled the paid link', sweep.settled, 1);
+  check('reconciliation closed no open link', sweep.closed, 0);
+  check(
+    'reconciliation activated the booking without an admin',
+    (await db.collection('joinRequests').doc('JRQ-EXP').get()).get('status'),
+    'adminReviewed',
+  );
+  check(
+    'reconciliation verified the payment',
+    (await db.collection('payments').doc('JRQ-EXP').get()).get('razorpayPaymentId'),
+    paid.payment.id,
+  );
+  check(
+    'reconciliation left the invoice paid',
+    (await db.collection('commissionInvoices').doc('INV-JRQ-EXP').get()).get('status'),
+    'paid',
+  );
+  const reconciledLink = await db
+    .collection('razorpayPaymentLinks')
+    .doc(third.paymentLinkId)
+    .get();
+  check('the reconciled link is marked paid', reconciledLink.get('status'), 'paid');
+  check('the reconciled link stores its settlement', reconciledLink.get('settlement')?.status, 'verified');
+
+  const sweepAgain = await reconcileRazorpayPaymentLinks.run({});
+  check('a second sweep ignores links already settled', sweepAgain.checked, 0);
+
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-EXP2', 'owner-1');
+  await seedRequest('JRQ-EXP2', {
+    roomId: 'RM-EXP2',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  const openLink = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-EXP2' },
+    'owner-1',
+  );
+  mockRazorpay.expirePaymentLink(openLink.paymentLinkId);
+  const closeSweep = await reconcileRazorpayPaymentLinks.run({});
+  check('reconciliation closed the expired link', closeSweep.closed, 1);
+  check(
+    'reconciliation marked the expired link',
+    (await db.collection('razorpayPaymentLinks').doc(openLink.paymentLinkId).get()).get('status'),
+    'expired',
+  );
+  check(
+    'the expired link left the booking unconfirmed',
+    (await db.collection('joinRequests').doc('JRQ-EXP2').get()).get('status'),
+    'studentConfirmed',
+  );
+  check(
+    'no invoice exists for the unconfirmed booking',
+    (await db.collection('commissionInvoices').get()).size,
+    0,
+  );
+}
+
+async function testCommissionInvoiceIsAutoPaidOnVerifiedPayment() {
+  section('verified payments auto-mark the commission invoice paid without an admin');
+
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-INV', 'owner-1');
+  await seedRequest('JRQ-INV-CHECKOUT', {
+    roomId: 'RM-INV',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  const session = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-INV-CHECKOUT' },
+    'owner-1',
+  );
+  const payment = seedCapturedPayment(session.razorpayOrderId);
+  const verified = await invoke(
+    verifyRazorpayPayment,
+    verificationData('JRQ-INV-CHECKOUT', session.razorpayOrderId, payment.id),
+    'owner-1',
+  );
+  check('the checkout payment is verified', verified.status, 'verified');
+  const invoice = await db
+    .collection('commissionInvoices')
+    .doc('INV-JRQ-INV-CHECKOUT')
+    .get();
+  check('the checkout payment writes the invoice as paid', invoice.get('status'), 'paid');
+  check(
+    'the paid invoice records the payment reference',
+    invoice.get('paymentReference'),
+    payment.id,
+  );
+  check('the paid invoice records the payment method', invoice.get('paymentMethod'), 'razorpay');
+  check(
+    'the paid invoice records the paid timestamp',
+    invoice.get('paidAt') !== undefined && invoice.get('paidAt') !== null,
+    true,
+  );
+
+  // A legacy pending invoice for a booking paid now is upgraded in the same
+  // transaction instead of waiting for an administrator.
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-LEGACY', 'owner-1');
+  await seedRequest('JRQ-INV-LEGACY', {
+    roomId: 'RM-LEGACY',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  await db.collection('commissionInvoices').doc('INV-JRQ-INV-LEGACY').set({
+    invoiceId: 'INV-JRQ-INV-LEGACY',
+    roomId: 'RM-LEGACY',
+    ownerId: 'owner-1',
+    tenantId: 'student-1',
+    joinRequestId: 'JRQ-INV-LEGACY',
+    monthlyRent: 5000,
+    commissionPercentage: 30,
+    commissionAmount: 1500,
+    status: 'pending',
+  });
+  const legacySession = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-INV-LEGACY' },
+    'owner-1',
+  );
+  const legacyPayment = seedCapturedPayment(legacySession.razorpayOrderId);
+  const legacyVerified = await invoke(
+    verifyRazorpayPayment,
+    verificationData('JRQ-INV-LEGACY', legacySession.razorpayOrderId, legacyPayment.id),
+    'owner-1',
+  );
+  check('the legacy booking payment is verified', legacyVerified.status, 'verified');
+  const legacyInvoice = await db
+    .collection('commissionInvoices')
+    .doc('INV-JRQ-INV-LEGACY')
+    .get();
+  check('the legacy pending invoice is upgraded to paid', legacyInvoice.get('status'), 'paid');
+  check(
+    'the upgraded invoice records the payment reference',
+    legacyInvoice.get('paymentReference'),
+    legacyPayment.id,
+  );
+  check(
+    'the upgraded invoice records the payment method',
+    legacyInvoice.get('paymentMethod'),
+    'razorpay',
+  );
+
+  // A fee-waived booking writes a paid invoice as well.
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-WAIVED', 'owner-1');
+  await seedRequest('JRQ-INV-WAIVED', {
+    roomId: 'RM-WAIVED',
+    status: 'studentConfirmed',
+    commissionPercentageAtJoin: 0,
+    platformFeePayer: 'owner',
+  });
+  const waived = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-INV-WAIVED' },
+    'owner-1',
+  );
+  check('a waived booking is confirmed through the payment link call', waived.feeWaived, true);
+  check('a waived booking is settled', waived.settled, true);
+  check(
+    'a waived booking creates no Razorpay payment link',
+    mockRazorpay.state.paymentLinkRequests.length,
+    0,
+  );
+  const waivedInvoice = await db
+    .collection('commissionInvoices')
+    .doc('INV-JRQ-INV-WAIVED')
+    .get();
+  check('the waived booking invoice is paid', waivedInvoice.get('status'), 'paid');
+  check('the waived booking invoice records the waived method', waivedInvoice.get('paymentMethod'), 'waived');
+  check('the waived booking invoice records the waived reference', waivedInvoice.get('paymentReference'), 'waived');
+}
+
 async function main() {
   mockRazorpay = await startMockRazorpay();
   await testPhoneAndGoogleRegistrationIdentities();
@@ -15110,6 +15920,11 @@ async function main() {
   await testMalformedPaymentTermsAndAmountsAreRejected();
   await testAdminReviewCannotApproveUnpaidAndCanDeclinePending();
   await testRazorpayWebhookAndRefundRetry();
+  await testPaymentLinkCreationAndReuse();
+  await testPaymentLinkPaidSettlesAutomatically();
+  await testPaymentLinkWebhooksAndUnknownOrderMapping();
+  await testPaymentLinkExpiryCancellationAndReconciliation();
+  await testCommissionInvoiceIsAutoPaidOnVerifiedPayment();
   await testPaymentPathsRevalidateRoomAvailability();
   await testApprovalAndConfirmationRevalidateTheRoom();
   await testAccountDeletionFenceBlocksBookingTransitions();

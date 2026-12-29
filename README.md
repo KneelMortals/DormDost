@@ -7,7 +7,7 @@ manage their listings, accept requests and settle the platform fee. Admins
 manage users, listings and the platform fee; payments are confirmed
 automatically by Razorpay.
 
-**Live:** [dormdost.com](https://dormdost.com) · **Latest release:** [v1.0.7](https://github.com/KneelMortals/DormDost/releases/latest) — Android App Bundle and split APKs
+**Live:** [dormdost.com](https://dormdost.com) · **Latest release:** [v1.0.8](https://github.com/KneelMortals/DormDost/releases/latest) — Android App Bundle and split APKs
 
 ---
 
@@ -17,7 +17,7 @@ automatically by Razorpay.
 |------|------------|
 | App | Flutter 3.50 (Dart 3.14), Riverpod, go_router |
 | Backend | Firebase Auth, Cloud Firestore, Cloud Storage, Cloud Functions (Node 22, `us-central1`) |
-| Payments | Razorpay Checkout on Android, iOS and web — live in production; orders, fees and settlement are server-owned |
+| Payments | Razorpay Payment Links (QR code) and Razorpay Checkout on Android, iOS and web — live in production; orders, links, fees and settlement are server-owned |
 | Project | `myfirstapp-fa30f52b` |
 
 ---
@@ -101,20 +101,34 @@ After that the rent is settled directly between the student and the owner.
 student requests room     → joinRequests.status = pending
 owner accepts             → joinRequests.status = ownerConfirmed
 student confirms          → joinRequests.status = studentConfirmed
-payer starts checkout     → createRazorpayOrder
+payer starts payment       → createRazorpayOrder (Checkout)
+                            or createRazorpayPaymentLink (QR code)
                             payments.status = pending
-Razorpay captures payment → verifyRazorpayPayment and/or razorpayWebhook
+Razorpay captures payment → verifyRazorpayPayment, checkRazorpayPaymentLink,
+                            razorpayWebhook and/or reconcileRazorpayPaymentLinks
                             payments.status = verified
                             joinRequests.status = adminReviewed
-                            invoice created and room occupancy incremented
+                            commission invoice marked paid and room occupancy incremented
 ```
 
 **No administrator approves or verifies a payment.** The moment Razorpay
 captures the fee, the server verifies it — through `verifyRazorpayPayment`
-(called automatically by the app after Checkout) and/or the signed
-`razorpayWebhook` — and joins the student to the room by itself. Both paths
-run the same idempotent transaction, so whichever arrives first activates the
-booking and the other is a harmless no-op.
+(called automatically by the app after Checkout), `checkRazorpayPaymentLink`
+(polled while the QR code is on screen), the signed `razorpayWebhook` or the
+periodic `reconcileRazorpayPaymentLinks` sweep — and joins the student to the
+room by itself. Every path runs the same idempotent transaction, so whichever
+arrives first activates the booking and the others are harmless no-ops. The
+commission invoice is written as **paid** in the same transaction; there is no
+pending-invoice / admin-verification step.
+
+The platform-fee sheet offers two ways to pay, both priced by the server:
+
+* **Scan QR (default)** — the server creates (or reuses) a Razorpay Payment
+  Link for the fee; the app renders its short link as a QR code with buttons to
+  open the payment page or copy the link, and polls the link status every few
+  seconds. An expired link can be regenerated with one tap.
+* **Razorpay Checkout** — the existing in-app / browser checkout with the
+  signed server verification.
 
 `adminReviewed` is the internal name of the **joined-room** state. A pending
 or failed Razorpay checkout is not a tenancy: it does not create an invoice,
@@ -126,9 +140,10 @@ be activated (another student paid first, the request was cancelled or
 declined, the room is gone) is refunded automatically. A fee-waived booking
 (0 % fee) is confirmed immediately without a checkout.
 
-* Razorpay Checkout works on **Android, iOS and web** (`razorpay_flutter` on
-  mobile, `window.DormDostRazorpay` on the web). The owner does **not**
-  upload a UPI id.
+* Razorpay Payment Links (QR code) and Razorpay Checkout work on **Android,
+  iOS and web** (`qr_flutter` renders the link as a QR, `razorpay_flutter` is
+  the mobile checkout, `window.DormDostRazorpay` is the web checkout). The
+  owner does **not** upload a UPI id.
 * `settings/platform.feePayer` decides **who** pays the platform fee:
   `owner` (default) or `student`. Switch it in **Admin → Settings**.
 * The fee becomes payable only after the student has confirmed the owner's

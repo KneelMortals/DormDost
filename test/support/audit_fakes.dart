@@ -384,6 +384,32 @@ class FakePaymentRepository extends PaymentRepository {
   }
 
   @override
+  Future<RazorpayPaymentLinkSession> createRazorpayPaymentLink({
+    required String requestId,
+  }) async {
+    return const RazorpayPaymentLinkSession(
+      alreadySettled: true,
+      settled: true,
+      bookingConfirmed: true,
+      message: 'The platform fee for this booking has already been paid.',
+    );
+  }
+
+  @override
+  Future<RazorpayPaymentLinkStatus> checkRazorpayPaymentLink({
+    required String requestId,
+    required String linkId,
+  }) async {
+    return const RazorpayPaymentLinkStatus(
+      success: true,
+      status: 'verified',
+      linkStatus: 'paid',
+      bookingConfirmed: true,
+      alreadySettled: true,
+    );
+  }
+
+  @override
   Future<RazorpayVerificationResult> verifyRazorpayPayment({
     required String requestId,
     required String orderId,

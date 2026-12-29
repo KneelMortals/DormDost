@@ -9,6 +9,10 @@
 //
 //   node tools/payment_probe.mjs
 
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+
 import { accessToken as cliAccessToken, refreshWithFirebaseCli } from './firebase_cli_token.mjs';
 
 import { appCheckHeaders, assertAppCheckConfigured } from './app_check.mjs';
@@ -141,6 +145,36 @@ let owner;
 const roomId = `PROBE-ROOM-${STAMP}`;
 let requestId = null;
 const razorpayOrderIds = new Set();
+let paymentLinkId = null;
+
+/// Cancels a probe payment link at Razorpay so it cannot be paid after the
+/// probe. Reads the live keys from the git-ignored functions/.env and never
+/// prints them; missing keys are skipped (the link expires on its own).
+async function cancelRazorpayLink(linkId) {
+  try {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const envPath = path.resolve(here, '..', 'functions', '.env');
+    const env = {};
+    for (const line of readFileSync(envPath, 'utf8').split(/\r?\n/)) {
+      const match = line.match(/^([A-Z0-9_]+)=(.*)$/);
+      if (match) env[match[1]] = match[2].trim();
+    }
+    if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) return 'skipped';
+    const auth = Buffer.from(
+      `${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`,
+    ).toString('base64');
+    const res = await fetch(
+      `https://api.razorpay.com/v1/payment_links/${encodeURIComponent(linkId)}/cancel`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Basic ${auth}` },
+      },
+    );
+    return res.status;
+  } catch (error) {
+    return `error: ${error.message}`;
+  }
+}
 
 /**
  * Prepares the server-owned role facts of a throw-away account.
@@ -267,6 +301,34 @@ async function main() {
     ownerSession.json?.result?.razorpayOrderId ||
     ownerSession.json?.razorpayOrderId;
   if (ownerOrderId) razorpayOrderIds.add(ownerOrderId);
+
+  // The QR code option: a server-priced Razorpay Payment Link.
+  const linkSession = await call('createRazorpayPaymentLink', student.idToken, {
+    joinRequestId: requestId,
+  });
+  console.log('\n=== createRazorpayPaymentLink (student) ===');
+  console.log('HTTP', linkSession.status);
+  console.log(JSON.stringify(linkSession.json, null, 2));
+  const linkResult = linkSession.json?.result || linkSession.json || {};
+  paymentLinkId = linkResult.paymentLinkId || null;
+
+  if (paymentLinkId) {
+    const linkStatus = await call('checkRazorpayPaymentLink', student.idToken, {
+      requestId,
+      linkId: paymentLinkId,
+    });
+    console.log('\n=== checkRazorpayPaymentLink (student) ===');
+    console.log('HTTP', linkStatus.status);
+    console.log(JSON.stringify(linkStatus.json, null, 2));
+
+    const ownerCheck = await call('checkRazorpayPaymentLink', owner.idToken, {
+      requestId,
+      linkId: paymentLinkId,
+    });
+    console.log('\n=== checkRazorpayPaymentLink (owner) ===');
+    console.log('HTTP', ownerCheck.status);
+    console.log(JSON.stringify(ownerCheck.json, null, 2));
+  }
 }
 
 async function cleanup() {
@@ -277,6 +339,10 @@ async function cleanup() {
   }
   for (const orderId of razorpayOrderIds) {
     await fsDelete(oauth, `razorpayOrders/${orderId}`);
+  }
+  if (paymentLinkId) {
+    console.log('cancel payment link', paymentLinkId, await cancelRazorpayLink(paymentLinkId));
+    await fsDelete(oauth, `razorpayPaymentLinks/${paymentLinkId}`);
   }
   await fsDelete(oauth, `rooms/${roomId}`);
   const notifs = await fsList(oauth, 'notifications');

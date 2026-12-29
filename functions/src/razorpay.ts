@@ -8,9 +8,9 @@ import './firebase';
  * Minimal Razorpay REST client used by the payment functions.
  *
  * The project deliberately talks to Razorpay over its documented HTTPS API
- * instead of pulling the Node SDK into the deployment package: the four
- * calls used here (create order, fetch payment, capture payment, refund
- * payment) are small, easy to test against a local mock server, and do not
+ * instead of pulling the Node SDK into the deployment package: the calls
+ * used here (orders, payments, captures, refunds, payment links and order
+ * lookups) are small, easy to test against a local mock server, and do not
  * add another dependency tree to the Cloud Function.
  *
  * Secrets are read lazily from the environment on each call. The local unit
@@ -63,6 +63,39 @@ export interface RazorpayRefund {
   payment_id?: string;
   status?: string;
   created_at?: number;
+}
+
+export interface RazorpayPaymentLinkPayment {
+  amount: number;
+  created_at?: number;
+  method?: string;
+  payment_id: string;
+  status?: string;
+  amount_refunded?: number;
+  refund_status?: string | null;
+}
+
+export interface RazorpayPaymentLink {
+  id: string;
+  entity?: string;
+  amount: number;
+  amount_paid?: number;
+  currency: string;
+  status: string;
+  reference_id?: string;
+  short_url?: string;
+  description?: string;
+  expire_by?: number;
+  expired_at?: number | null;
+  cancelled_at?: number | null;
+  paid_at?: number | null;
+  created_at?: number;
+  customer?: Record<string, any>;
+  notes?: Record<string, string>;
+  payments?: RazorpayPaymentLinkPayment[] | null;
+  order_id?: string | null;
+  upi_link?: boolean | string;
+  [key: string]: any;
 }
 
 /** Raised when the Razorpay keys are missing from the environment. */
@@ -224,6 +257,80 @@ export async function createRazorpayOrder(params: {
     // money un-captured.
     payment_capture: 1,
   });
+}
+
+export async function fetchRazorpayOrder(
+  orderId: string,
+): Promise<RazorpayOrder> {
+  return razorpayRequest<RazorpayOrder>(
+    'GET',
+    `/orders/${encodeURIComponent(orderId)}`,
+  );
+}
+
+/**
+ * Creates a Razorpay Payment Link.
+ *
+ * The link is hosted by Razorpay and is payable through UPI apps, cards,
+ * netbanking and wallets. The app renders its `short_url` as a QR code and
+ * polls the link (or receives the webhook) before settling the booking. The
+ * link is created as a Standard Payment Link (not UPI-only) so it works on
+ * every platform, including phones that scan the QR from another device.
+ *
+ * `expireBy` is a Unix timestamp in seconds; Razorpay requires it to be at
+ * least 15 minutes in the future.
+ */
+export async function createRazorpayPaymentLink(params: {
+  amountPaise: number;
+  currency: string;
+  referenceId: string;
+  description: string;
+  expireBy: number;
+  customer?: {
+    name?: string;
+    email?: string;
+    contact?: string;
+  };
+  notes?: Record<string, string>;
+}): Promise<RazorpayPaymentLink> {
+  const body: Record<string, any> = {
+    amount: params.amountPaise,
+    currency: params.currency,
+    accept_partial: false,
+    reference_id: params.referenceId,
+    description: params.description,
+    expire_by: params.expireBy,
+    notify: { sms: false, email: false },
+    reminder_enable: false,
+    notes: params.notes || {},
+  };
+  if (params.customer) {
+    const customer: Record<string, string> = {};
+    if (params.customer.name) customer.name = params.customer.name;
+    if (params.customer.email) customer.email = params.customer.email;
+    if (params.customer.contact) customer.contact = params.customer.contact;
+    if (Object.keys(customer).length > 0) body.customer = customer;
+  }
+  return razorpayRequest<RazorpayPaymentLink>('POST', '/payment_links', body);
+}
+
+export async function fetchRazorpayPaymentLink(
+  linkId: string,
+): Promise<RazorpayPaymentLink> {
+  return razorpayRequest<RazorpayPaymentLink>(
+    'GET',
+    `/payment_links/${encodeURIComponent(linkId)}`,
+  );
+}
+
+/** Cancels a Payment Link which is still in the `created` state. */
+export async function cancelRazorpayPaymentLink(
+  linkId: string,
+): Promise<RazorpayPaymentLink> {
+  return razorpayRequest<RazorpayPaymentLink>(
+    'POST',
+    `/payment_links/${encodeURIComponent(linkId)}/cancel`,
+  );
 }
 
 export async function fetchRazorpayPayment(
