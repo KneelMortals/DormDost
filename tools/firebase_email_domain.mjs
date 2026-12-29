@@ -29,7 +29,7 @@
 // domain" maps to `--apply`. `--apply` is only useful after the DNS check
 // passes and the verification state is COMPLETED.
 
-import dns from 'node:dns/promises';
+import { Resolver } from 'node:dns/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
@@ -182,9 +182,14 @@ async function verifyDomain(token, domain, action) {
 
 async function checkLiveDns(domain, projectId) {
   const records = emailDomainDnsRecords(domain, projectId);
+  // Query public resolvers directly. The macOS resolver cache can keep
+  // serving the TXT set from before the records were added, which made a
+  // correctly configured domain look incomplete.
+  const resolver = new Resolver();
+  resolver.setServers(['1.1.1.1', '8.8.8.8']);
   let txt = [];
   try {
-    txt = await dns.resolveTxt(domain);
+    txt = await resolver.resolveTxt(domain);
   } catch (error) {
     console.log(`  TXT lookup failed: ${error.code || error.message}`);
   }
@@ -201,7 +206,7 @@ async function checkLiveDns(domain, projectId) {
   for (const record of records.filter((entry) => entry.type === 'CNAME')) {
     let values = [];
     try {
-      values = await dns.resolveCname(record.name);
+      values = await resolver.resolveCname(record.name);
     } catch (error) {
       if (error.code !== 'ENODATA' && error.code !== 'ENOTFOUND') {
         console.log(`  ${record.name} lookup failed: ${error.code || error.message}`);
@@ -226,7 +231,8 @@ async function main() {
   const token = await accessToken();
   const config = await readConfig(token);
   const sendEmail = config?.notification?.sendEmail ?? {};
-  const dnsInfo = sendEmail.dnsInfo ?? {};
+  let dnsInfo = sendEmail.dnsInfo ?? {};
+  let callbackUri = sendEmail.callbackUri || '';
   const domain = (
     domainArg ||
     dnsInfo.pendingCustomDomain ||
@@ -242,7 +248,7 @@ async function main() {
   console.log(`  pending domain: ${dnsInfo.pendingCustomDomain || '(none)'}`);
   console.log(`  verification state: ${dnsInfo.customDomainState || '(none)'}`);
   console.log(`  requested at: ${dnsInfo.domainVerificationRequestTime || '(none)'}`);
-  console.log(`  password-reset callback: ${sendEmail.callbackUri || '(none)'}`);
+  console.log(`  password-reset callback: ${callbackUri || '(none)'}`);
   console.log(
     `  password-reset subject: ${sendEmail.resetPasswordTemplate?.subject || '(none)'}`,
   );
@@ -297,6 +303,8 @@ async function main() {
     const after = await readConfig(token);
     const afterEmail = after?.notification?.sendEmail ?? {};
     const afterDns = afterEmail.dnsInfo ?? {};
+    dnsInfo = afterDns;
+    callbackUri = afterEmail.callbackUri || '';
     console.log('--- after APPLY ---');
     console.log(`  custom domain applied: ${afterDns.customDomain || '(none)'}`);
     console.log(`  use custom domain: ${afterDns.useCustomDomain === true ? 'yes' : 'no'}`);
@@ -331,6 +339,12 @@ async function main() {
     if (!verify && !apply) process.exitCode = 1;
   } else {
     console.log(`PASS  ${domain} is the Authentication email domain.`);
+    if (!sameDnsName(callbackUri.replace(/^https?:\/\//, '').split('/')[0], domain)) {
+      console.log(
+        `  note: the config callbackUri is still ${callbackUri || '(empty)'}; ` +
+          'confirm with a real password-reset email after the change propagates.',
+      );
+    }
   }
 }
 

@@ -159,15 +159,18 @@ production; the code itself is never written to logs — see §4.2).
 > domain, and Resend's `onboarding@resend.dev` sender only delivers to the
 > address registered on the Resend account — useless for real users.
 >
-> **Brevo API-key IP security blocks Cloud Functions (observed 2026-12-29).**
-> If the Brevo account or API key restricts IP addresses (Brevo → Security →
-> Authorized IPs), Brevo rejects `sendOtp` with HTTP 401 *"We have detected
-> you are using an unrecognised IP address."* Cloud Functions do not have a
-> fixed egress IP, so the fix is to turn the IP restriction **off** (or use
-> *Automatic authorization*) for the API key — not to whitelist one address.
-> The function now logs `[OTP] Brevo rejected the email OTP (HTTP 401)` and
-> returns `delivered: false, deliveryError: "provider-rejected"`; the app
-> shows a temporary-failure warning instead of blaming the address.
+> **Brevo API-key IP security can block Cloud Functions (observed and
+> resolved 2026-12-29).** If the Brevo account or API key restricts IP
+> addresses (Brevo → Security → Authorized IPs), Brevo rejects `sendOtp` with
+> HTTP 401 *"We have detected you are using an unrecognised IP address."*
+> Cloud Functions do not have a fixed egress IP, so the fix is to turn the IP
+> restriction **off** (or use *Automatic authorization*) for the API key — not
+> to whitelist one address. The owner did this on 2026-12-29; a live
+> `sendOtp` call then returned `delivered: true` and the code arrived. The
+> function logs `[OTP] Brevo rejected the email OTP (HTTP 401)` and returns
+> `delivered: false, deliveryError: "provider-rejected"` if the block ever
+> comes back; the app shows a temporary-failure warning instead of blaming the
+> address.
 
 #### Mobile / SMS — pick one
 
@@ -525,6 +528,11 @@ Setting the console *Public-facing name* to `DormDost` only affects Firebase
 Auth email templates; it does not change SMS. For the password-reset email
 sender and link see §4.4.
 
+> **Status (2026-12-29): the owner chose to leave phone OTP branding for
+> now.** `REQUIRE_PHONE_OTP` stays `false` and the phone step stays on
+> Firebase Auth; use option 1 (Play listing titled *DormDost* + install from
+> Play) when the app is published, or revisit option 2 later.
+
 `npm run phone:branding` prints the phone-code template, the default Hosting
 site / Auth domain and the password-reset callback;
 `npm run email:domain` prints the custom email domain state and DNS records.
@@ -714,11 +722,27 @@ a custom domain for Authentication emails*). Direct `PATCH` requests for the
 email templates or `callbackUri` are currently rejected by Firebase with
 `EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED`; do not retry them.
 
-Status (2026-12-29): the custom email domain request for `dormdost.com` is
-already started (`dnsInfo.pendingCustomDomain = dormdost.com`,
-`customDomainState = IN_PROGRESS`), but the required DNS records are not in
-Cloudflare yet. `npm run email:domain` prints the full state and checks the
-live DNS.
+Status (2026-12-29): the owner added the DNS records; verification reached
+`SUCCEEDED` and the custom domain was **applied** (`dnsInfo.customDomain =
+dormdost.com`, `useCustomDomain = true`). A live password-reset email is now
+sent from `noreply@dormdost.com` (subject `Reset your password for DormDost`),
+verified with a disposable inbox. **The action link in that email still points
+at `https://myfirstapp-fa30f52b.firebaseapp.com/__/auth/action`**: the project
+config still shows `callbackUri = https://myfirstapp-fa30f52b.firebaseapp.com/__/auth/action`,
+and updating it directly (PATCH) is refused with
+`EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED` (template edits are restricted by
+Firebase; see the issue tracker item 520781452). `https://dormdost.com/__/auth/action`
+is already served by Firebase Hosting and is the intended action handler once
+the link switches. `npm run email:domain` prints the full state and checks the
+live DNS; it reports the stale callback explicitly.
+
+`--apply` is one-shot: re-running it after it succeeded returns HTTP 400
+`INVALID_ACTION : Cannot apply a custom domain that's not verified.` While
+template updates are blocked, the remaining ways to switch the action link are
+(a) ask Firebase Support to update the action URL / apply the custom domain to
+the email templates (see issue tracker item 520781452), or (b) send the reset
+mail through a backend-mediated flow (Admin SDK action link + Brevo) with a
+custom action handler on `dormdost.com`.
 
 Required DNS records at Cloudflare (all DNS only — orange proxy off):
 
@@ -2311,6 +2335,8 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
     an SMS provider is configured and the phone step is switched to backend
     OTP. The OAuth public-facing name and a custom Android `authDomain` do not
     change SMS. Options are in §4.1 ("The wording of the phone code").
+    **Owner decision 2026-12-29: leave phone OTP branding for now**
+    (`REQUIRE_PHONE_OTP=false`).
 15. **The iOS build needs an Apple account.** The repository is ready
     (bundle id, icons without an alpha channel, the name under the icon, the
     permissions, the push entitlement, the Google callback scheme, the export
@@ -2352,22 +2378,26 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
     build, and `ios/Flutter/XcodeWarnings.xcconfig` — registered globally
     by `tools/enable_quiet_xcode_builds.sh` (Xcode has to be restarted
     once) — keeps them out of the build log. The details are in §7.11.
-21. **Brevo API-key IP security blocks OTP email delivery (observed
-    2026-12-29).** `sendOtp` returns `delivered: false` with
-    `deliveryError: "provider-rejected"` and logs
-    `Brevo rejected the email OTP (HTTP 401)` because Brevo rejects the Cloud
-    Functions egress IP as unrecognised. Cloud Functions have no fixed egress
-    IP; the owner must turn off IP restriction (or use automatic
-    authorization) for the Brevo API key in Brevo → Security → Authorized IPs.
-    See §3.3.
-22. **Password-reset email still uses the firebaseapp.com sender and link
-    (pending DNS, 2026-12-29).** Firebase Auth has no custom email domain
-    applied yet (`dormdost.com` is `IN_PROGRESS`). Reset mails come from
-    `noreply@myfirstapp-fa30f52b.firebaseapp.com` and link to
-    `https://myfirstapp-fa30f52b.firebaseapp.com/__/auth/action…`. Add the
-    four Cloudflare DNS records in §4.4, run
-    `npm run email:domain -- --verify` (poll until `COMPLETED`), then
-    `--apply`.
+21. **Brevo API-key IP security blocked OTP email delivery — RESOLVED
+    2026-12-29.** `sendOtp` had returned `delivered: false` with
+    `deliveryError: "provider-rejected"` and logged
+    `Brevo rejected the email OTP (HTTP 401)` because Brevo rejected the Cloud
+    Functions egress IP as unrecognised. The owner turned off the IP
+    restriction for the API key; a live `sendOtp` call now returns
+    `delivered: true` and the email arrives. See §3.3.
+22. **Password-reset email: custom domain applied; sender fixed, action link
+    still on firebaseapp.com (2026-12-29).** The owner added the DNS records;
+    `npm run email:domain -- --verify` reached `SUCCEEDED` and `--apply`
+    applied `dormdost.com` (`customDomain = dormdost.com`,
+    `useCustomDomain = true`). A live reset email now arrives from
+    `noreply@dormdost.com` with subject `Reset your password for DormDost`.
+    The link in that email still uses
+    `https://myfirstapp-fa30f52b.firebaseapp.com/__/auth/action…`: the config's
+    `callbackUri` was not rewritten by the apply and PATCHing it returns
+    `EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED` (Firebase restricts template edits;
+    issue tracker 520781452). `https://dormdost.com/__/auth/action` is live.
+    If the link does not switch after propagation, the fallback is a
+    backend-mediated reset email (Admin SDK action link + Brevo). See §4.4.
 
 ---
 
