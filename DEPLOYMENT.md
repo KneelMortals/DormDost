@@ -744,6 +744,22 @@ the email templates (see issue tracker item 520781452), or (b) send the reset
 mail through a backend-mediated flow (Admin SDK action link + Brevo) with a
 custom action handler on `dormdost.com`.
 
+**Support escalation (submitted 2026-12-29 07:23 UTC):** a Firebase Support
+case was submitted through the official Contact Support form
+(`https://firebase.google.com/support/troubleshooter/contact`, signed in as
+the project owner; Category Bug Report, Product Authentication, project
+`myfirstapp-fa30f52b`, urgency P2). It asks Firebase to set
+`notification.sendEmail.callbackUri` to `https://dormdost.com/__/auth/action`
+/ apply the custom domain to the email templates, or to confirm the supported
+path. The form showed "Request Sent" (expected reply within 2 business days,
+Mon-Fri 9am-5pm Pacific) and displayed no case number; Firebase Support
+replies to the owner's account email. Programmatic case creation via the
+Cloud Support API is not available on this project's support plan
+(`case.create` returns "You are not eligible to create a case with this
+channel"). Case text:
+`~/.local/share/opencode/files/docs/dormdost-firebase-support-case.md`.
+Awaiting Firebase Support; re-test the live reset link after they reply.
+
 Required DNS records at Cloudflare (all DNS only — orange proxy off):
 
 | Type | Name | Value |
@@ -2395,9 +2411,12 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
     `https://myfirstapp-fa30f52b.firebaseapp.com/__/auth/action…`: the config's
     `callbackUri` was not rewritten by the apply and PATCHing it returns
     `EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED` (Firebase restricts template edits;
-    issue tracker 520781452). `https://dormdost.com/__/auth/action` is live.
-    If the link does not switch after propagation, the fallback is a
-    backend-mediated reset email (Admin SDK action link + Brevo). See §4.4.
+    issue tracker 520781452). `https://dormdost.com/__/auth/action` is live. A
+    Firebase Support case was submitted 2026-12-29 07:23 UTC via the official
+    Contact Support form (Request Sent; reply expected within ~2 business days
+    to the owner's email; no case number displayed). If the link does not
+    switch after Support replies, the fallback is a backend-mediated reset
+    email (Admin SDK action link + Brevo). See §4.4.
 
 ---
 
