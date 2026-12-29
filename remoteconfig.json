@@ -3,12 +3,12 @@
   "parameters": {
     "min_app_version": {
       "defaultValue": {
-        "value": "1.0.6"
+        "value": "1.0.7"
       }
     },
     "latest_version": {
       "defaultValue": {
-        "value": "1.0.6"
+        "value": "1.0.7"
       }
     },
     "force_update": {
@@ -18,7 +18,7 @@
     },
     "update_message": {
       "defaultValue": {
-        "value": "DormDost 1.0.6 is ready with a smoother, faster experience. Please update to continue."
+        "value": "DormDost 1.0.7 is ready with live Razorpay payments and a smoother, faster experience. Please update to continue."
       }
     },
     "update_url_android": {

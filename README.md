@@ -7,6 +7,8 @@ manage their listings, accept requests and settle the platform fee. Admins
 manage users, listings and the platform fee; payments are confirmed
 automatically by Razorpay.
 
+**Live:** [dormdost.com](https://dormdost.com) · **Latest release:** [v1.0.7](https://github.com/KneelMortals/DormDost/releases/latest) — Android App Bundle and split APKs
+
 ---
 
 ## Stack
@@ -15,7 +17,7 @@ automatically by Razorpay.
 |------|------------|
 | App | Flutter 3.50 (Dart 3.14), Riverpod, go_router |
 | Backend | Firebase Auth, Cloud Firestore, Cloud Storage, Cloud Functions (Node 22, `us-central1`) |
-| Payments | Razorpay Checkout on Android, iOS and web — orders, fees and settlement are server-owned |
+| Payments | Razorpay Checkout on Android, iOS and web — live in production; orders, fees and settlement are server-owned |
 | Project | `myfirstapp-fa30f52b` |
 
 ---
@@ -106,6 +108,13 @@ Razorpay captures payment → verifyRazorpayPayment and/or razorpayWebhook
                             joinRequests.status = adminReviewed
                             invoice created and room occupancy incremented
 ```
+
+**No administrator approves or verifies a payment.** The moment Razorpay
+captures the fee, the server verifies it — through `verifyRazorpayPayment`
+(called automatically by the app after Checkout) and/or the signed
+`razorpayWebhook` — and joins the student to the room by itself. Both paths
+run the same idempotent transaction, so whichever arrives first activates the
+booking and the other is a harmless no-op.
 
 `adminReviewed` is the internal name of the **joined-room** state. A pending
 or failed Razorpay checkout is not a tenancy: it does not create an invoice,

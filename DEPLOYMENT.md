@@ -274,6 +274,16 @@ checked on every webhook call; an unset secret answers HTTP 503 and a wrong
 signature HTTP 400. The optional `RAZORPAY_API_BASE_URL` exists only for the
 local mock-server tests and must stay unset in production.
 
+> **Active production setting (2026-12-29):** live Razorpay keys
+> (`rzp_live_…`, no IP allowlist — Cloud Functions egress IPs are dynamic) and
+> the matching webhook secret are configured in git-ignored `functions/.env`.
+> The four functions `createRazorpayOrder`, `verifyRazorpayPayment`,
+> `razorpayWebhook` and `retryPendingRazorpayRefunds` are deployed with those
+> values. Live `settings/platform` uses `commissionPercentage=15` and
+> `feePayer=student`. Rotating a key means updating `functions/.env` **and**
+> redeploying those functions — the deployed values do not change by
+> themselves.
+
 ### 3.6 Deploy
 
 Use this order — the stricter rules require the registration marker, so the
@@ -359,13 +369,13 @@ crashing or locking users out. If `update_url_android` or `update_url_ios`
 is empty, the app shows a message naming the right store and does **not**
 open the other platform's link.
 
-**Active production setting (2026-12-28):** `min_app_version=1.0.6`,
-`latest_version=1.0.6`, `force_update=true`,
+**Active production setting (2026-12-29):** `min_app_version=1.0.7`,
+`latest_version=1.0.7`, `force_update=true`,
 `update_url_android=https://github.com/KneelMortals/DormDost/releases/latest`
 (the GitHub release page — switch it to the Play Store URL once that listing
 exists), `update_url_ios` empty until an iOS build is distributed, and
-`MIN_APP_VERSION=1.0.6` in `functions/.env`. The 1.0.6 client passes both
-gates; 1.0.5 and older clients get the forced-update dialog and their
+`MIN_APP_VERSION=1.0.7` in `functions/.env`. The 1.0.7 client passes both
+gates; 1.0.6 and older clients get the forced-update dialog and their
 callables are rejected with `failed-precondition`.
 
 **Turn a forced update on (client-side gate):**
@@ -1316,16 +1326,16 @@ holds nothing else:
 ```bash
 cd build/app/outputs/flutter-apk
 rm -f ./*.sha1
-mv app-arm64-v8a-release.apk DormDost-1.0.6-arm64-v8a.apk
-mv app-armeabi-v7a-release.apk DormDost-1.0.6-armeabi-v7a.apk
-mv app-x86_64-release.apk DormDost-1.0.6-x86_64.apk
+mv app-arm64-v8a-release.apk DormDost-1.0.7-arm64-v8a.apk
+mv app-armeabi-v7a-release.apk DormDost-1.0.7-armeabi-v7a.apk
+mv app-x86_64-release.apk DormDost-1.0.7-x86_64.apk
 ```
 
 | File | Size | For |
 |---|---|---|
-| `DormDost-1.0.6-arm64-v8a.apk` | ~27.5 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
-| `DormDost-1.0.6-armeabi-v7a.apk` | ~25.9 MB | old phones (before ~2017) |
-| `DormDost-1.0.6-x86_64.apk` | ~29.0 MB | only the Android emulator on a computer with an Intel/AMD processor |
+| `DormDost-1.0.7-arm64-v8a.apk` | ~27.5 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
+| `DormDost-1.0.7-armeabi-v7a.apk` | ~25.9 MB | old phones (before ~2017) |
+| `DormDost-1.0.7-x86_64.apk` | ~29.0 MB | only the Android emulator on a computer with an Intel/AMD processor |
 
 Every one of them is below the limit of **40 MB per device**. A **universal**
 APK (one file for every processor) would be about 70 MB — it carries the
@@ -1336,7 +1346,7 @@ runs only its own part, so the space it takes on the phone is the same.
 phone: it is the file for Google Play (the Play Console splits it into the
 right file for every phone itself).
 
-The package name is `com.dormdost.dormdost`, the version is `1.0.6+7`, and
+The package name is `com.dormdost.dormdost`, the version is `1.0.7+8`, and
 the name on the home screen is **DormDost**.
 
 The application id is now `com.dormdost.dormdost`, so a phone with a
