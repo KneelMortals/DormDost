@@ -13,13 +13,18 @@
 // the value which fills `%APP_NAME%`:
 //
 //   * an Android app which is installed **from Google Play** gets the name
-//     of the Play listing;
-//   * every other case (a sideloaded build, the web build without a custom
-//     domain) gets the name of the default Hosting site of the project,
-//     which is usually the project id.
+//     of the Play listing (the Play Integrity path);
+//   * a sideloaded Android build, or any flow where reCAPTCHA is triggered,
+//     gets `PROJECT_ID.firebaseapp.com` (which is also the default Hosting
+//     site name, usually the project id).
+//
+// SMS does **not** use the OAuth brand / public-facing name of the project,
+// and a custom `authDomain` does not change phone-auth SMS either. Public
+// facing name only affects certain Firebase email templates.
 //
 // This tool prints the state of both, so the reason of a message which
-// carries the technical name of the project is visible.
+// carries the technical name of the project is visible. The password-reset
+// sender / link domain is checked by `node tools/firebase_email_domain.mjs`.
 //
 //   node tools/firebase_auth_branding.mjs
 
@@ -115,6 +120,14 @@ async function main() {
   const hostingSite = String(config.body?.defaultHostingSite || '').trim();
   console.log(`the name of the default Hosting site: ${hostingSite}`);
 
+  const sendEmail = config.body?.notification?.sendEmail ?? {};
+  const dnsInfo = sendEmail.dnsInfo ?? {};
+  console.log(`the password-reset callback: ${sendEmail.callbackUri || '(empty)'}`);
+  console.log(
+    `the custom email domain: ${dnsInfo.customDomain || '(none)'} ` +
+      `(${dnsInfo.customDomainState || 'not started'})`,
+  );
+
   const project = await request(`${FIREBASE_API}/projects/${PROJECT_ID}`, {
     headers: auth,
   });
@@ -124,16 +137,22 @@ async function main() {
   console.log('--- where the name of the app comes from ---');
   console.log(
     '  an Android app which is installed from Google Play gets the name of ' +
-      'the Play listing;',
+      'the Play listing (Play Integrity path);',
   );
   console.log(
-    '  every other case (a sideloaded build, the web build without a ' +
-      'custom domain) gets the name of the default Hosting site.',
+    '  a sideloaded build, or any flow where reCAPTCHA is triggered, gets ' +
+      '\`PROJECT_ID.firebaseapp.com\` (default Hosting site: ' +
+      (hostingSite || '(unknown)') +
+      ').',
   );
   console.log(
-    '  so a code which carries "' +
-      hostingSite +
-      '" is sent to a build which is not installed from Google Play.',
+    '  the OAuth brand / public-facing name and a custom authDomain do not ' +
+      'change the phone-auth SMS.',
+  );
+  console.log(
+    '  a code which carries "' +
+      (hostingSite || 'the project id') +
+      '" comes from the reCAPTCHA path.',
   );
 
   console.log('--- the messages of DormDost ---');
@@ -145,18 +164,20 @@ async function main() {
 
   console.log('--- what can be done ---');
   console.log(
-    '  1. publish the app on Google Play with the title "DormDost": a ' +
-      'build which is installed from Play receives the name of the listing.',
+    '  1. publish the app on Google Play with the title "DormDost" and ' +
+      'install it from Play: the Play Integrity path then uses the listing ' +
+      'title in the SMS.',
   );
   console.log(
-    '  2. set the public-facing name of the project to "DormDost" in the ' +
-      'console (Authentication, Settings, General): the mail templates of ' +
-      'Firebase Auth use it.',
+    '  2. replace the Firebase phone screen with DormDost\'s own SMS OTP ' +
+      '(Twilio / Fast2SMS / MSG91, "is your DormDost login OTP."): this ' +
+      'needs a provider key, costs money and a client change; the current ' +
+      'phone screen only uses Firebase Auth.',
   );
   console.log(
-    '  3. let DormDost send the code by itself: the backend supports ' +
-      'Twilio, Fast2SMS and MSG91 and sends "' +
-      'is your DormDost login OTP.".',
+    '  Setting the public-facing name to "DormDost" does not change SMS; ' +
+      'it only affects Firebase email templates. Run `npm run email:domain` ' +
+      'for the password-reset sender/link domain.',
   );
 }
 

@@ -46,6 +46,24 @@ class _WrongOtpService extends OtpService {
   }
 }
 
+/// An OTP service whose delivery provider rejected the message.
+class _UndeliveredOtpService extends OtpService {
+  _UndeliveredOtpService() : super(_FakeFunctionsService());
+
+  @override
+  Future<OtpSendResult> sendOtp({
+    required OtpChannel channel,
+    required String identifier,
+  }) async {
+    return const OtpSendResult(
+      success: true,
+      delivered: false,
+      expiresInSeconds: 300,
+      resendAfterSeconds: 30,
+    );
+  }
+}
+
 /// An OTP service whose request fails.
 class _FailingOtpService extends OtpService {
   _FailingOtpService() : super(_FakeFunctionsService());
@@ -165,6 +183,38 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets(
+      'a rejected delivery is explained without blaming the address',
+      (tester) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              otpServiceProvider.overrideWithValue(_UndeliveredOtpService()),
+            ],
+            child: const MaterialApp(
+              home: OtpVerificationScreen(
+                channel: OtpChannel.email,
+                identifier: 'asha@example.com',
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.textContaining('We sent a 6-digit code'), findsNothing);
+        expect(find.textContaining('We could not send a code'), findsOneWidget);
+        expect(
+          find.textContaining('We could not deliver the email right now'),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Check the address and try again'),
+          findsNothing,
+        );
+        expect(find.text('Try again'), findsOneWidget);
+      },
+    );
   });
 
   group('the profile', () {

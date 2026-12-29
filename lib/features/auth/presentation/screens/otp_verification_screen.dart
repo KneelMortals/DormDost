@@ -30,7 +30,8 @@ class OtpVerificationScreen extends ConsumerStatefulWidget {
   });
 
   @override
-  ConsumerState<OtpVerificationScreen> createState() => _OtpVerificationScreenState();
+  ConsumerState<OtpVerificationScreen> createState() =>
+      _OtpVerificationScreenState();
 }
 
 class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
@@ -128,10 +129,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
     });
 
     try {
-      final result = await ref.read(otpServiceProvider).sendOtp(
-            channel: widget.channel,
-            identifier: widget.identifier,
-          );
+      final result = await ref
+          .read(otpServiceProvider)
+          .sendOtp(channel: widget.channel, identifier: widget.identifier);
 
       if (!mounted) return;
       setState(() {
@@ -172,7 +172,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
     });
 
     try {
-      final result = await ref.read(otpServiceProvider).verifyOtp(
+      final result = await ref
+          .read(otpServiceProvider)
+          .verifyOtp(
             channel: widget.channel,
             identifier: widget.identifier,
             otp: code,
@@ -190,9 +192,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
             _isVerifying = false;
             _errorMessage = result.alreadyVerified
                 ? 'This address was verified in another session. Please '
-                    'request a new code.'
+                      'request a new code.'
                 : 'The verification could not be completed. Please request a '
-                    'new code.';
+                      'new code.';
             _clearCode();
           });
           return;
@@ -239,7 +241,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
 
   String _readableError(FirebaseFunctionsException e) {
     final message = e.message;
-    if (message == null || message.isEmpty) return 'Something went wrong. Please try again.';
+    if (message == null || message.isEmpty) {
+      return 'Something went wrong. Please try again.';
+    }
     return message;
   }
 
@@ -250,7 +254,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('Verify ${widget.channel == OtpChannel.email ? 'Email' : 'Mobile'}'),
+        title: Text(
+          'Verify ${widget.channel == OtpChannel.email ? 'Email' : 'Mobile'}',
+        ),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -326,7 +332,9 @@ class _OtpVerificationScreenState extends ConsumerState<OtpVerificationScreen> {
                     hintText: '••••••',
                     hintStyle: theme.textTheme.headlineMedium?.copyWith(
                       letterSpacing: 8,
-                      color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.4),
+                      color: theme.colorScheme.onSurfaceVariant.withValues(
+                        alpha: 0.4,
+                      ),
                     ),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(AppBorderRadius.lg),
@@ -417,9 +425,13 @@ class _DeliveryWarning extends StatelessWidget {
               Expanded(
                 child: Text(
                   isEmail
-                      ? 'We could not deliver the email. Check the address and try again.'
-                      : 'We could not deliver the SMS. Check the mobile number '
-                          '(including the country code) and try again.',
+                      ? 'We could not deliver the email right now. Please try '
+                            'again in a moment. If it keeps failing, contact '
+                            'support@dormdost.com.'
+                      : 'We could not deliver the SMS right now. Check the '
+                            'number (including the country code), then try again '
+                            'in a moment. If it keeps failing, contact '
+                            'support@dormdost.com.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onErrorContainer,
                   ),

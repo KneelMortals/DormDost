@@ -1219,6 +1219,144 @@ section('the IP and account OTP quotas are enforced together');
   }
 }
 
+section('a provider rejection is reported as a delivery failure, not a missing provider');
+
+{
+  const providerVariables = [
+    'SENDGRID_API_KEY',
+    'RESEND_API_KEY',
+    'BREVO_API_KEY',
+  ];
+  const previousProviders = Object.fromEntries(
+    providerVariables.map((name) => [name, process.env[name]]),
+  );
+  const originalFetch = globalThis.fetch;
+  const originalWarn = console.warn;
+  const originalError = console.error;
+
+  try {
+    for (const name of providerVariables) delete process.env[name];
+    db.reset();
+    const warnings = [];
+    const errors = [];
+    console.warn = (...args) => warnings.push(args.join(' '));
+    console.error = (...args) => errors.push(args.join(' '));
+
+    const noProvider = await otp.sendOtp.run(
+      { channel: 'email', identifier: 'no-provider@example.com' },
+      { auth: null, rawRequest: { ip: '203.0.113.71' } },
+    );
+    check(
+      'an unconfigured provider reports delivered=false',
+      noProvider.delivered,
+      false,
+    );
+    check(
+      'the unconfigured provider reason is not-configured',
+      noProvider.deliveryError,
+      'not-configured',
+    );
+    check(
+      'the log still identifies the missing provider',
+      warnings.some((line) =>
+        line.includes('No delivery provider configured for email'),
+      ),
+      true,
+    );
+
+    warnings.length = 0;
+    errors.length = 0;
+    db.reset();
+    process.env.BREVO_API_KEY = 'test-brevo-key';
+    const requested = [];
+    let sentBody = null;
+    globalThis.fetch = async (url, options = {}) => {
+      requested.push(String(url));
+      sentBody = JSON.parse(String(options.body || '{}'));
+      return {
+        ok: false,
+        status: 401,
+        text: async () =>
+          '{"message":"We have detected you are using an unrecognised IP address."}',
+      };
+    };
+
+    const rejected = await otp.sendOtp.run(
+      { channel: 'email', identifier: 'brevo-rejected@example.com' },
+      { auth: null, rawRequest: { ip: '203.0.113.72' } },
+    );
+    check(
+      'the provider request was sent to Brevo',
+      requested[0],
+      'https://api.brevo.com/v3/smtp/email',
+    );
+    check(
+      'the rejected send reports delivered=false',
+      rejected.delivered,
+      false,
+    );
+    check(
+      'the rejected send reports the provider rejection',
+      rejected.deliveryError,
+      'provider-rejected',
+    );
+    check(
+      'the warning names the provider and HTTP status',
+      warnings.some((line) =>
+        line.includes('Brevo rejected the email OTP (HTTP 401)'),
+      ),
+      true,
+    );
+    check(
+      'a provider rejection is not logged as a missing provider',
+      warnings.some((line) => line.includes('No delivery provider configured')),
+      false,
+    );
+    const otpCode = String(sentBody?.textContent || '').slice(0, 6);
+    check('the test observed the generated code', /^\d{6}$/.test(otpCode), true);
+    check(
+      'the logs do not leak the code or the email address',
+      [...warnings, ...errors].every(
+        (line) =>
+          !line.includes(otpCode) &&
+          !line.includes('brevo-rejected@example.com'),
+      ),
+      true,
+    );
+
+    warnings.length = 0;
+    errors.length = 0;
+    db.reset();
+    globalThis.fetch = async () => ({
+      ok: true,
+      status: 201,
+      text: async () => '{"messageId":"test"}',
+    });
+    const accepted = await otp.sendOtp.run(
+      { channel: 'email', identifier: 'brevo-accepted@example.com' },
+      { auth: null, rawRequest: { ip: '203.0.113.73' } },
+    );
+    check(
+      'an accepted provider response reports delivered=true',
+      accepted.delivered,
+      true,
+    );
+    check(
+      'no delivery error is attached on success',
+      Object.prototype.hasOwnProperty.call(accepted, 'deliveryError'),
+      false,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.warn = originalWarn;
+    console.error = originalError;
+    for (const [name, value] of Object.entries(previousProviders)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) {
   console.log('failed checks:');

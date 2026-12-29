@@ -121,8 +121,9 @@ npx tsc --noEmit
 
 The `sendOtp` cloud function picks a delivery provider based on which
 environment variables are present. **Set at least one email provider** —
-otherwise the OTP is written to the Cloud Function logs instead of being
-delivered (useful for local testing, not for production).
+otherwise `sendOtp` still stores the code but reports `delivered: false`
+with `deliveryError: "not-configured"` (useful for local testing, not for
+production; the code itself is never written to logs — see §4.2).
 
 > **Phone (SMS) verification is currently switched off**, because SMS costs
 > money. A single flag controls the whole feature:
@@ -157,6 +158,16 @@ delivered (useful for local testing, not for production).
 > you can then send to anyone. Resend and SendGrid both need a verified
 > domain, and Resend's `onboarding@resend.dev` sender only delivers to the
 > address registered on the Resend account — useless for real users.
+>
+> **Brevo API-key IP security blocks Cloud Functions (observed 2026-12-29).**
+> If the Brevo account or API key restricts IP addresses (Brevo → Security →
+> Authorized IPs), Brevo rejects `sendOtp` with HTTP 401 *"We have detected
+> you are using an unrecognised IP address."* Cloud Functions do not have a
+> fixed egress IP, so the fix is to turn the IP restriction **off** (or use
+> *Automatic authorization*) for the API key — not to whitelist one address.
+> The function now logs `[OTP] Brevo rejected the email OTP (HTTP 401)` and
+> returns `delivered: false, deliveryError: "provider-rejected"`; the app
+> shows a temporary-failure warning instead of blaming the address.
 
 #### Mobile / SMS — pick one
 
@@ -484,28 +495,39 @@ value which fills `%APP_NAME%`:
 
 | Where the app runs | The name in the message |
 |---|---|
-| An Android app which is installed **from Google Play** | the name of the Play listing |
-| A sideloaded Android build, or the web build without a custom domain | the name of the default Hosting site (`myfirstapp-fa30f52b`) |
-| The web build on the custom domain | `dormdost.com` |
+| An Android app installed **from Google Play** (Play Integrity path) | the title of the Play Store listing |
+| A sideloaded Android build, or any flow that falls back to reCAPTCHA | `myfirstapp-fa30f52b.firebaseapp.com` (the project's Firebase Auth domain / default Hosting site) |
 
-So a code which carries `myfirstapp` is the normal result of a build which is
-**not** installed from Google Play. There are three ways to get the name of the
-product into the message:
+The name is chosen by Firebase Auth from the path the SDK uses, not from the
+OAuth consent-screen name or the project display name. On Android the Play
+Integrity path needs an app installed from Google Play; a sideloaded build
+falls back to reCAPTCHA and Firebase then fills `%APP_NAME%` with the
+project's Auth domain (`PROJECT_ID.firebaseapp.com`, i.e.
+`myfirstapp-fa30f52b`). Setting the public-facing name in the Firebase
+console or a custom Android `authDomain` does **not** change the SMS
+wording (those affect email templates / OAuth redirects).
 
-1. **Publish the app on Google Play** with the title *DormDost*. A build
-   which is installed from Play then receives the name of the listing. This
-   also needs the Play App Signing enrolment.
-2. **Set the public-facing name of the project** in the console
-   (Authentication → Settings → General → *Public-facing name* = `DormDost`).
-   The mail templates of Firebase Auth use it.
-3. **Let DormDost send the code by itself.** The backend supports Twilio,
-   Fast2SMS and MSG91 and sends
-   `"<code> is your DormDost login OTP."` — the wording of the product, with
-   no technical name in it. It needs a sender: put the key into
-   `functions/.env` and set `REQUIRE_PHONE_OTP=true` (see §3.3).
+Ways to get `DormDost` into the message:
 
-`npm run phone:branding` prints the state of both: the template of Firebase
-Auth, the name of the default Hosting site and the messages of the backend.
+1. **Publish the app on Google Play** with the listing title *DormDost* and
+   install it from Play. The Play Integrity path then fills `%APP_NAME%`
+   with the listing title. This needs the Play App Signing enrolment and a
+   Play release.
+2. **Send the SMS from DormDost's own backend** (`sendOtp` mobile channel:
+   Twilio, Fast2SMS or MSG91). The backend message is
+   `"<code> is your DormDost login OTP."` and carries no technical name. It
+   needs an SMS provider key (SMS costs money) and a client change, because
+   the current phone step (`phone_verification_screen.dart`) uses Firebase's
+   native `verifyPhoneNumber` rather than `sendOtp`; `REQUIRE_PHONE_OTP`
+   is currently `false` (see §3.3).
+
+Setting the console *Public-facing name* to `DormDost` only affects Firebase
+Auth email templates; it does not change SMS. For the password-reset email
+sender and link see §4.4.
+
+`npm run phone:branding` prints the phone-code template, the default Hosting
+site / Auth domain and the password-reset callback;
+`npm run email:domain` prints the custom email domain state and DNS records.
 
 ### 4.1 What the payment functions do
 
@@ -586,37 +608,41 @@ Security properties:
   `advancePaymentStatus`), denies every client write on `payments`, and denies
   all reads and writes on `razorpayOrders` and `paymentRefunds`.
 
-### 4.2 Testing without a delivery provider
+### 4.2 OTP delivery failures
 
-With no provider configured, the code is logged instead of being sent:
+The `sendOtp` callable never writes the code itself to the logs (Cloud
+Logging keeps entries for weeks, and a leaked code lets anyone take over the
+account). It logs only a short hash of the target, the channel and the
+outcome:
 
 ```
-[OTP] No delivery provider configured for email. Code for user@example.com is 123456 (expires in 5 min).
+[OTP] No delivery provider configured for email. Target <hash>… (expires in 5 min).
+[OTP] Brevo rejected the email OTP (HTTP 401). Target <hash>… (expires in 5 min).
+[OTP] email OTP delivery failed unexpectedly. Target <hash>… (expires in 5 min).
 ```
 
-Read it with:
+`sendOtp` still stores the code (so a provider outage does not break the
+flow) and answers with `success: true, delivered: false` plus a
+`deliveryError` reason:
+
+| `deliveryError` | Meaning |
+|---|---|
+| `not-configured` | no `SENDGRID_API_KEY`, `RESEND_API_KEY` or `BREVO_API_KEY` is set |
+| `provider-rejected` | the configured provider answered with a non-2xx status or refused the message (the log names the provider and HTTP status) |
+| `unexpected-error` | the delivery call threw (network failure, etc.); the details are in the function error log |
+
+On success the response has `delivered: true` and no `deliveryError`. The
+app reacts to `delivered: false` instead of claiming "we sent you a code":
+it shows a warning banner ("We could not deliver the email/SMS right now…")
+with a retry button, so a user is never left waiting for a message that was
+never sent. Delivery failures are a server/provider problem, so the banner
+does not tell the user to check their address or number.
+
+Read the recent function logs with:
 
 ```bash
-firebase functions:log --only sendOtp
+firebase functions:log --only sendOtp -n 20
 ```
-
-> The `firebase functions:log` output contains ANSI/spinner noise, so a
-> `grep -oE '[0-9]{6}'` can pick up digits from the timestamp or the phone
-> number instead of the code. Prefer a targeted match:
->
-> ```bash
-> firebase functions:log --only sendOtp -n 5 \
->   | sed -nE 's/.*Code for \+?[0-9]+ is ([0-9]{6}).*/\1/p' | tail -1
-> ```
->
-> Note that the number in the log is the **normalised** one
-> (`9876543210` → `+919876543210`), and that Cloud Logging ingestion lags by
-> a few seconds — read the log only *after* the entry has appeared.
-
-In this mode `sendOtp` answers with `delivered: false`. The app reacts to
-that: instead of claiming "we sent you a code" it shows a warning banner
-("We could not deliver the email/SMS") with a retry button, so a user is
-never left waiting for a message that was never sent.
 
 ### 4.3 Firebase Dynamic Links
 
@@ -672,6 +698,52 @@ into the app.
 > `mobileLinksConfig.domain` has to point to a Hosting or a verified custom
 > domain. The code-based mail of the own Cloud Functions is the simpler
 > path and is what the app uses today.
+
+### 4.4 Password-reset email sender and link (custom email domain)
+
+By default Firebase Auth sends password-reset emails from
+`noreply@<project>.firebaseapp.com` and the reset link points at
+`https://<project>.firebaseapp.com/__/auth/action?...` (the subject already
+uses `%APP_NAME%` = `DormDost`). Captured on 2026-12-29: From
+`noreply@myfirstapp-fa30f52b.firebaseapp.com`, link
+`https://myfirstapp-fa30f52b.firebaseapp.com/__/auth/action?mode=resetPassword…`.
+
+Applying a **custom email domain** to Firebase Authentication (`dormdost.com`)
+changes both the From address and the action-link domain (Firebase docs: *Use
+a custom domain for Authentication emails*). Direct `PATCH` requests for the
+email templates or `callbackUri` are currently rejected by Firebase with
+`EMAIL_TEMPLATE_UPDATE_NOT_ALLOWED`; do not retry them.
+
+Status (2026-12-29): the custom email domain request for `dormdost.com` is
+already started (`dnsInfo.pendingCustomDomain = dormdost.com`,
+`customDomainState = IN_PROGRESS`), but the required DNS records are not in
+Cloudflare yet. `npm run email:domain` prints the full state and checks the
+live DNS.
+
+Required DNS records at Cloudflare (all DNS only — orange proxy off):
+
+| Type | Name | Value |
+|---|---|---|
+| TXT | `@` | `firebase=myfirstapp-fa30f52b` |
+| TXT | `@` (existing SPF record — edit it, do not add a second SPF) | `v=spf1 include:_spf.mx.cloudflare.net include:_spf.firebasemail.com ~all` |
+| CNAME | `firebase1._domainkey` | `mail-dormdost-com.dkim1._domainkey.firebasemail.com` |
+| CNAME | `firebase2._domainkey` | `mail-dormdost-com.dkim2._domainkey.firebasemail.com` |
+
+The existing Cloudflare Email Routing MX/SPF records stay (the merged
+`include:` above keeps Cloudflare Email Routing working). Once the records
+resolve:
+
+```bash
+npm run email:domain                                # status + live DNS check
+npm run email:domain -- --verify                    # domain:verify VERIFY, poll until COMPLETED
+npm run email:domain -- --apply                     # domain:verify APPLY
+npm run phone:branding                              # confirm the new password-reset callback
+```
+
+Then request a real password reset and confirm the mail comes from
+`dormdost.com` and the link points at `https://dormdost.com/__/auth/action…`.
+A backend-mediated Brevo reset flow (building the reset link ourselves) is a
+possible fallback but is not implemented.
 
 ---
 
@@ -2231,12 +2303,14 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
     trigger must remain deployed: it assigns the server-owned listing
     defaults and the immutable listing generation.
 14. **The code of the Firebase Auth phone provider carries the technical name
-    of the project.** The template of Google is read only, so a sideloaded
-    build receives `… your verification code for myfirstapp-fa30f52b`. The
-    build which is installed from Google Play receives the name of the Play
-    listing, and the backend sends `<code> is your DormDost login OTP.` as
-    soon as a sender is configured. The three ways out are listed in
-    §4.1 ("The wording of the phone code").
+    of the project on sideloaded Android builds.** The template of Google is
+    read only, so a sideloaded build (reCAPTCHA path) receives a message
+    mentioning `myfirstapp-fa30f52b` (the project id / Auth domain). A build
+    installed from Google Play (Play Integrity path) receives the Play listing
+    title, and the backend can send `<code> is your DormDost login OTP.` once
+    an SMS provider is configured and the phone step is switched to backend
+    OTP. The OAuth public-facing name and a custom Android `authDomain` do not
+    change SMS. Options are in §4.1 ("The wording of the phone code").
 15. **The iOS build needs an Apple account.** The repository is ready
     (bundle id, icons without an alpha channel, the name under the icon, the
     permissions, the push entitlement, the Google callback scheme, the export
@@ -2245,21 +2319,20 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
     done with an Apple Developer account: the membership, the **Team** in
     Xcode, the APNs key for the push notifications and the record in App
     Store Connect. The details are in section 6.2.
-16. **The page of Google after "Continue with Google" names the web address
-    of the project.** It says "Sign in to continue to
-    myfirstapp-fa30f52b.firebaseapp.com", because that is the `authDomain`
-    of the app. The page belongs to Google, but the name behind the text is
-    ours: it becomes `dormdost.com` as soon as the own address points to
-    Firebase and `lib/firebase/firebase_config.dart` uses it. §7.5 ("The
-    Google page shows …") lists the two ways and what they need.
+16. **The page of Google after "Continue with Google" names `dormdost.com`
+    (resolved 2026-12-28).** The web `authDomain` in
+    `lib/firebase/firebase_config.dart` is `dormdost.com` (asserted by
+    `test/web_firebase_config_test.dart`); the live `/__/auth/handler` and
+    the OAuth redirect were verified. It no longer shows
+    `myfirstapp-fa30f52b.firebaseapp.com`. §7.5 keeps the history.
 17. **Custom-domain DNS is live (resolved 2026-12-28).** The records
     `A dormdost.com → 199.36.158.100`, `TXT dormdost.com →
     hosting-site=myfirstapp-fa30f52b`, `CNAME www → myfirstapp-fa30f52b.web.app`
     and both `_acme-challenge` TXT records are live in Cloudflare DNS
     (DNS-only); Firebase reports ownership, Hosting and TLS active for both
-    hosts and `www` redirects to the apex. `lib/firebase/firebase_config.dart`
-    still uses `myfirstapp-fa30f52b.firebaseapp.com` as `authDomain`;
-    switching it to `dormdost.com` is an optional follow-up.
+    hosts and `www` redirects to the apex. The web app uses `dormdost.com` as
+    its `authDomain`. (This is separate from the Firebase **email** domain in
+    item 22 and §4.4.)
 18. **No Apple Development Team is selected in the Xcode project.** The
     project has `CODE_SIGN_STYLE = Automatic`, but no `DEVELOPMENT_TEAM`,
     so a local release build stops with *"Building a deployable iOS app
@@ -2279,6 +2352,22 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
     build, and `ios/Flutter/XcodeWarnings.xcconfig` — registered globally
     by `tools/enable_quiet_xcode_builds.sh` (Xcode has to be restarted
     once) — keeps them out of the build log. The details are in §7.11.
+21. **Brevo API-key IP security blocks OTP email delivery (observed
+    2026-12-29).** `sendOtp` returns `delivered: false` with
+    `deliveryError: "provider-rejected"` and logs
+    `Brevo rejected the email OTP (HTTP 401)` because Brevo rejects the Cloud
+    Functions egress IP as unrecognised. Cloud Functions have no fixed egress
+    IP; the owner must turn off IP restriction (or use automatic
+    authorization) for the Brevo API key in Brevo → Security → Authorized IPs.
+    See §3.3.
+22. **Password-reset email still uses the firebaseapp.com sender and link
+    (pending DNS, 2026-12-29).** Firebase Auth has no custom email domain
+    applied yet (`dormdost.com` is `IN_PROGRESS`). Reset mails come from
+    `noreply@myfirstapp-fa30f52b.firebaseapp.com` and link to
+    `https://myfirstapp-fa30f52b.firebaseapp.com/__/auth/action…`. Add the
+    four Cloudflare DNS records in §4.4, run
+    `npm run email:domain -- --verify` (poll until `COMPLETED`), then
+    `--apply`.
 
 ---
 

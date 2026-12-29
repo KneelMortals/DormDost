@@ -146,8 +146,9 @@ function registrationContactFields(contact: {
  *   Mobile  TWILIO_ACCOUNT_SID + TWILIO_AUTH_TOKEN + TWILIO_FROM_NUMBER
  *           FAST2SMS_API_KEY | MSG91_AUTH_KEY + MSG91_TEMPLATE_ID
  *
- * When no provider is configured the OTP is written to the function logs,
- * which keeps the flow testable in development.
+ * When no provider is configured (or a provider rejects the message), the
+ * callable reports `delivered: false` with a `deliveryError` reason. The OTP
+ * itself is never written to the logs.
  */
 
 export type OtpChannel = 'email' | 'mobile';
@@ -349,7 +350,25 @@ function extractName(value: string | undefined): string {
   return match ? match[1].trim() : '';
 }
 
-async function sendEmail(identifier: string, otp: string): Promise<boolean> {
+/**
+ * The outcome of one delivery attempt.
+ *
+ * A boolean was not enough to log or report **why** a message did not go
+ * out: "no provider configured" and "the provider rejected the request"
+ * were both reported with the same misleading message.
+ */
+type DeliveryResult =
+  | { delivered: true; provider: string }
+  | { delivered: false; reason: 'not-configured' }
+  | {
+      delivered: false;
+      reason: 'provider-rejected';
+      provider: string;
+      status: number;
+    }
+  | { delivered: false; reason: 'unexpected-error' };
+
+async function sendEmail(identifier: string, otp: string): Promise<DeliveryResult> {
   const sendgridKey = process.env.SENDGRID_API_KEY;
   const resendKey = process.env.RESEND_API_KEY;
   const brevoKey = process.env.BREVO_API_KEY;
@@ -378,8 +397,14 @@ async function sendEmail(identifier: string, otp: string): Promise<boolean> {
       console.error(
         `SendGrid rejected the OTP email (HTTP ${response.status}): ${detail.slice(0, 400)}`,
       );
+      return {
+        delivered: false,
+        reason: 'provider-rejected',
+        provider: 'SendGrid',
+        status: response.status,
+      };
     }
-    return response.ok;
+    return { delivered: true, provider: 'SendGrid' };
   }
 
   if (resendKey) {
@@ -401,8 +426,14 @@ async function sendEmail(identifier: string, otp: string): Promise<boolean> {
       console.error(
         `Resend rejected the OTP email (HTTP ${response.status}): ${detail.slice(0, 400)}`,
       );
+      return {
+        delivered: false,
+        reason: 'provider-rejected',
+        provider: 'Resend',
+        status: response.status,
+      };
     }
-    return response.ok;
+    return { delivered: true, provider: 'Resend' };
   }
 
   // Brevo — the sender only has to be a verified *email address*; no domain
@@ -430,14 +461,20 @@ async function sendEmail(identifier: string, otp: string): Promise<boolean> {
       console.error(
         `Brevo rejected the OTP email (HTTP ${response.status}): ${detail.slice(0, 400)}`,
       );
+      return {
+        delivered: false,
+        reason: 'provider-rejected',
+        provider: 'Brevo',
+        status: response.status,
+      };
     }
-    return response.ok;
+    return { delivered: true, provider: 'Brevo' };
   }
 
-  return false;
+  return { delivered: false, reason: 'not-configured' };
 }
 
-async function sendMobile(identifier: string, otp: string): Promise<boolean> {
+async function sendMobile(identifier: string, otp: string): Promise<DeliveryResult> {
   const twilioSid = process.env.TWILIO_ACCOUNT_SID;
   const twilioToken = process.env.TWILIO_AUTH_TOKEN;
   const twilioFrom = process.env.TWILIO_FROM_NUMBER;
@@ -468,8 +505,14 @@ async function sendMobile(identifier: string, otp: string): Promise<boolean> {
       console.error(
         `Twilio rejected the OTP SMS (HTTP ${response.status}): ${detail.slice(0, 400)}`,
       );
+      return {
+        delivered: false,
+        reason: 'provider-rejected',
+        provider: 'Twilio',
+        status: response.status,
+      };
     }
-    return response.ok;
+    return { delivered: true, provider: 'Twilio' };
   }
 
   const fast2smsKey = process.env.FAST2SMS_API_KEY;
@@ -509,7 +552,12 @@ async function sendMobile(identifier: string, otp: string): Promise<boolean> {
       console.error(
         `Fast2SMS rejected the OTP SMS (HTTP ${response.status}, route=${route}): ${text.slice(0, 400)}`,
       );
-      return false;
+      return {
+        delivered: false,
+        reason: 'provider-rejected',
+        provider: 'Fast2SMS',
+        status: response.status,
+      };
     }
 
     // Fast2SMS answers with HTTP 200 even when it refuses the message, so the
@@ -524,14 +572,19 @@ async function sendMobile(identifier: string, otp: string): Promise<boolean> {
       console.error(
         `Fast2SMS refused the OTP SMS (route=${route}): ${JSON.stringify(parsed).slice(0, 400)}`,
       );
-      return false;
+      return {
+        delivered: false,
+        reason: 'provider-rejected',
+        provider: 'Fast2SMS',
+        status: response.status,
+      };
     }
     if (!parsed) {
       console.error(
         `Fast2SMS returned an unreadable response (route=${route}): ${text.slice(0, 300)}`,
       );
     }
-    return true;
+    return { delivered: true, provider: 'Fast2SMS' };
   }
 
   const msg91Key = process.env.MSG91_AUTH_KEY;
@@ -553,11 +606,17 @@ async function sendMobile(identifier: string, otp: string): Promise<boolean> {
       console.error(
         `MSG91 rejected the OTP SMS (HTTP ${response.status}): ${detail.slice(0, 400)}`,
       );
+      return {
+        delivered: false,
+        reason: 'provider-rejected',
+        provider: 'MSG91',
+        status: response.status,
+      };
     }
-    return response.ok;
+    return { delivered: true, provider: 'MSG91' };
   }
 
-  return false;
+  return { delivered: false, reason: 'not-configured' };
 }
 
 // ---------------------------------------------------------------------------
@@ -704,16 +763,18 @@ export const sendOtp = callableHttps.onCall(async (data, context) => {
 
   // Never block the flow on a delivery provider hiccup: the code is already
   // stored, so the user can still receive it once the provider recovers.
-  let delivered = false;
+  let delivery: DeliveryResult;
   try {
-    delivered = channel === 'email'
+    delivery = channel === 'email'
       ? await sendEmail(identifier, otp)
       : await sendMobile(identifier, otp);
   } catch (error) {
     console.error(`Failed to deliver ${channel} OTP:`, error);
+    delivery = { delivered: false, reason: 'unexpected-error' };
   }
 
-  if (!delivered) {
+  const delivered = delivery.delivered;
+  if (!delivery.delivered) {
     // The code is a **secret** — it is never written into the logs.
     //
     // The old code logged the plain code (and the full address) whenever the
@@ -721,18 +782,33 @@ export const sendOtp = callableHttps.onCall(async (data, context) => {
     // for weeks, and anybody with access to the log could take over the
     // account the code belongs to.
     //
-    // Only the channel and the hash of the address are logged — the hash
-    // can be used to find the record, but it does not reveal the address.
-    console.warn(
-      `[OTP] No delivery provider configured for ${channel}. ` +
-        `Target ${hash(identifier.toLowerCase()).slice(0, 12)}… ` +
-        `(expires in ${Math.floor(OTP_TTL_MS / 60000)} min).`,
-    );
+    // Only the channel, the failure reason and the hash of the address are
+    // logged — the hash can be used to find the record, but it does not
+    // reveal the address.
+    const targetHash = hash(identifier.toLowerCase()).slice(0, 12);
+    const expiryMinutes = Math.floor(OTP_TTL_MS / 60000);
+    if (delivery.reason === 'provider-rejected') {
+      console.warn(
+        `[OTP] ${delivery.provider} rejected the ${channel} OTP (HTTP ${delivery.status}). ` +
+          `Target ${targetHash}… (expires in ${expiryMinutes} min).`,
+      );
+    } else if (delivery.reason === 'not-configured') {
+      console.warn(
+        `[OTP] No delivery provider configured for ${channel}. ` +
+          `Target ${targetHash}… (expires in ${expiryMinutes} min).`,
+      );
+    } else {
+      console.warn(
+        `[OTP] ${channel} OTP delivery failed unexpectedly. ` +
+          `Target ${targetHash}… (expires in ${expiryMinutes} min).`,
+      );
+    }
   }
 
   return {
     success: true,
     delivered,
+    ...(delivery.delivered ? {} : { deliveryError: delivery.reason }),
     channel,
     expiresInSeconds: Math.floor(OTP_TTL_MS / 1000),
     resendAfterSeconds: Math.floor(RESEND_COOLDOWN_MS / 1000),
