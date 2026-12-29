@@ -104,6 +104,7 @@ const db = firestore.getFirestore();
  */
 
 const PAYMENT_CURRENCY = 'INR';
+const PAYMENT_BUSINESS_NAME = 'DormDost';
 const RAZORPAY_ORDERS_COLLECTION = 'razorpayOrders';
 const RAZORPAY_PAYMENT_LINKS_COLLECTION = 'razorpayPaymentLinks';
 const PAYMENT_REFUNDS_COLLECTION = 'paymentRefunds';
@@ -1669,7 +1670,7 @@ function checkoutSessionResponse(
     keyId,
     razorpayOrderId: orderId,
     amountPaise: ctx.amount * 100,
-    name: 'DormDost',
+    name: PAYMENT_BUSINESS_NAME,
     description: `DormDost platform fee (${ctx.percentage}% of rent)`,
     prefill: {
       name: ctx.callerProfile.name,
@@ -2491,7 +2492,7 @@ function paymentLinkResponse(
     shortUrl: String(link.shortUrl || '').trim(),
     referenceId: String(link.referenceId || '').trim(),
     amountPaise: ctx.amount * 100,
-    name: 'DormDost',
+    name: PAYMENT_BUSINESS_NAME,
     description: `DormDost platform fee (${ctx.percentage}% of rent)`,
     expiresAt: timestampToIso(link.expiresAt),
     message: '',
@@ -2676,6 +2677,7 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
           email: ctx.callerProfile.email,
           contact: ctx.callerProfile.contact,
         },
+        businessName: PAYMENT_BUSINESS_NAME,
         notes: {
           requestId: ctx.requestId,
           purpose: 'platform_fee',

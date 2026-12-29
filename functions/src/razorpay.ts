@@ -291,6 +291,13 @@ export async function createRazorpayPaymentLink(params: {
     email?: string;
     contact?: string;
   };
+  /**
+   * Business name shown in the Checkout section of the Payment Link's
+   * payment request page (`options.checkout.name`). Without it Razorpay
+   * falls back to the account's display name, which for an individually
+   * onboarded account is the owner's personal name.
+   */
+  businessName?: string;
   notes?: Record<string, string>;
 }): Promise<RazorpayPaymentLink> {
   const body: Record<string, any> = {
@@ -304,6 +311,10 @@ export async function createRazorpayPaymentLink(params: {
     reminder_enable: false,
     notes: params.notes || {},
   };
+  const businessName = String(params.businessName || '').trim();
+  if (businessName) {
+    body.options = { checkout: { name: businessName } };
+  }
   if (params.customer) {
     const customer: Record<string, string> = {};
     if (params.customer.name) customer.name = params.customer.name;

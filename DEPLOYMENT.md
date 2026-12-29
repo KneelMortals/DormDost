@@ -283,6 +283,21 @@ Dashboard → Account & Settings → Payment Methods.
 > options; the Razorpay-hosted page may still show UPI ID entry where NPCI's
 > exemptions (e.g. iOS / mobile web) apply.
 
+> **UPI payee name (beneficiary name) in UPI apps:** every Payment Link is
+> created with `options.checkout.name = 'DormDost'` and Checkout receives
+> `name: 'DormDost'`, so Razorpay's own checkout page shows DormDost. The
+> payee name shown inside a UPI app's payment history is the Ultimate
+> Beneficiary Name (UBN) that NPCI (circular OC-101A/2025-26) requires UPI
+> apps to read from the beneficiary bank — not the checkout name. For a
+> Razorpay account onboarded on an individual PAN it is the account holder's
+> legal name (on the live account, `Shaurya Pratap Rai`). App code cannot
+> override it; it changes only on the Razorpay side: set the Checkout Styling
+> brand name / display name to DormDost (Razorpay-hosted pages and emails)
+> and raise a Razorpay Support ticket to change the registered business
+> name/entity (Individual → Sole Proprietorship with business name DormDost,
+> same PAN + business KYC documents; manual, 2–3 working days), so the
+> acquiring bank's beneficiary record shows DormDost.
+
 Razorpay's website review requires public About us, Contact us, Pricing,
 Terms, Privacy, Refund policy pages and a sample invoice. The static pages are
 checked in at `web/about/`, `web/contact/`, `web/pricing/`,

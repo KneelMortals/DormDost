@@ -15155,6 +15155,11 @@ async function testPaymentLinkCreationAndReuse() {
     'platform_fee',
   );
   check(
+    'the link checkout shows the DormDost business name',
+    linkRequest.options?.checkout?.name,
+    'DormDost',
+  );
+  check(
     'the link expiry respects the Razorpay minimum',
     linkRequest.expire_by >= Math.floor(Date.now() / 1000) + 900,
     true,

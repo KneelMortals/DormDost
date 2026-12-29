@@ -328,6 +328,25 @@ async function main() {
     console.log('\n=== checkRazorpayPaymentLink (owner) ===');
     console.log('HTTP', ownerCheck.status);
     console.log(JSON.stringify(ownerCheck.json, null, 2));
+
+    // The hosted page must present the payment as requested by DormDost, not
+    // by the account holder's personal name (options.checkout.name).
+    const shortUrl = String(linkResult.shortUrl || '');
+    if (shortUrl) {
+      try {
+        const page = await fetch(shortUrl, {
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+        });
+        const html = await page.text();
+        const titleMatch = html.match(/<title[^>]*>([^<]*)<\/title>/i);
+        const title = titleMatch ? titleMatch[1].trim() : '';
+        console.log('\n=== payment link page ===');
+        console.log('HTTP', page.status, 'title:', title);
+        console.log('shows DormDost in title:', /dormdost/i.test(title));
+      } catch (error) {
+        console.log('payment link page check failed:', error.message);
+      }
+    }
   }
 }
 
