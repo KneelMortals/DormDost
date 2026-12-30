@@ -7,6 +7,7 @@
 
 import http from 'node:http';
 import crypto from 'node:crypto';
+import QRCode from 'qrcode';
 
 export async function startMockRazorpay() {
   const keyId = 'rzp_test_dormdost';
@@ -22,11 +23,19 @@ export async function startMockRazorpay() {
     payments: new Map(),
     paymentLinks: new Map(),
     refundsByKey: new Map(),
+    qrCodes: new Map(),
+    qrPayments: new Map(),
+    qrImages: new Map(),
+    qrEnabled: false,
     orderRequests: [],
     paymentFetchRequests: [],
     paymentLinkRequests: [],
     paymentLinkFetchRequests: [],
     paymentLinkCancelRequests: [],
+    qrCodeRequests: [],
+    qrCodeFetchRequests: [],
+    qrCodePaymentsRequests: [],
+    qrCodeCloseRequests: [],
     captureRequests: [],
     refundAttempts: [],
     failureQueues: {
@@ -36,12 +45,18 @@ export async function startMockRazorpay() {
       refund: [],
       paymentLink: [],
       paymentLinkFetch: [],
+      qrCode: [],
+      qrCodeFetch: [],
+      qrCodePayments: [],
+      qrCodeClose: [],
     },
     orderTransforms: [],
+    qrCodeTransforms: [],
     nextOrder: 1,
     nextPayment: 1,
     nextRefund: 1,
     nextPaymentLink: 1,
+    nextQr: 1,
   };
 
   const expectedAuth =
@@ -74,6 +89,23 @@ export async function startMockRazorpay() {
     for await (const chunk of req) chunks.push(chunk);
     const raw = Buffer.concat(chunks).toString('utf8');
 
+    // QR poster images are public on Razorpay's CDN (rzp.io), so this route
+    // is served before the API auth check.
+    let match = url.pathname.match(/^\/mock-qr-image\/([^/]+)\.png$/);
+    if (match && (req.method || 'GET') === 'GET') {
+      const qrId = decodeURIComponent(match[1]);
+      const image = state.qrImages.get(qrId);
+      if (!image) {
+        res.statusCode = 404;
+        res.end('not found');
+        return;
+      }
+      res.statusCode = 200;
+      res.setHeader('content-type', 'image/png');
+      res.end(image);
+      return;
+    }
+
     if (req.headers.authorization !== expectedAuth) {
       send(res, 401, {
         error: { code: 'BAD_REQUEST_ERROR', description: 'Authentication failed' },
@@ -83,6 +115,75 @@ export async function startMockRazorpay() {
 
     const method = req.method || 'GET';
     try {
+      if (method === 'POST' && url.pathname === '/payments/qr_codes') {
+        const body = raw ? JSON.parse(raw) : {};
+        state.qrCodeRequests.push(body);
+        const failure = takeFailure('qrCode');
+        if (failure) return fail(res, failure);
+        if (!state.qrEnabled) {
+          return fail(res, {
+            status: 500,
+            code: 'SERVER_ERROR',
+            description: 'QR Codes is not enabled for this account',
+          });
+        }
+        const now = Math.floor(Date.now() / 1000);
+        if (
+          body.type !== 'upi_qr' ||
+          body.usage !== 'single_use' ||
+          body.fixed_amount !== true ||
+          !Number.isInteger(body.payment_amount) ||
+          body.payment_amount <= 0 ||
+          !Number.isFinite(Number(body.close_by)) ||
+          Number(body.close_by) < now + 120 ||
+          Number(body.close_by) > now + 7200
+        ) {
+          return send(res, 400, {
+            error: {
+              code: 'BAD_REQUEST_ERROR',
+              description: 'Invalid QR code request',
+            },
+          });
+        }
+        const id = `qr_MOCK${String(state.nextQr++).padStart(6, '0')}`;
+        const upiUri =
+          `upi://pay?pa=rpy.mockdormdost@icici&pn=${encodeURIComponent(
+            body.name || 'DormDost',
+          )}&tr=RZP${id.slice(3)}&tn=${encodeURIComponent(
+            body.description || 'Payment',
+          )}&cu=INR&mc=5811&am=${body.payment_amount / 100}`;
+        let qr = {
+          id,
+          entity: 'qr_code',
+          created_at: now,
+          name: body.name || '',
+          usage: body.usage,
+          type: body.type,
+          image_url: `${baseUrl}/mock-qr-image/${id}.png`,
+          payment_amount: body.payment_amount,
+          status: 'active',
+          description: body.description || '',
+          fixed_amount: body.fixed_amount === true,
+          payments_amount_received: 0,
+          payments_count_received: 0,
+          notes: body.notes || {},
+          customer_id: body.customer_id || null,
+          close_by: Number(body.close_by),
+          closed_at: null,
+          close_reason: null,
+        };
+        const transform = state.qrCodeTransforms.shift();
+        if (transform) qr = transform(qr, { upiUri }) || qr;
+        const imagePng = await QRCode.toBuffer(upiUri, {
+          type: 'png',
+          width: 320,
+          margin: 2,
+        });
+        state.qrCodes.set(id, qr);
+        state.qrImages.set(id, imagePng);
+        return send(res, 200, qr);
+      }
+
       if (method === 'POST' && url.pathname === '/orders') {
         const body = raw ? JSON.parse(raw) : {};
         state.orderRequests.push(body);
@@ -218,6 +319,76 @@ export async function startMockRazorpay() {
         return send(res, 200, link);
       }
 
+      match = url.pathname.match(/^\/payments\/qr_codes\/([^/]+)\/payments$/);
+      if (match && method === 'GET') {
+        const qrId = decodeURIComponent(match[1]);
+        state.qrCodePaymentsRequests.push(qrId);
+        const failure = takeFailure('qrCodePayments');
+        if (failure) return fail(res, failure);
+        const qr = state.qrCodes.get(qrId);
+        if (!qr) {
+          return send(res, 404, {
+            error: {
+              code: 'BAD_REQUEST_ERROR',
+              description: 'The QR code id does not exist',
+            },
+          });
+        }
+        const items = state.qrPayments.get(qrId) || [];
+        return send(res, 200, {
+          entity: 'collection',
+          count: items.length,
+          items,
+        });
+      }
+
+      match = url.pathname.match(/^\/payments\/qr_codes\/([^/]+)\/close$/);
+      if (match && method === 'POST') {
+        const qrId = decodeURIComponent(match[1]);
+        state.qrCodeCloseRequests.push(qrId);
+        const failure = takeFailure('qrCodeClose');
+        if (failure) return fail(res, failure);
+        const qr = state.qrCodes.get(qrId);
+        if (!qr) {
+          return send(res, 404, {
+            error: {
+              code: 'BAD_REQUEST_ERROR',
+              description: 'The QR code id does not exist',
+            },
+          });
+        }
+        if (qr.status !== 'active') {
+          return send(res, 400, {
+            error: {
+              code: 'BAD_REQUEST_ERROR',
+              description: 'The QR code is already closed',
+            },
+          });
+        }
+        qr.status = 'closed';
+        qr.closed_at = Math.floor(Date.now() / 1000);
+        qr.close_reason = 'on_demand';
+        return send(res, 200, qr);
+      }
+
+      match = url.pathname.match(/^\/payments\/qr_codes\/([^/]+)$/);
+      if (match && method === 'GET') {
+        const qrId = decodeURIComponent(match[1]);
+        state.qrCodeFetchRequests.push(qrId);
+        const failure = takeFailure('qrCodeFetch');
+        if (failure) return fail(res, failure);
+        const qr = state.qrCodes.get(qrId);
+        if (!qr) {
+          return send(res, 404, {
+            error: {
+              code: 'BAD_REQUEST_ERROR',
+              description: 'The QR code id does not exist',
+            },
+          });
+        }
+        return send(res, 200, qr);
+      }
+
       match = url.pathname.match(/^\/payments\/([^/]+)$/);
       if (match && method === 'GET') {
         const paymentId = decodeURIComponent(match[1]);
@@ -351,19 +522,29 @@ export async function startMockRazorpay() {
     state.payments.clear();
     state.paymentLinks.clear();
     state.refundsByKey.clear();
+    state.qrCodes.clear();
+    state.qrPayments.clear();
+    state.qrImages.clear();
+    state.qrEnabled = false;
     state.orderRequests.length = 0;
     state.paymentFetchRequests.length = 0;
     state.paymentLinkRequests.length = 0;
     state.paymentLinkFetchRequests.length = 0;
     state.paymentLinkCancelRequests.length = 0;
+    state.qrCodeRequests.length = 0;
+    state.qrCodeFetchRequests.length = 0;
+    state.qrCodePaymentsRequests.length = 0;
+    state.qrCodeCloseRequests.length = 0;
     state.captureRequests.length = 0;
     state.refundAttempts.length = 0;
     for (const queue of Object.values(state.failureQueues)) queue.length = 0;
     state.orderTransforms.length = 0;
+    state.qrCodeTransforms.length = 0;
     state.nextOrder = 1;
     state.nextPayment = 1;
     state.nextRefund = 1;
     state.nextPaymentLink = 1;
+    state.nextQr = 1;
   }
 
   function issuePayment({ orderId, id, amount, status = 'captured', method = 'upi' }) {
@@ -453,6 +634,62 @@ export async function startMockRazorpay() {
     return link;
   }
 
+  function payQrCode(qrId, options = {}) {
+    const qr = state.qrCodes.get(qrId);
+    if (!qr) throw new Error(`Unknown mock QR code ${qrId}`);
+    if (qr.status !== 'active') {
+      throw new Error(`Mock QR code ${qrId} is ${qr.status}`);
+    }
+    const amount =
+      options.amount !== undefined ? options.amount : qr.payment_amount;
+    const now = Math.floor(Date.now() / 1000);
+    const payment = {
+      id:
+        options.id ||
+        `pay_MOCKQR${String(state.nextPayment++).padStart(6, '0')}`,
+      entity: 'payment',
+      amount,
+      currency: 'INR',
+      status: 'captured',
+      order_id: null,
+      invoice_id: null,
+      international: false,
+      method: options.method || 'upi',
+      amount_refunded: 0,
+      refund_status: null,
+      captured: true,
+      description: 'QRv2 Payment',
+      vpa: 'student@okhdfcbank',
+      notes: qr.notes || {},
+      created_at: now,
+    };
+    state.payments.set(payment.id, payment);
+    const list = state.qrPayments.get(qrId) || [];
+    list.push(payment);
+    state.qrPayments.set(qrId, list);
+    qr.payments_amount_received =
+      Number(qr.payments_amount_received || 0) + amount;
+    qr.payments_count_received =
+      Number(qr.payments_count_received || 0) + 1;
+    if (qr.usage === 'single_use') {
+      qr.status = 'closed';
+      qr.close_reason = 'paid';
+      qr.closed_at = now;
+    }
+    return { qr, payment };
+  }
+
+  function expireQrCode(qrId) {
+    const qr = state.qrCodes.get(qrId);
+    if (!qr) throw new Error(`Unknown mock QR code ${qrId}`);
+    if (qr.status === 'active') {
+      qr.status = 'closed';
+      qr.close_reason = 'time_expired';
+      qr.closed_at = Math.floor(Date.now() / 1000);
+    }
+    return qr;
+  }
+
   function signCheckout(orderId, paymentId) {
     return crypto
       .createHmac('sha256', keySecret)
@@ -488,6 +725,8 @@ export async function startMockRazorpay() {
     issuePayment,
     payPaymentLink,
     expirePaymentLink,
+    payQrCode,
+    expireQrCode,
     signCheckout,
     signWebhook,
     queueFailure,

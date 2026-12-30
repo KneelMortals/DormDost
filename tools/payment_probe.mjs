@@ -147,9 +147,10 @@ let requestId = null;
 const razorpayOrderIds = new Set();
 let paymentLinkId = null;
 
-/// Cancels a probe payment link at Razorpay so it cannot be paid after the
-/// probe. Reads the live keys from the git-ignored functions/.env and never
-/// prints them; missing keys are skipped (the link expires on its own).
+/// Cancels/closes a probe payment link or direct UPI QR at Razorpay so it
+/// cannot be paid after the probe. Reads the live keys from the git-ignored
+/// functions/.env and never prints them; missing keys are skipped (the link
+/// expires on its own).
 async function cancelRazorpayLink(linkId) {
   try {
     const here = path.dirname(fileURLToPath(import.meta.url));
@@ -163,13 +164,13 @@ async function cancelRazorpayLink(linkId) {
     const auth = Buffer.from(
       `${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`,
     ).toString('base64');
-    const res = await fetch(
-      `https://api.razorpay.com/v1/payment_links/${encodeURIComponent(linkId)}/cancel`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Basic ${auth}` },
-      },
-    );
+    const endpoint = String(linkId).startsWith('qr_')
+      ? `https://api.razorpay.com/v1/payments/qr_codes/${encodeURIComponent(linkId)}/close`
+      : `https://api.razorpay.com/v1/payment_links/${encodeURIComponent(linkId)}/cancel`;
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { Authorization: `Basic ${auth}` },
+    });
     return res.status;
   } catch (error) {
     return `error: ${error.message}`;
@@ -332,7 +333,16 @@ async function main() {
     // The hosted page must present the payment as requested by DormDost, not
     // by the account holder's personal name (options.checkout.name).
     const shortUrl = String(linkResult.shortUrl || '');
-    if (shortUrl) {
+    console.log('payment mode:', linkResult.paymentMode || '(unknown)');
+    if (shortUrl.toLowerCase().startsWith('upi://pay?')) {
+      const parsed = new URL(shortUrl);
+      console.log(
+        'direct UPI QR:',
+        'pa=' + (parsed.searchParams.get('pa') || ''),
+        'am=' + (parsed.searchParams.get('am') || ''),
+        'pn=' + (parsed.searchParams.get('pn') || ''),
+      );
+    } else if (shortUrl) {
       try {
         const page = await fetch(shortUrl, {
           headers: { 'User-Agent': 'Mozilla/5.0' },

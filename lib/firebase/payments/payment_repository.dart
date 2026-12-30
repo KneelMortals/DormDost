@@ -113,11 +113,14 @@ class RazorpayOrderSession {
 
 /// The answer of `createRazorpayPaymentLink` for a booking request.
 ///
-/// A Payment Link is a Razorpay payment page for the agreed platform fee. The
-/// app shows its [shortUrl] as a QR code (or opens it in the browser) so the
-/// payer can pay from any UPI app, card, net banking or wallet. The server
-/// settles the booking automatically as soon as Razorpay reports the link as
-/// paid — there is no administrator verification step.
+/// The server first creates a direct UPI QR Code and returns its
+/// `upi://pay?...` intent in [shortUrl] ([isDirectUpiQr]); scanning that QR
+/// with any UPI app opens the pay screen directly for the agreed platform
+/// fee. When Razorpay does not have QR Codes enabled it falls back to a
+/// Payment Link page ([paymentMode] `payment_link`), which can be opened in
+/// the browser or paid from any UPI app, card, net banking or wallet. The
+/// server settles the booking automatically as soon as Razorpay reports the
+/// payment as captured — there is no administrator verification step.
 ///
 /// Like [RazorpayOrderSession], the response can also say that the fee is
 /// waived, that the booking has already been paid, or that the other party
@@ -136,6 +139,10 @@ class RazorpayPaymentLinkSession {
   final String message;
   final String paymentLinkId;
   final String shortUrl;
+
+  /// `upi_qr` for a direct UPI QR code, or `payment_link` for a Razorpay
+  /// Payment Link page.
+  final String paymentMode;
   final String referenceId;
   final int amountPaise;
   final String name;
@@ -156,6 +163,7 @@ class RazorpayPaymentLinkSession {
     this.message = '',
     this.paymentLinkId = '',
     this.shortUrl = '',
+    this.paymentMode = 'payment_link',
     this.referenceId = '',
     this.amountPaise = 0,
     this.name = 'DormDost',
@@ -163,13 +171,26 @@ class RazorpayPaymentLinkSession {
     this.expiresAt = '',
   });
 
-  /// Whether the caller received a usable Razorpay Payment Link.
+  /// Whether the caller received a usable payment QR.
   bool get hasLink =>
       youPay &&
       !alreadySettled &&
       !feeWaived &&
       paymentLinkId.isNotEmpty &&
       shortUrl.isNotEmpty;
+
+  /// Whether [shortUrl] is a direct `upi://pay?...` intent which can be
+  /// rendered as a UPI QR instead of a Razorpay Payment Link page.
+  bool get isDirectUpiQr =>
+      paymentMode == 'upi_qr' ||
+      shortUrl.trim().toLowerCase().startsWith('upi://pay?');
+
+  /// The payee VPA of the direct UPI intent, when present.
+  String get upiPayeeVpa {
+    if (!isDirectUpiQr) return '';
+    final parsed = Uri.tryParse(shortUrl.trim());
+    return (parsed?.queryParameters['pa'] ?? '').trim();
+  }
 
   /// The link expiry in local time, when the server returned a valid date.
   DateTime? get expiresAtDate {
@@ -192,6 +213,7 @@ class RazorpayPaymentLinkSession {
       message: (data['message'] as String? ?? '').trim(),
       paymentLinkId: (data['paymentLinkId'] as String? ?? '').trim(),
       shortUrl: (data['shortUrl'] as String? ?? '').trim(),
+      paymentMode: (data['paymentMode'] as String? ?? 'payment_link').trim(),
       referenceId: (data['referenceId'] as String? ?? '').trim(),
       amountPaise: (data['amountPaise'] as num?)?.toInt() ?? 0,
       name: (data['name'] as String? ?? '').trim(),

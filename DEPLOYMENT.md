@@ -254,18 +254,29 @@ In the Razorpay Dashboard create a webhook with:
 * Events: `payment.captured`, `order.paid`, `payment.failed`,
   `refund.created`, `refund.processed`, plus the payment-link events
   `payment_link.paid`, `payment_link.expired`, `payment_link.cancelled`
-  (recommended — without them the app's status polling and the
-  `reconcileRazorpayPaymentLinks` sweep still settle or close every link)
+  and `qr_code.credited` (recommended — without them the app's status polling
+  and the `reconcileRazorpayPaymentLinks` sweep still settle or close every
+  link / direct UPI QR)
 
 The platform-fee sheet offers two ways to pay, both priced by the server:
 
-* **Scan QR (default)** — `createRazorpayPaymentLink` creates (or reuses) a
-  Razorpay Standard Payment Link for the fee at the `short_url` rendered as a
-  QR code by `qr_flutter`. The sheet has **Open page** and **Copy link**
-  buttons (for paying on the same phone) and polls `checkRazorpayPaymentLink`
-  every 3 seconds. Links expire after 30 minutes and can be regenerated in one
-  tap. The hosted Razorpay page lists the UPI / card / net-banking / wallet
-  methods enabled on the account.
+* **Scan QR (default)** — `createRazorpayPaymentLink` first creates (or
+  reuses) a Razorpay **QR Codes** direct UPI QR (`POST /v1/payments/qr_codes`,
+  `type: upi_qr`, `usage: single_use`, fixed amount, 30-minute `close_by`).
+  The backend decodes the hosted QR image with `jsqr`/`pngjs` (or uses
+  `image_content` when Razorpay returns it), validates the `upi://pay?...`
+  intent and its `am` amount, and returns it in `shortUrl` with
+  `paymentMode: 'upi_qr'`. The app renders that intent with `qr_flutter`, so
+  scanning it with any UPI app opens the UPI pay screen directly for the exact
+  platform fee — no Razorpay page in between. QR Codes is an on-demand
+  Razorpay feature: if the account does not have it enabled (or the QR cannot
+  be decoded), the callable closes any unused QR and falls back to a Razorpay
+  Standard Payment Link (`paymentMode: 'payment_link'`, the `rzp.io` page)
+  with the same automatic settlement. The sheet polls
+  `checkRazorpayPaymentLink` every 3 seconds; requests expire after 30 minutes
+  and can be regenerated in one tap. In the current 1.0.8 client the buttons
+  read **Open page** / **Copy link**; the next app build (source on `main`)
+  shows **Open UPI app** / **Copy UPI ID** when `paymentMode` is `upi_qr`.
 * **Razorpay Checkout** — the existing in-app / browser checkout; cancelling
   leaves the sheet open with a retry button.
 
@@ -275,13 +286,27 @@ Dashboard → Account & Settings → Payment Methods.
 
 > **UPI ID entry (UPI Collect) limitation:** NPCI deprecated manual VPA / UPI
 > ID entry (UPI Collect) from 28 February 2026 for Android apps and non-exempt
-> flows. Razorpay's Smart Collect virtual accounts / UPI QR Codes API are not
-> enabled on the live account (they need Razorpay Support activation) and the
-> S2S UPI endpoints are unavailable, so DormDost cannot collect a typed UPI ID
-> itself without faking or manually verifying settlement. The QR code (a
-> Razorpay Payment Link) and Checkout are the supported automatic-settlement
-> options; the Razorpay-hosted page may still show UPI ID entry where NPCI's
-> exemptions (e.g. iOS / mobile web) apply.
+> flows. Razorpay's Smart Collect virtual accounts are not enabled on the live
+> account and the S2S UPI endpoints are unavailable, so DormDost cannot collect
+> a typed UPI ID itself without faking or manually verifying settlement. The
+> direct UPI QR (Razorpay QR Codes API) and Checkout are the supported
+> automatic-settlement options; the Razorpay-hosted Payment Link page may still
+> show UPI ID entry where NPCI's exemptions (e.g. iOS / mobile web) apply.
+>
+> **Direct UPI QR activation (account-level, needs Razorpay):** the direct UPI
+> QR code path is implemented and deployed, but `POST /v1/payments/qr_codes`
+> currently answers HTTP 500 `SERVER_ERROR` on the live account because QR
+> Codes (`upi_qr`) is an on-demand feature. Until Razorpay Support enables QR
+> Codes on the account, `createRazorpayPaymentLink` logs the failure and falls
+> back to a Payment Link so payments keep working. Once enabled, confirm the
+> live response has `paymentMode: 'upi_qr'` and `shortUrl` starting with
+> `upi://pay?` with `node tools/payment_probe.mjs`; the 1.0.8 client needs no
+> update for the direct UPI QR itself. Optionally ask Razorpay for the
+> `qr_image_content` feature so the raw URI is returned in `image_content`, and
+> subscribe the webhook to `qr_code.credited`. Settlement of QR payments works
+> without an order id through a synthetic `upiqr_<qrCodeId>` order mapping
+> (polling, `payment.captured`/order-less recovery, `qr_code.credited`, and
+> the 5-minute reconcile sweep).
 
 > **UPI payee name (beneficiary name) in UPI apps:** every Payment Link is
 > created with `options.checkout.name = 'DormDost'` and Checkout receives
@@ -594,12 +619,12 @@ site / Auth domain and the password-reset callback;
 | Function | Type | Purpose |
 |----------|------|---------|
 | `createRazorpayOrder` | callable | Creates (or reuses) the server-priced Razorpay order for the configured payer and returns the Checkout session; confirms fee-waived (0 %) bookings immediately |
-| `createRazorpayPaymentLink` | callable | Creates (or reuses) a server-priced Razorpay Standard Payment Link (30-minute expiry) for the QR code option; confirms fee-waived bookings and reuses an open link for the same fee |
-| `checkRazorpayPaymentLink` | callable | Refreshes the link from Razorpay (participants only); once paid, settles the booking automatically through the same idempotent transaction and returns the verification result |
+| `createRazorpayPaymentLink` | callable | Creates (or reuses) a direct UPI QR (Razorpay QR Codes API, 30-minute expiry) for the QR code option, falling back to a server-priced Razorpay Standard Payment Link when QR Codes is unavailable; confirms fee-waived bookings and reuses an open request for the same fee |
+| `checkRazorpayPaymentLink` | callable | Refreshes the payment link / direct UPI QR from Razorpay (participants only); once paid, settles the booking automatically through the same idempotent transaction and returns the verification result |
 | `verifyRazorpayPayment` | callable | Verifies the Checkout signature, fetches the payment from Razorpay, requires a captured payment matching the order, amount and currency, and activates the booking atomically |
-| `razorpayWebhook` | HTTPS request | Verifies `X-Razorpay-Signature` over the raw body; settles captured payments (`payment.captured`, `order.paid`, `payment_link.paid`), records failures (`payment.failed`), tracks refunds (`refund.created`, `refund.processed`) and closes expired/cancelled links (`payment_link.expired`, `payment_link.cancelled`) |
+| `razorpayWebhook` | HTTPS request | Verifies `X-Razorpay-Signature` over the raw body; settles captured payments (`payment.captured`, `order.paid`, `qr_code.credited`, `payment_link.paid`, including direct UPI QR payments with no order id), records failures (`payment.failed`), tracks refunds (`refund.created`, `refund.processed`) and closes expired/cancelled links (`payment_link.expired`, `payment_link.cancelled`) |
 | `retryPendingRazorpayRefunds` | scheduled (every 15 minutes) | Retries refunds that failed at the provider, with the same idempotency key |
-| `reconcileRazorpayPaymentLinks` | scheduled (every 5 minutes) | Sweeps up to 50 open (`created`) payment links, settles any paid ones and marks expired/cancelled ones closed |
+| `reconcileRazorpayPaymentLinks` | scheduled (every 5 minutes) | Sweeps up to 50 open (`created`) payment links / direct UPI QRs, settles any paid ones and marks expired/cancelled ones closed |
 
 The full money and booking flow is:
 
@@ -608,7 +633,8 @@ student requests room       → joinRequests.status = pending
 owner accepts               → joinRequests.status = ownerConfirmed
 student confirms            → joinRequests.status = studentConfirmed
 payer starts payment        → createRazorpayOrder (Checkout)
-                              or createRazorpayPaymentLink (QR code)
+                              or createRazorpayPaymentLink (direct UPI QR,
+                              else Payment Link)
                               razorpayOrders/{orderId} or
                               razorpayPaymentLinks/{linkId} created
                               payments.status = pending
@@ -656,9 +682,12 @@ Security properties:
   fee percentage snapshot — the client cannot choose what it pays. Razorpay
   orders are created with the server's own key secret.
 * The **Razorpay order → request** mapping lives in the server-only
-  `razorpayOrders/{orderId}` collection and the **payment link → request**
-  mapping in `razorpayPaymentLinks/{linkId}`. Clients cannot create, read or
-  modify either collection, nor the `paymentRefunds/{paymentId}` tracker.
+  `razorpayOrders/{orderId}` collection and the **payment link / direct UPI
+  QR → request** mapping in `razorpayPaymentLinks/{linkId}` (`kind: 'qr' |`
+  `'payment_link'`). A QR payment has no Razorpay order, so it settles through a
+  deterministic synthetic mapping `razorpayOrders/upiqr_<qrCodeId>` created
+  when the payment is confirmed. Clients cannot create, read or modify either
+  collection, nor the `paymentRefunds/{paymentId}` tracker.
   `checkRazorpayPaymentLink` accepts only a participant (student or owner) of
   the link's request and checks the fee snapshot / amount before settling.
 * `verifyRazorpayPayment` checks the Checkout signature
@@ -899,12 +928,12 @@ The callables (and other server entry points) that replace those client writes:
 | `deleteRoomListing` | live owner (own listing) or live admin | cancels the open requests, keeps their history, removes the listing; refuses an active booking or a settled payment (pending/failed checkouts do not block) |
 | `deleteNotification` | the owner of the notification | removes one notification |
 | `createRazorpayOrder` | live participant of the request (the configured payer) | creates or reuses the Razorpay order and returns the Checkout session; confirms fee-waived bookings immediately |
-| `createRazorpayPaymentLink` | live participant of the request (the configured payer) | creates or reuses a Razorpay Payment Link (QR code) for the fee; confirms fee-waived bookings immediately |
-| `checkRazorpayPaymentLink` | live participant of the request | refreshes the link at Razorpay and settles the booking automatically when it has been paid |
+| `createRazorpayPaymentLink` | live participant of the request (the configured payer) | creates or reuses a direct UPI QR (or falls back to a Razorpay Payment Link) for the fee; confirms fee-waived bookings immediately |
+| `checkRazorpayPaymentLink` | live participant of the request | refreshes the payment link / direct UPI QR at Razorpay and settles the booking automatically when it has been paid |
 | `verifyRazorpayPayment` | live participant of the request | verifies the Checkout signature and captured payment, activates the booking (request, payment, invoice, occupancy) atomically, or refunds an unpayable captured payment |
-| `razorpayWebhook` | Razorpay (signature-verified HTTPS) | settles captured payments (including payment links), records failures, tracks refunds and closes expired/cancelled links |
+| `razorpayWebhook` | Razorpay (signature-verified HTTPS) | settles captured payments (including payment links and direct UPI QR payments), records failures, tracks refunds and closes expired/cancelled links |
 | `retryPendingRazorpayRefunds` | scheduler | retries pending refunds with the same idempotency key |
-| `reconcileRazorpayPaymentLinks` | scheduler | checks open payment links and settles or closes them |
+| `reconcileRazorpayPaymentLinks` | scheduler | checks open payment links / direct UPI QRs and settles or closes them |
 | `unbanUser` / `banUser` / `revokeUserTokens` | live admin | account state and token revocation |
 
 Every one of them re-reads the profile of the caller, so a demoted or banned

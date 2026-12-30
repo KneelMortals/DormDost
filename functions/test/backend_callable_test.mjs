@@ -15889,6 +15889,638 @@ async function testCommissionInvoiceIsAutoPaidOnVerifiedPayment() {
   check('the waived booking invoice records the waived reference', waivedInvoice.get('paymentReference'), 'waived');
 }
 
+async function testDirectUpiQrCreationAndSettlement() {
+  section('a direct UPI QR code is created first and settles the booking when scanned');
+
+  await reset();
+  mockRazorpay.state.qrEnabled = true;
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-UPIQR', 'owner-1');
+  await seedRequest('JRQ-UPIQR', {
+    roomId: 'RM-UPIQR',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+
+  const created = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-UPIQR' },
+    'owner-1',
+  );
+  check('the payer gets a payment QR', created.youPay, true);
+  check('the payment QR charges the platform fee', created.amount, 1500);
+  check('the response marks the direct UPI QR mode', created.paymentMode, 'upi_qr');
+  check(
+    'the short url is a direct UPI intent, not a Razorpay page',
+    String(created.shortUrl).startsWith('upi://pay?'),
+    true,
+  );
+  const parsedUri = new URL(created.shortUrl);
+  check(
+    'the UPI intent pays the acquiring VPA',
+    parsedUri.searchParams.get('pa'),
+    'rpy.mockdormdost@icici',
+  );
+  check(
+    'the UPI intent carries the exact fee amount',
+    parsedUri.searchParams.get('am'),
+    '1500',
+  );
+  check(
+    'the UPI intent carries the DormDost payee name',
+    parsedUri.searchParams.get('pn'),
+    'DormDost',
+  );
+  check(
+    'the UPI intent carries INR as its currency',
+    parsedUri.searchParams.get('cu'),
+    'INR',
+  );
+  check(
+    'one Razorpay QR code was requested',
+    mockRazorpay.state.qrCodeRequests.length,
+    1,
+  );
+  check(
+    'no Payment Link fallback was requested',
+    mockRazorpay.state.paymentLinkRequests.length,
+    0,
+  );
+  const qrRequest = mockRazorpay.state.qrCodeRequests[0];
+  check('the QR request is a UPI QR', qrRequest.type, 'upi_qr');
+  check('the QR is single use', qrRequest.usage, 'single_use');
+  check('the QR has a fixed amount', qrRequest.fixed_amount, true);
+  check('the QR amount is in paise', qrRequest.payment_amount, 150000);
+  check('the QR shows the DormDost name', qrRequest.name, 'DormDost');
+  check(
+    'the QR request carries the booking request id',
+    qrRequest.notes.requestId,
+    'JRQ-UPIQR',
+  );
+  check(
+    'the QR request carries the purpose',
+    qrRequest.notes.purpose,
+    'platform_fee',
+  );
+  check(
+    'the QR request carries the reference id',
+    qrRequest.notes.linkRef,
+    created.referenceId,
+  );
+  check(
+    'the QR reference is prefixed for webhook recognition',
+    String(created.referenceId).startsWith('ddlink_'),
+    true,
+  );
+  check(
+    'the QR expiry respects the Razorpay QR window',
+    qrRequest.close_by >= Math.floor(Date.now() / 1000) + 120 &&
+      qrRequest.close_by <= Math.floor(Date.now() / 1000) + 7200,
+    true,
+  );
+
+  const qrDoc = await db
+    .collection('razorpayPaymentLinks')
+    .doc(created.paymentLinkId)
+    .get();
+  check('the QR link id is the Razorpay QR id', String(created.paymentLinkId).startsWith('qr_'), true);
+  check('the QR is stored with the qr kind', qrDoc.get('kind'), 'qr');
+  check('the QR stores its Razorpay QR id', qrDoc.get('qrCodeId'), created.paymentLinkId);
+  check('the QR stores the direct UPI intent as its short url', qrDoc.get('shortUrl'), created.shortUrl);
+  check('the QR stores the hosted image url', String(qrDoc.get('imageUrl')).includes('/mock-qr-image/'), true);
+  check('the QR is stored as created', qrDoc.get('status'), 'created');
+  check('the QR stores the booking request', qrDoc.get('requestId'), 'JRQ-UPIQR');
+  const paymentDoc = await db.collection('payments').doc('JRQ-UPIQR').get();
+  check(
+    'the payment record points at the open UPI QR',
+    paymentDoc.get('paymentLinkId'),
+    created.paymentLinkId,
+  );
+  check('the payment record is pending', paymentDoc.get('status'), 'pending');
+
+  const reused = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-UPIQR' },
+    'owner-1',
+  );
+  check('reopening the sheet reuses the open UPI QR', reused.paymentLinkId, created.paymentLinkId);
+  check('reusing the QR reports the QR mode again', reused.paymentMode, 'upi_qr');
+  check('reusing the QR does not call Razorpay again', mockRazorpay.state.qrCodeRequests.length, 1);
+
+  const pending = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-UPIQR', linkId: created.paymentLinkId },
+    'owner-1',
+  );
+  check('an unpaid UPI QR reports pending', pending.status, 'pending');
+  check('an unpaid UPI QR confirms nothing', pending.bookingConfirmed, false);
+  check('an unpaid UPI QR still exists at Razorpay', pending.linkStatus, 'created');
+  check(
+    'an unpaid UPI QR status check fetches the QR code',
+    mockRazorpay.state.qrCodeFetchRequests.length,
+    1,
+  );
+  check(
+    'an unpaid UPI QR does not need the payments list',
+    mockRazorpay.state.qrCodePaymentsRequests.length,
+    0,
+  );
+
+  const paid = mockRazorpay.payQrCode(created.paymentLinkId, { method: 'upi' });
+  const settled = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-UPIQR', linkId: created.paymentLinkId },
+    'owner-1',
+  );
+  check('the paid UPI QR settles the payment', settled.status, 'verified');
+  check('the paid UPI QR confirms the booking', settled.bookingConfirmed, true);
+  check('the paid UPI QR is marked paid', settled.linkStatus, 'paid');
+  check('the settlement reports the booking invoice', settled.invoiceId, 'INV-JRQ-UPIQR');
+  check('the settlement amount is the platform fee', settled.amount, 1500);
+
+  const request = await db.collection('joinRequests').doc('JRQ-UPIQR').get();
+  check('the booking is activated without an admin', request.get('status'), 'adminReviewed');
+  check('the request records the verified payment status', request.get('advancePaymentStatus'), 'verified');
+  check('the request records the payment reference', request.get('advancePaymentReference'), paid.payment.id);
+  check(
+    'the room occupancy was incremented',
+    (await db.collection('rooms').doc('RM-UPIQR').get()).get('currentOccupancy'),
+    1,
+  );
+
+  const payment = await db.collection('payments').doc('JRQ-UPIQR').get();
+  check('the payment record is verified', payment.get('status'), 'verified');
+  check(
+    'the payment record names the QR verifier',
+    payment.get('verifiedBy'),
+    'razorpay_payment_link',
+  );
+  check('the payment record stores the captured payment id', payment.get('razorpayPaymentId'), paid.payment.id);
+  check(
+    'the payment record stores the synthetic QR order id',
+    payment.get('razorpayOrderId'),
+    `upiqr_${created.paymentLinkId}`,
+  );
+  check('the payment record stores the provider method', payment.get('providerMethod'), 'upi');
+  check('the payment record keeps the QR id', payment.get('paymentLinkId'), created.paymentLinkId);
+
+  const orderMapping = await db
+    .collection('razorpayOrders')
+    .doc(`upiqr_${created.paymentLinkId}`)
+    .get();
+  check('the synthetic QR order mapping exists', orderMapping.exists, true);
+  check('the synthetic QR order maps to the booking request', orderMapping.get('requestId'), 'JRQ-UPIQR');
+  check('the synthetic QR order records its source', orderMapping.get('source'), 'upi_qr');
+  check('the synthetic QR order records the QR link id', orderMapping.get('linkId'), created.paymentLinkId);
+
+  const invoice = await db.collection('commissionInvoices').doc('INV-JRQ-UPIQR').get();
+  check('the commission invoice is marked paid automatically', invoice.get('status'), 'paid');
+  check('the commission invoice records the payment reference', invoice.get('paymentReference'), paid.payment.id);
+  check('the commission invoice records the payment method', invoice.get('paymentMethod'), 'razorpay');
+
+  const qrDocAfter = await db
+    .collection('razorpayPaymentLinks')
+    .doc(created.paymentLinkId)
+    .get();
+  check('the stored UPI QR is marked paid', qrDocAfter.get('status'), 'paid');
+  check(
+    'the stored UPI QR records its synthetic order',
+    qrDocAfter.get('orderId'),
+    `upiqr_${created.paymentLinkId}`,
+  );
+  check('the stored UPI QR records its payment id', qrDocAfter.get('paymentId'), paid.payment.id);
+  check('the stored UPI QR keeps the settlement result', qrDocAfter.get('settlement')?.status, 'verified');
+
+  const notices = (await notificationsFor('JRQ-UPIQR')).length;
+  check('the confirmation notifies both parties once', notices, 2);
+
+  const fetchesBeforeRepeat = mockRazorpay.state.qrCodeFetchRequests.length;
+  const again = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-UPIQR', linkId: created.paymentLinkId },
+    'owner-1',
+  );
+  check('polling a settled UPI QR returns the stored settlement', again.status, 'verified');
+  check(
+    'polling a settled UPI QR does not call Razorpay again',
+    mockRazorpay.state.qrCodeFetchRequests.length,
+    fetchesBeforeRepeat,
+  );
+  check(
+    'polling again does not notify a second time',
+    (await notificationsFor('JRQ-UPIQR')).length,
+    notices,
+  );
+  check(
+    'polling again does not increment the room twice',
+    (await db.collection('rooms').doc('RM-UPIQR').get()).get('currentOccupancy'),
+    1,
+  );
+  check('no refund was created for the settled UPI QR', (await db.collection('paymentRefunds').get()).size, 0);
+
+  const afterPaid = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-UPIQR' },
+    'owner-1',
+  );
+  check('opening the sheet after UPI QR payment reports already settled', afterPaid.alreadySettled, true);
+  check('no second UPI QR is created after payment', mockRazorpay.state.qrCodeRequests.length, 1);
+  check('no Payment Link is created after the UPI QR payment', mockRazorpay.state.paymentLinkRequests.length, 0);
+}
+
+async function testDirectUpiQrWebhooksAndReconciliation() {
+  section('UPI QR payments settle through webhooks and reconciliation without an admin');
+
+  // payment.captured with no order_id recovers the QR link from the payment
+  // notes fetched from Razorpay.
+  await reset();
+  mockRazorpay.state.qrEnabled = true;
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-QR-WEB', 'owner-1');
+  await seedRequest('JRQ-QR-WEB', {
+    roomId: 'RM-QR-WEB',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  const webSession = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-QR-WEB' },
+    'owner-1',
+  );
+  const webPaid = mockRazorpay.payQrCode(webSession.paymentLinkId, { method: 'upi' });
+  const captured = await invokeWebhook({
+    event: 'payment.captured',
+    payload: {
+      payment: {
+        entity: {
+          id: webPaid.payment.id,
+          order_id: null,
+          amount: 150000,
+          currency: 'INR',
+          status: 'captured',
+          method: 'upi',
+        },
+      },
+    },
+  });
+  check('the UPI QR payment.captured webhook is acknowledged', captured.status, 200);
+  check('the UPI QR payment.captured webhook settled the booking', captured.body.outcome, 'settled');
+  check(
+    'the QR payment details were fetched to recover the notes',
+    mockRazorpay.state.paymentFetchRequests.includes(webPaid.payment.id),
+    true,
+  );
+  check(
+    'the UPI QR webhook activated the booking without an admin',
+    (await db.collection('joinRequests').doc('JRQ-QR-WEB').get()).get('status'),
+    'adminReviewed',
+  );
+  const webPayment = await db.collection('payments').doc('JRQ-QR-WEB').get();
+  check('the UPI QR webhook verified the payment', webPayment.get('status'), 'verified');
+  check('the UPI QR webhook recorded the webhook verifier', webPayment.get('verifiedBy'), 'razorpay_webhook');
+  check('the UPI QR webhook stored the captured payment id', webPayment.get('razorpayPaymentId'), webPaid.payment.id);
+  check(
+    'the UPI QR webhook stored the synthetic order id',
+    webPayment.get('razorpayOrderId'),
+    `upiqr_${webSession.paymentLinkId}`,
+  );
+  check(
+    'the UPI QR webhook wrote the invoice as paid',
+    (await db.collection('commissionInvoices').doc('INV-JRQ-QR-WEB').get()).get('status'),
+    'paid',
+  );
+  const webQrDoc = await db
+    .collection('razorpayPaymentLinks')
+    .doc(webSession.paymentLinkId)
+    .get();
+  check('the UPI QR webhook marked the QR paid', webQrDoc.get('status'), 'paid');
+  check('the UPI QR webhook stored the settlement', webQrDoc.get('settlement')?.status, 'verified');
+  check('the UPI QR payment was not refunded as an unknown order', (await db.collection('paymentRefunds').get()).size, 0);
+  const webNotices = (await notificationsFor('JRQ-QR-WEB')).length;
+  const duplicateCaptured = await invokeWebhook({
+    event: 'payment.captured',
+    payload: {
+      payment: {
+        entity: {
+          id: webPaid.payment.id,
+          order_id: null,
+          amount: 150000,
+          currency: 'INR',
+          status: 'captured',
+          method: 'upi',
+        },
+      },
+    },
+  });
+  check('a duplicate UPI QR payment.captured webhook is acknowledged', duplicateCaptured.status, 200);
+  check(
+    'a duplicate UPI QR webhook does not settle twice',
+    (await notificationsFor('JRQ-QR-WEB')).length,
+    webNotices,
+  );
+  check(
+    'a duplicate UPI QR webhook does not increment the room twice',
+    (await db.collection('rooms').doc('RM-QR-WEB').get()).get('currentOccupancy'),
+    1,
+  );
+  check('no refund call was made to Razorpay', mockRazorpay.state.refundAttempts.length, 0);
+
+  // qr_code.credited settles a QR payment directly.
+  await reset();
+  mockRazorpay.state.qrEnabled = true;
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-QR-CREDIT', 'owner-1');
+  await seedRequest('JRQ-QR-CREDIT', {
+    roomId: 'RM-QR-CREDIT',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  const creditedSession = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-QR-CREDIT' },
+    'owner-1',
+  );
+  const creditedPaid = mockRazorpay.payQrCode(creditedSession.paymentLinkId, { method: 'upi' });
+  const qrEntity = mockRazorpay.state.qrCodes.get(creditedSession.paymentLinkId);
+  const creditedEvent = {
+    event: 'qr_code.credited',
+    payload: {
+      payment: {
+        entity: {
+          id: creditedPaid.payment.id,
+          order_id: null,
+          amount: 150000,
+          currency: 'INR',
+          status: 'captured',
+          method: 'upi',
+          notes: qrEntity.notes,
+        },
+      },
+      qr_code: {
+        entity: {
+          id: creditedSession.paymentLinkId,
+          entity: 'qr_code',
+          status: 'active',
+          payment_amount: 150000,
+          payments_count_received: 0,
+          payments_amount_received: 0,
+          close_by: qrEntity.close_by,
+        },
+      },
+    },
+  };
+  const credited = await invokeWebhook(creditedEvent);
+  check('the qr_code.credited webhook is acknowledged', credited.status, 200);
+  check('the qr_code.credited webhook settled the booking', credited.body.outcome, 'settled');
+  check(
+    'the qr_code.credited webhook activated the booking',
+    (await db.collection('joinRequests').doc('JRQ-QR-CREDIT').get()).get('status'),
+    'adminReviewed',
+  );
+  const creditedPayment = await db.collection('payments').doc('JRQ-QR-CREDIT').get();
+  check('the qr_code.credited webhook verified the payment', creditedPayment.get('status'), 'verified');
+  check('the qr_code.credited webhook recorded the webhook verifier', creditedPayment.get('verifiedBy'), 'razorpay_webhook');
+  check(
+    'the qr_code.credited webhook stored the captured payment id',
+    creditedPayment.get('razorpayPaymentId'),
+    creditedPaid.payment.id,
+  );
+  check(
+    'the qr_code.credited webhook wrote the invoice as paid',
+    (await db.collection('commissionInvoices').doc('INV-JRQ-QR-CREDIT').get()).get('status'),
+    'paid',
+  );
+  const creditedNotices = (await notificationsFor('JRQ-QR-CREDIT')).length;
+  const duplicateCredited = await invokeWebhook(creditedEvent);
+  check('a duplicate qr_code.credited webhook is acknowledged', duplicateCredited.status, 200);
+  check(
+    'a duplicate qr_code.credited webhook is idempotent',
+    duplicateCredited.body.outcome,
+    'already-settled',
+  );
+  check(
+    'a duplicate qr_code.credited webhook does not notify twice',
+    (await notificationsFor('JRQ-QR-CREDIT')).length,
+    creditedNotices,
+  );
+  const creditedPoll = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-QR-CREDIT', linkId: creditedSession.paymentLinkId },
+    'owner-1',
+  );
+  check('polling after qr_code.credited returns the stored settlement', creditedPoll.status, 'verified');
+
+  const unknownQr = await invokeWebhook({
+    event: 'qr_code.credited',
+    payload: {
+      payment: { entity: { id: 'pay_UNKNOWN_QR', status: 'captured', amount: 150000, currency: 'INR' } },
+      qr_code: { entity: { id: 'qr_DOES_NOT_EXIST', entity: 'qr_code', status: 'active' } },
+    },
+  });
+  check('a qr_code.credited webhook for an unknown QR is acknowledged', unknownQr.status, 200);
+  check('a qr_code.credited webhook for an unknown QR is ignored', unknownQr.body.reason, 'unknown_qr_code');
+
+  // Reconciliation settles a paid QR whose app was closed before polling and
+  // expires a QR which was never paid.
+  await reset();
+  mockRazorpay.state.qrEnabled = true;
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-QR-RECON', 'owner-1');
+  await seedRequest('JRQ-QR-RECON', {
+    roomId: 'RM-QR-RECON',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  const reconSession = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-QR-RECON' },
+    'owner-1',
+  );
+  const reconPaid = mockRazorpay.payQrCode(reconSession.paymentLinkId, { method: 'upi' });
+  const sweep = await reconcileRazorpayPaymentLinks.run({});
+  check('reconciliation checked the open UPI QR', sweep.checked, 1);
+  check('reconciliation settled the paid UPI QR', sweep.settled, 1);
+  check('reconciliation closed no paid UPI QR', sweep.closed, 0);
+  check(
+    'reconciliation activated the booking without an admin',
+    (await db.collection('joinRequests').doc('JRQ-QR-RECON').get()).get('status'),
+    'adminReviewed',
+  );
+  check(
+    'reconciliation verified the UPI QR payment',
+    (await db.collection('payments').doc('JRQ-QR-RECON').get()).get('razorpayPaymentId'),
+    reconPaid.payment.id,
+  );
+  check(
+    'reconciliation left the UPI QR invoice paid',
+    (await db.collection('commissionInvoices').doc('INV-JRQ-QR-RECON').get()).get('status'),
+    'paid',
+  );
+  const reconQrDoc = await db
+    .collection('razorpayPaymentLinks')
+    .doc(reconSession.paymentLinkId)
+    .get();
+  check('the reconciled UPI QR is marked paid', reconQrDoc.get('status'), 'paid');
+  check('the reconciled UPI QR stores its settlement', reconQrDoc.get('settlement')?.status, 'verified');
+  const sweepAgain = await reconcileRazorpayPaymentLinks.run({});
+  check('a second sweep ignores settled UPI QRs', sweepAgain.checked, 0);
+
+  await reset();
+  mockRazorpay.state.qrEnabled = true;
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-QR-EXP', 'owner-1');
+  await seedRequest('JRQ-QR-EXP', {
+    roomId: 'RM-QR-EXP',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  const expSession = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-QR-EXP' },
+    'owner-1',
+  );
+  mockRazorpay.expireQrCode(expSession.paymentLinkId);
+  const expiredPoll = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-QR-EXP', linkId: expSession.paymentLinkId },
+    'owner-1',
+  );
+  check('an expired UPI QR reports expired', expiredPoll.status, 'expired');
+  check('an expired UPI QR is not confirmed', expiredPoll.bookingConfirmed, false);
+  check('an expired UPI QR reports its link status', expiredPoll.linkStatus, 'expired');
+  check(
+    'the stored UPI QR is marked expired',
+    (await db.collection('razorpayPaymentLinks').doc(expSession.paymentLinkId).get()).get('status'),
+    'expired',
+  );
+
+  const exp2Session = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-QR-EXP' },
+    'owner-1',
+  );
+  check('an expired UPI QR is replaced with a new one', exp2Session.paymentLinkId !== expSession.paymentLinkId, true);
+  check('the replacement is also a UPI QR', exp2Session.paymentMode, 'upi_qr');
+  mockRazorpay.expireQrCode(exp2Session.paymentLinkId);
+  const closeSweep = await reconcileRazorpayPaymentLinks.run({});
+  check('reconciliation closed the expired UPI QR', closeSweep.closed, 1);
+  check(
+    'reconciliation marked the expired UPI QR',
+    (await db.collection('razorpayPaymentLinks').doc(exp2Session.paymentLinkId).get()).get('status'),
+    'expired',
+  );
+  check(
+    'the expired UPI QR left the booking unconfirmed',
+    (await db.collection('joinRequests').doc('JRQ-QR-EXP').get()).get('status'),
+    'studentConfirmed',
+  );
+}
+
+async function testDirectUpiQrFallbackAndImageContent() {
+  section('UPI QR falls back to a Payment Link safely and supports raw image content');
+
+  // QR Codes is not enabled on the account: the callable tries QR first and
+  // falls back to the Payment Link flow.
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-QR-OFF', 'owner-1');
+  await seedRequest('JRQ-QR-OFF', {
+    roomId: 'RM-QR-OFF',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  const fallback = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-QR-OFF' },
+    'owner-1',
+  );
+  check('the fallback is reported as a Payment Link', fallback.paymentMode, 'payment_link');
+  check(
+    'the fallback short url is a Razorpay Payment Link',
+    String(fallback.shortUrl).startsWith('https://rzp.io/'),
+    true,
+  );
+  check('the callable tried the direct UPI QR first', mockRazorpay.state.qrCodeRequests.length, 1);
+  check('the fallback created one Payment Link', mockRazorpay.state.paymentLinkRequests.length, 1);
+  const fallbackDoc = await db
+    .collection('razorpayPaymentLinks')
+    .doc(fallback.paymentLinkId)
+    .get();
+  check('the fallback link is stored with the payment_link kind', fallbackDoc.get('kind'), 'payment_link');
+
+  // The QR image cannot be decoded: the unused QR is closed and the callable
+  // falls back to a Payment Link instead of showing a broken QR.
+  await reset();
+  mockRazorpay.state.qrEnabled = true;
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-QR-BROKEN', 'owner-1');
+  await seedRequest('JRQ-QR-BROKEN', {
+    roomId: 'RM-QR-BROKEN',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  mockRazorpay.state.qrCodeTransforms.push((qr) => ({
+    ...qr,
+    image_url: `${mockRazorpay.baseUrl}/mock-qr-image/broken.png`,
+  }));
+  const broken = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-QR-BROKEN' },
+    'owner-1',
+  );
+  check('an undecodable QR image falls back to a Payment Link', broken.paymentMode, 'payment_link');
+  check(
+    'the undecodable QR fallback uses the Razorpay Payment Link url',
+    String(broken.shortUrl).startsWith('https://rzp.io/'),
+    true,
+  );
+  check(
+    'the unused UPI QR was closed before the fallback',
+    mockRazorpay.state.qrCodeCloseRequests.length,
+    1,
+  );
+  check('the fallback created one Payment Link', mockRazorpay.state.paymentLinkRequests.length, 1);
+  check(
+    'the created QR is closed at Razorpay',
+    mockRazorpay.state.qrCodes.get('qr_MOCK000001').status,
+    'closed',
+  );
+
+  // Razorpay can return the raw QR content (qr_image_content feature); the
+  // backend must use it without decoding the image.
+  await reset();
+  mockRazorpay.state.qrEnabled = true;
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-QR-RAW', 'owner-1');
+  await seedRequest('JRQ-QR-RAW', {
+    roomId: 'RM-QR-RAW',
+    status: 'studentConfirmed',
+    platformFeePayer: 'owner',
+  });
+  mockRazorpay.state.qrCodeTransforms.push((qr, { upiUri }) => ({
+    ...qr,
+    image_url: `${mockRazorpay.baseUrl}/mock-qr-image/broken.png`,
+    image_content: upiUri,
+  }));
+  const raw = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-QR-RAW' },
+    'owner-1',
+  );
+  check('raw QR image content yields a direct UPI QR', raw.paymentMode, 'upi_qr');
+  check('raw QR image content is returned as the short url', String(raw.shortUrl).startsWith('upi://pay?'), true);
+  check('raw QR image content needs no Payment Link fallback', mockRazorpay.state.paymentLinkRequests.length, 0);
+  check('raw QR image content does not close the QR', mockRazorpay.state.qrCodeCloseRequests.length, 0);
+}
+
 async function main() {
   mockRazorpay = await startMockRazorpay();
   await testPhoneAndGoogleRegistrationIdentities();
@@ -15929,6 +16561,9 @@ async function main() {
   await testPaymentLinkPaidSettlesAutomatically();
   await testPaymentLinkWebhooksAndUnknownOrderMapping();
   await testPaymentLinkExpiryCancellationAndReconciliation();
+  await testDirectUpiQrCreationAndSettlement();
+  await testDirectUpiQrWebhooksAndReconciliation();
+  await testDirectUpiQrFallbackAndImageContent();
   await testCommissionInvoiceIsAutoPaidOnVerifiedPayment();
   await testPaymentPathsRevalidateRoomAvailability();
   await testApprovalAndConfirmationRevalidateTheRoom();

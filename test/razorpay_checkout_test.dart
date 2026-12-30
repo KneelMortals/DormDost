@@ -181,6 +181,26 @@ const _linkSession = RazorpayPaymentLinkSession(
   expiresAt: '2026-12-27T12:30:00.000Z',
 );
 
+const _directUpiLinkSession = RazorpayPaymentLinkSession(
+  youPay: true,
+  settled: false,
+  bookingConfirmed: false,
+  studentPays: true,
+  payer: 'student',
+  amount: 3600,
+  feePercentage: 30,
+  currency: 'INR',
+  paymentLinkId: 'qr_ABC123',
+  shortUrl:
+      'upi://pay?pa=rpy.dormdost@icici&pn=DormDost&tr=RZP123&cu=INR&am=3600',
+  paymentMode: 'upi_qr',
+  referenceId: 'ddlink_JRQ1_1234abcd',
+  amountPaise: 360000,
+  name: 'DormDost',
+  description: 'Platform fee for booking JRQ-1',
+  expiresAt: '2026-12-27T12:30:00.000Z',
+);
+
 const _pendingLinkStatus = RazorpayPaymentLinkStatus(
   status: 'pending',
   linkStatus: 'created',
@@ -435,6 +455,26 @@ void main() {
       // Polling stops once the booking is settled.
       await tester.pump(const Duration(seconds: 9));
       expect(repository.checkLinkCalls, 2);
+      expect(launcher.calls, 0);
+    });
+
+    testWidgets('shows a direct UPI QR without the Razorpay page actions', (
+      tester,
+    ) async {
+      final repository = _FakePaymentRepository()
+        ..linkSession = _directUpiLinkSession;
+      final launcher = _SequenceLauncher(const []);
+
+      await openSheet(tester, repository, launcher);
+
+      expect(find.byKey(_qrKey), findsOneWidget);
+      expect(find.text('Open UPI app'), findsOneWidget);
+      expect(find.text('Copy UPI ID'), findsOneWidget);
+      expect(find.text('Open page'), findsNothing);
+      expect(find.text('Copy link'), findsNothing);
+      expect(find.textContaining('to pay ₹3,600.00 directly'), findsOneWidget);
+      expect(repository.linkSession.isDirectUpiQr, isTrue);
+      expect(repository.linkSession.upiPayeeVpa, 'rpy.dormdost@icici');
       expect(launcher.calls, 0);
     });
 
@@ -828,6 +868,44 @@ void main() {
       expect(refunded.isSettled, isTrue);
       expect(refunded.toVerification().isRefunded, isTrue);
       expect(refunded.toVerification().refundId, 'rfnd_1');
+    });
+
+    test('reads a direct UPI QR payment session', () {
+      final direct = RazorpayPaymentLinkSession.fromData({
+        'youPay': true,
+        'studentPays': true,
+        'payer': 'student',
+        'amount': 3600.0,
+        'currency': 'INR',
+        'paymentLinkId': 'qr_ABC123',
+        'shortUrl':
+            'upi://pay?pa=rpy.dormdost@icici&pn=DormDost&cu=INR&am=3600',
+        'paymentMode': 'upi_qr',
+        'referenceId': 'ddlink_JRQ1_1234abcd',
+        'expiresAt': '2026-12-27T12:30:00.000Z',
+      });
+      expect(direct.hasLink, isTrue);
+      expect(direct.isDirectUpiQr, isTrue);
+      expect(direct.upiPayeeVpa, 'rpy.dormdost@icici');
+
+      // Older servers returned only shortUrl, which is still detected.
+      final legacy = RazorpayPaymentLinkSession.fromData({
+        'youPay': true,
+        'paymentLinkId': 'qr_ABC123',
+        'shortUrl': 'upi://pay?pa=rpy.dormdost@icici&am=3600',
+      });
+      expect(legacy.paymentMode, 'payment_link');
+      expect(legacy.isDirectUpiQr, isTrue);
+      expect(legacy.upiPayeeVpa, 'rpy.dormdost@icici');
+
+      final fallback = RazorpayPaymentLinkSession.fromData({
+        'youPay': true,
+        'paymentLinkId': 'plink_ABC123',
+        'shortUrl': 'https://rzp.io/rzp/ABC123',
+        'paymentMode': 'payment_link',
+      });
+      expect(fallback.isDirectUpiQr, isFalse);
+      expect(fallback.upiPayeeVpa, isEmpty);
     });
 
     test('a waived or settled link session has no QR to render', () {

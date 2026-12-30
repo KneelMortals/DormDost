@@ -55,19 +55,30 @@ import {
   RazorpayPayment,
   RazorpayPaymentLink,
   RazorpayPaymentLinkPayment,
+  RazorpayQrCode,
+  RazorpayQrPayment,
   cancelRazorpayPaymentLink as cancelRazorpayPaymentLinkApi,
   captureRazorpayPayment,
+  closeRazorpayQrCode,
   createRazorpayOrder as createRazorpayOrderApi,
   createRazorpayPaymentLink as createRazorpayPaymentLinkApi,
+  createRazorpayQrCode,
   fetchRazorpayOrder,
   fetchRazorpayPayment,
   fetchRazorpayPaymentLink,
+  fetchRazorpayQrCode,
+  fetchRazorpayQrPayments,
   readRazorpayCredentials,
   readRazorpayWebhookSecret,
   refundRazorpayPayment,
   verifyRazorpayCheckoutSignature,
   verifyRazorpayWebhookSignature,
 } from './razorpay';
+import {
+  fetchAndDecodeUpiQr,
+  isDirectUpiUri,
+  upiUriMatchesAmount,
+} from './qrDecode';
 
 const db = firestore.getFirestore();
 
@@ -2120,10 +2131,151 @@ function pickCapturedLinkPayment(
   );
 }
 
+/** Picks the captured payment of a direct UPI QR code (if it was paid). */
+function pickCapturedQrPayment(
+  payments: RazorpayQrPayment[] | null | undefined,
+  expectedAmountPaise: number,
+  explicitPaymentId?: string,
+): RazorpayQrPayment | null {
+  const list = Array.isArray(payments) ? payments : [];
+  const captured = list.filter(
+    (payment) =>
+      String(payment?.status || '').toLowerCase() === 'captured' ||
+      payment?.captured === true,
+  );
+  if (explicitPaymentId) {
+    const match = captured.find(
+      (payment) => String(payment?.id || '') === explicitPaymentId,
+    );
+    if (match) return match;
+  }
+  return (
+    captured.find(
+      (payment) => Number(payment?.amount) === expectedAmountPaise,
+    ) ||
+    captured[0] ||
+    null
+  );
+}
+
+type DirectUpiQrCreation = {
+  kind: 'qr';
+  id: string;
+  shortUrl: string;
+  expiresAtSeconds: number;
+  imageUrl: string | null;
+};
+
+/**
+ * Creates a Razorpay direct UPI QR Code and returns the `upi://pay?...`
+ * intent encoded in it. Scanning that QR with any UPI app opens the pay
+ * screen directly (no Razorpay page in between). The QR is single-use,
+ * fixed-amount and expires with the payment window.
+ */
+async function createDirectUpiQrPayment(params: {
+  amountPaise: number;
+  description: string;
+  expireBy: number;
+  requestId: string;
+  referenceId: string;
+}): Promise<DirectUpiQrCreation> {
+  const qr = await createRazorpayQrCode({
+    amountPaise: params.amountPaise,
+    description: params.description,
+    name: PAYMENT_BUSINESS_NAME,
+    expireBy: params.expireBy,
+    notes: {
+      requestId: params.requestId,
+      purpose: 'platform_fee',
+      linkRef: params.referenceId,
+    },
+  });
+  try {
+    if (
+      !qr ||
+      !String(qr.id || '').startsWith('qr_') ||
+      Number(qr.payment_amount) !== params.amountPaise ||
+      (qr.currency &&
+        String(qr.currency).toUpperCase() !== PAYMENT_CURRENCY) ||
+      (qr.status && String(qr.status).toLowerCase() !== 'active')
+    ) {
+      throw new Error('Razorpay returned an unexpected UPI QR code');
+    }
+    // Razorpay can return the raw QR content in `image_content` when the
+    // `qr_image_content` feature is enabled; otherwise decode the QR from
+    // the hosted image.
+    let upiUri = String(qr.image_content || '').trim();
+    if (!upiUri) {
+      upiUri = String(
+        (await fetchAndDecodeUpiQr(String(qr.image_url || ''))) || '',
+      ).trim();
+    }
+    if (
+      !isDirectUpiUri(upiUri) ||
+      !upiUriMatchesAmount(upiUri, params.amountPaise)
+    ) {
+      throw new Error(
+        'Could not decode a direct UPI payment QR matching the fee amount',
+      );
+    }
+    const returnedCloseBy = Number(qr.close_by);
+    return {
+      kind: 'qr',
+      id: qr.id,
+      shortUrl: upiUri,
+      expiresAtSeconds:
+        Number.isFinite(returnedCloseBy) && returnedCloseBy > 0
+          ? returnedCloseBy
+          : params.expireBy,
+      imageUrl: String(qr.image_url || '').trim() || null,
+    };
+  } catch (error) {
+    // A QR we cannot show must not stay payable in the background.
+    try {
+      await closeRazorpayQrCode(qr.id);
+    } catch (_) {
+      // Best effort only; the fallback Payment Link keeps the flow working.
+    }
+    throw error;
+  }
+}
+
+/**
+ * Direct UPI QR payments have no Razorpay order of their own (`order_id` is
+ * null). Settlement still runs through `settleCapturedPayment`, which needs an
+ * order mapping in `razorpayOrders`, so every QR code gets a deterministic
+ * synthetic mapping id derived from its `qr_...` id.
+ */
+function qrSettlementOrderId(qrCodeId: string): string {
+  return `upiqr_${qrCodeId}`;
+}
+
+/** Closes a QR code we created but could not use. Never throws. */
+async function closeQrQuietly(qrCodeId: string): Promise<void> {
+  try {
+    await closeRazorpayQrCode(qrCodeId);
+  } catch (error) {
+    console.error('Could not close an unused Razorpay UPI QR code:', error);
+  }
+}
+
+/** Cancels/closes whichever kind of payment request we created. */
+async function cancelCreatedPaymentQuietly(
+  id: string,
+  kind: 'qr' | 'payment_link',
+): Promise<void> {
+  if (kind === 'qr') {
+    await closeQrQuietly(id);
+    return;
+  }
+  await cancelPaymentLinkQuietly(id);
+}
+
 /**
  * Creates the `razorpayOrders/{orderId}` mapping for the internal order
- * Razorpay generates when a Payment Link is paid. Idempotent: an existing
- * mapping (for example created by a concurrent webhook) is left untouched.
+ * Razorpay generates when a Payment Link is paid (or the synthetic mapping of
+ * a direct UPI QR code). Idempotent: an existing mapping (for example created
+ * by a concurrent webhook) is left untouched.
  */
 async function materializePaymentLinkOrder(
   orderId: string,
@@ -2168,7 +2320,7 @@ async function materializePaymentLinkOrder(
       payer: terms.payer,
       currency: terms.currency,
       receipt: terms.referenceId,
-      source: 'payment_link',
+      source: link.kind === 'qr' ? 'upi_qr' : 'payment_link',
       linkId: terms.linkId,
       createdAt: firestore.FieldValue.serverTimestamp(),
       createdBy: terms.createdBy || null,
@@ -2194,6 +2346,7 @@ async function findWebhookPaymentLink(hints: {
   receiptHint?: string;
   linkRefHint?: string;
   requestIdHint?: string;
+  linkKind?: 'qr';
 }): Promise<string | null> {
   let receipt = String(hints.receiptHint || '').trim();
   let linkRef = String(hints.linkRefHint || '').trim();
@@ -2204,7 +2357,7 @@ async function findWebhookPaymentLink(hints: {
   // The webhook payload may not carry the order receipt or notes. One fetch
   // of the Razorpay order resolves both: `receipt` equals the Payment Link's
   // reference id and the link notes are copied onto the internal order.
-  if (!linkRef && !receipt) {
+  if (!linkRef && !receipt && String(hints.orderId || '').trim()) {
     try {
       const order = await fetchRazorpayOrder(hints.orderId);
       if (order) {
@@ -2249,6 +2402,7 @@ async function findWebhookPaymentLink(hints: {
   for (const doc of candidates) {
     const link = doc.data() as Record<string, any>;
     if (String(link.status || 'created') === 'cancelled') continue;
+    if (hints.linkKind && String(link.kind || '') !== hints.linkKind) continue;
     if (
       Number(link.amountPaise) === orderAmountPaise &&
       String(link.currency || PAYMENT_CURRENCY).toUpperCase() === currency &&
@@ -2261,15 +2415,118 @@ async function findWebhookPaymentLink(hints: {
 }
 
 /**
- * Refreshes one Payment Link against Razorpay and settles its booking when
- * the link has been paid. Shared by the client status callable, the webhook
- * handler and the periodic reconciliation sweep, so all three paths are
- * idempotent against each other.
+ * Settles a paid Payment Link or direct UPI QR code after its order mapping
+ * has been materialized. Shared by both payment kinds so polling, webhooks
+ * and reconciliation all go through the same idempotent transaction.
+ */
+async function settlePaidPaymentLink(input: {
+  linkId: string;
+  linkRef: firestore.DocumentReference;
+  link: Record<string, any>;
+  requestId: string;
+  orderId: string;
+  paymentId: string;
+  pickedAmount?: number;
+  providerMethod: string;
+  source: 'payment_link' | 'webhook';
+  actorUid?: string;
+}): Promise<PaymentLinkRefresh> {
+  const {
+    linkId,
+    linkRef,
+    link,
+    requestId,
+    orderId,
+    paymentId,
+    providerMethod,
+  } = input;
+  const pickedAmount = Number(input.pickedAmount);
+  const amountPaise =
+    Number.isFinite(pickedAmount) && pickedAmount > 0
+      ? Math.round(pickedAmount)
+      : Number(link.amountPaise);
+  const materialized = await materializePaymentLinkOrder(orderId, linkId);
+  if (!materialized) {
+    console.error(
+      'Could not materialize the order of a paid Razorpay payment:',
+      linkId,
+    );
+    return { kind: 'pending', expiresAt: timestampToIso(link.expiresAt) };
+  }
+
+  await linkRef.set(
+    {
+      status: 'paid',
+      orderId,
+      paymentId,
+      providerMethod: providerMethod || null,
+      paidAt: firestore.FieldValue.serverTimestamp(),
+      updatedAt: firestore.FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
+
+  const result = await settleCapturedPayment({
+    paymentId,
+    orderId,
+    amountPaise,
+    currency: String(link.currency || PAYMENT_CURRENCY).toUpperCase(),
+    source: input.source,
+    actorUid: input.actorUid,
+    providerMethod,
+  });
+  const response = settlementResponse(result, requestId);
+  const settlementStatus: 'verified' | 'refunded' | 'refund_pending' =
+    response.status === 'verified'
+      ? 'verified'
+      : response.status === 'refunded'
+        ? 'refunded'
+        : 'refund_pending';
+
+  await linkRef.set(
+    {
+      status: 'paid',
+      orderId,
+      paymentId,
+      providerMethod: providerMethod || null,
+      settlement: response,
+      settlementOutcome: result.kind,
+      settledAt: firestore.FieldValue.serverTimestamp(),
+      updatedAt: firestore.FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
+
+  return {
+    kind: 'settled',
+    linkStatus: 'paid',
+    settlementStatus,
+    outcome:
+      result.kind === 'settled'
+        ? 'settled'
+        : result.kind === 'already-settled'
+          ? 'already-settled'
+          : 'refund',
+    response: { ...response, linkStatus: 'paid' },
+  };
+}
+
+/**
+ * Refreshes one Payment Link or direct UPI QR code against Razorpay and
+ * settles its booking when it has been paid. Shared by the client status
+ * callable, the webhook handler and the periodic reconciliation sweep, so all
+ * three paths are idempotent against each other.
  */
 async function refreshPaymentLink(
   linkId: string,
   options: {
     remote?: Record<string, any> | null;
+    remotePayment?: {
+      id: string;
+      amount?: number;
+      currency?: string;
+      method?: string;
+    } | null;
     actorUid?: string;
     source: 'payment_link' | 'webhook';
     explicitPaymentId?: string;
@@ -2315,12 +2572,139 @@ async function refreshPaymentLink(
     };
   }
 
+  const isQr = String(link.kind || '') === 'qr';
   let remote: Record<string, any> | null = options.remote || null;
   if (!remote) {
-    remote = (await fetchRazorpayPaymentLink(
-      linkId,
-    )) as unknown as Record<string, any>;
+    remote = isQr
+      ? ((await fetchRazorpayQrCode(linkId)) as unknown as Record<string, any>)
+      : ((await fetchRazorpayPaymentLink(
+          linkId,
+        )) as unknown as Record<string, any>);
   }
+
+  if (isQr) {
+    const qrRemote = remote as Record<string, any>;
+    const qrStatus = String(qrRemote?.status || '').toLowerCase();
+    const closeReason = String(qrRemote?.close_reason || '').toLowerCase();
+    const explicitPaymentId = String(options.explicitPaymentId || '').trim();
+    const paymentsCount = Number(qrRemote?.payments_count_received);
+    const amountReceived = Number(qrRemote?.payments_amount_received);
+    const countsUnknown =
+      qrRemote?.payments_count_received === undefined &&
+      qrRemote?.payments_amount_received === undefined;
+    const paidHint =
+      Boolean(explicitPaymentId) ||
+      (Number.isFinite(paymentsCount) && paymentsCount > 0) ||
+      (Number.isFinite(amountReceived) && amountReceived > 0) ||
+      closeReason === 'paid';
+
+    let picked: RazorpayQrPayment | null = null;
+    if (paidHint || countsUnknown) {
+      let payments: RazorpayQrPayment[] | null = null;
+      try {
+        payments = await fetchRazorpayQrPayments(linkId);
+      } catch (error) {
+        // A verified webhook already names the captured payment, so a failed
+        // payments fetch must not block the settlement.
+        if (!(explicitPaymentId && options.remote)) throw error;
+        console.error(
+          'Could not fetch the paid Razorpay UPI QR payments:',
+          error,
+        );
+      }
+      if (payments) {
+        picked = pickCapturedQrPayment(
+          payments,
+          Number(link.amountPaise),
+          explicitPaymentId,
+        );
+      }
+    }
+
+    // The qr_code.credited webhook can beat the payments list; trust its
+    // captured payment only when the signed webhook amount matches the QR.
+    const webhookPayment = options.remotePayment;
+    if (
+      !picked &&
+      webhookPayment &&
+      explicitPaymentId &&
+      String(webhookPayment.id || '') === explicitPaymentId &&
+      Number(webhookPayment.amount) === Number(link.amountPaise) &&
+      String(webhookPayment.currency || PAYMENT_CURRENCY).toUpperCase() ===
+        String(link.currency || PAYMENT_CURRENCY).toUpperCase()
+    ) {
+      picked = {
+        id: explicitPaymentId,
+        amount: Number(webhookPayment.amount),
+        currency: String(webhookPayment.currency || PAYMENT_CURRENCY),
+        status: 'captured',
+        method: String(webhookPayment.method || 'upi'),
+      };
+    }
+
+    if (picked && picked.id) {
+      return settlePaidPaymentLink({
+        linkId,
+        linkRef,
+        link,
+        requestId,
+        orderId: qrSettlementOrderId(linkId),
+        paymentId: String(picked.id),
+        pickedAmount: Number(picked.amount),
+        providerMethod: String(picked.method || 'upi'),
+        source: options.source,
+        actorUid: options.actorUid,
+      });
+    }
+
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    const closeBy = Number(qrRemote?.close_by || 0);
+    const storedExpiresAt = timestampMillis(link.expiresAt);
+    const expiredByTime =
+      (closeBy > 0 && closeBy <= nowSeconds) ||
+      (storedExpiresAt !== null && storedExpiresAt <= Date.now());
+
+    if (qrStatus === 'closed') {
+      // A single-use QR closes because it was paid; if the payment is not
+      // visible yet a later poll, webhook or reconciliation settles it.
+      if (
+        closeReason === 'paid' ||
+        (Number.isFinite(paymentsCount) && paymentsCount > 0)
+      ) {
+        return { kind: 'pending', expiresAt: timestampToIso(link.expiresAt) };
+      }
+      if (closeReason === 'on_demand') {
+        await linkRef.set(
+          {
+            status: 'cancelled',
+            updatedAt: firestore.FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
+        return { kind: 'cancelled' };
+      }
+      await linkRef.set(
+        {
+          status: 'expired',
+          updatedAt: firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+      return { kind: 'expired' };
+    }
+    if (expiredByTime) {
+      await linkRef.set(
+        {
+          status: 'expired',
+          updatedAt: firestore.FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+      return { kind: 'expired' };
+    }
+    return { kind: 'pending', expiresAt: timestampToIso(link.expiresAt) };
+  }
+
   const remoteStatus = String(remote?.status || '').toLowerCase();
 
   if (remoteStatus === 'paid') {
@@ -2371,76 +2755,18 @@ async function refreshPaymentLink(
       );
       return { kind: 'pending', expiresAt: timestampToIso(link.expiresAt) };
     }
-    const pickedAmount = Number(picked?.amount);
-    const amountPaise =
-      Number.isFinite(pickedAmount) && pickedAmount > 0
-        ? Math.round(pickedAmount)
-        : Number(link.amountPaise);
-    const providerMethod = String(picked?.method || '').trim();
-    const materialized = await materializePaymentLinkOrder(orderId, linkId);
-    if (!materialized) {
-      console.error(
-        'Could not materialize the order of a paid Razorpay payment link:',
-        linkId,
-      );
-      return { kind: 'pending', expiresAt: timestampToIso(link.expiresAt) };
-    }
-
-    await linkRef.set(
-      {
-        status: 'paid',
-        orderId,
-        paymentId,
-        providerMethod: providerMethod || null,
-        paidAt: firestore.FieldValue.serverTimestamp(),
-        updatedAt: firestore.FieldValue.serverTimestamp(),
-      },
-      { merge: true },
-    );
-
-    const result = await settleCapturedPayment({
-      paymentId,
+    return settlePaidPaymentLink({
+      linkId,
+      linkRef,
+      link,
+      requestId,
       orderId,
-      amountPaise,
-      currency: String(link.currency || PAYMENT_CURRENCY).toUpperCase(),
+      paymentId,
+      pickedAmount: Number(picked?.amount),
+      providerMethod: String(picked?.method || '').trim(),
       source: options.source,
       actorUid: options.actorUid,
-      providerMethod,
     });
-    const response = settlementResponse(result, requestId);
-    const settlementStatus: 'verified' | 'refunded' | 'refund_pending' =
-      response.status === 'verified'
-        ? 'verified'
-        : response.status === 'refunded'
-          ? 'refunded'
-          : 'refund_pending';
-
-    await linkRef.set(
-      {
-        status: 'paid',
-        orderId,
-        paymentId,
-        providerMethod: providerMethod || null,
-        settlement: response,
-        settlementOutcome: result.kind,
-        settledAt: firestore.FieldValue.serverTimestamp(),
-        updatedAt: firestore.FieldValue.serverTimestamp(),
-      },
-      { merge: true },
-    );
-
-    return {
-      kind: 'settled',
-      linkStatus: 'paid',
-      settlementStatus,
-      outcome:
-        result.kind === 'settled'
-          ? 'settled'
-          : result.kind === 'already-settled'
-            ? 'already-settled'
-            : 'refund',
-      response: { ...response, linkStatus: 'paid' },
-    };
   }
 
   const nowSeconds = Math.floor(Date.now() / 1000);
@@ -2490,6 +2816,7 @@ function paymentLinkResponse(
     currency: PAYMENT_CURRENCY,
     paymentLinkId: String(link.linkId || '').trim(),
     shortUrl: String(link.shortUrl || '').trim(),
+    paymentMode: String(link.kind || '') === 'qr' ? 'upi_qr' : 'payment_link',
     referenceId: String(link.referenceId || '').trim(),
     amountPaise: ctx.amount * 100,
     name: PAYMENT_BUSINESS_NAME,
@@ -2534,9 +2861,13 @@ type PaymentLinkCommitPlan =
   | { kind: 'committed'; link: Record<string, any>; context: PayableContext };
 
 /**
- * Creates (or reuses) a Razorpay Payment Link for the platform fee of a
- * booking. The app renders the returned `shortUrl` as a QR code; the booking
- * is settled automatically when the link is paid.
+ * Creates (or reuses) a payment QR for the platform fee of a booking.
+ *
+ * It first asks Razorpay for a direct UPI QR Code (`upi_qr`), whose
+ * `upi://pay?...` intent is returned in `shortUrl` so the app renders a QR
+ * that opens the UPI app's pay screen. Razorpay enables QR Codes on demand;
+ * when the account does not have it yet (or the QR cannot be decoded), the
+ * callable falls back to a Payment Link with the same automatic settlement.
  */
 export const createRazorpayPaymentLink = callableHttps.onCall(
   async (data, context) => {
@@ -2654,9 +2985,10 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
       return paymentLinkResponse(plan.link, plan.context);
     }
 
-    // The Razorpay Payment Link is created outside Firestore (the API call
-    // must not run inside a transaction). The commit below re-validates the
-    // request and cancels the link again if it cannot be used.
+    // The Razorpay QR code / Payment Link is created outside Firestore (the
+    // API call must not run inside a transaction). The commit below
+    // re-validates the request and closes/cancels the payment request again
+    // if it cannot be used.
     const ctx = plan.context;
     const amountPaise = ctx.amount * 100;
     const referenceId = buildPaymentLinkReference(ctx.requestId);
@@ -2664,63 +2996,114 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
       Math.floor(Date.now() / 1000) + PAYMENT_LINK_TTL_SECONDS;
     const description = `DormDost platform fee (${ctx.percentage}% of rent)`;
 
-    let link: RazorpayPaymentLink;
+    let created: {
+      kind: 'qr' | 'payment_link';
+      id: string;
+      shortUrl: string;
+      expireBy: number;
+      imageUrl: string | null;
+    } | null = null;
+
+    // Prefer a direct UPI QR Code (upi://pay?...): scanning it opens the UPI
+    // app's pay screen for exactly this fee, with no Razorpay page in
+    // between. QR Codes is an on-demand Razorpay feature, so an account
+    // without it (or an undecodable QR image) falls back to a Payment Link.
     try {
-      link = await createRazorpayPaymentLinkApi({
+      const qr = await createDirectUpiQrPayment({
         amountPaise,
-        currency: PAYMENT_CURRENCY,
-        referenceId,
         description,
         expireBy,
-        customer: {
-          name: ctx.callerProfile.name,
-          email: ctx.callerProfile.email,
-          contact: ctx.callerProfile.contact,
-        },
-        businessName: PAYMENT_BUSINESS_NAME,
-        notes: {
-          requestId: ctx.requestId,
-          purpose: 'platform_fee',
-          linkRef: referenceId,
-        },
+        requestId: ctx.requestId,
+        referenceId,
       });
-    } catch (error) {
-      console.error('Could not create a Razorpay payment link:', error);
-      if (error instanceof RazorpayNotConfiguredError) {
+      created = {
+        kind: 'qr',
+        id: qr.id,
+        shortUrl: qr.shortUrl,
+        expireBy: qr.expiresAtSeconds,
+        imageUrl: qr.imageUrl,
+      };
+    } catch (qrError) {
+      if (qrError instanceof RazorpayNotConfiguredError) {
         throw new functions.https.HttpsError(
           'failed-precondition',
           'Online payments are not available right now. Please try again later.',
         );
       }
-      throw new functions.https.HttpsError(
-        'unavailable',
-        'Could not create the payment QR code. Please try again.',
+      console.warn(
+        'Direct UPI QR code is unavailable; falling back to a Razorpay payment link:',
+        qrError instanceof Error ? qrError.message : qrError,
       );
-    }
 
-    if (
-      !link ||
-      !link.id ||
-      !String(link.short_url || '').trim() ||
-      Number(link.amount) !== amountPaise ||
-      String(link.currency || '').toUpperCase() !== PAYMENT_CURRENCY
-    ) {
-      console.error('Razorpay returned an unexpected payment link:', link);
-      if (link && link.id && String(link.status || 'created') === 'created') {
-        await cancelPaymentLinkQuietly(link.id);
+      let link: RazorpayPaymentLink;
+      try {
+        link = await createRazorpayPaymentLinkApi({
+          amountPaise,
+          currency: PAYMENT_CURRENCY,
+          referenceId,
+          description,
+          expireBy,
+          customer: {
+            name: ctx.callerProfile.name,
+            email: ctx.callerProfile.email,
+            contact: ctx.callerProfile.contact,
+          },
+          businessName: PAYMENT_BUSINESS_NAME,
+          notes: {
+            requestId: ctx.requestId,
+            purpose: 'platform_fee',
+            linkRef: referenceId,
+          },
+        });
+      } catch (error) {
+        console.error('Could not create a Razorpay payment link:', error);
+        if (error instanceof RazorpayNotConfiguredError) {
+          throw new functions.https.HttpsError(
+            'failed-precondition',
+            'Online payments are not available right now. Please try again later.',
+          );
+        }
+        throw new functions.https.HttpsError(
+          'unavailable',
+          'Could not create the payment QR code. Please try again.',
+        );
       }
-      throw new functions.https.HttpsError(
-        'unavailable',
-        'Could not create the payment QR code. Please try again.',
-      );
+
+      if (
+        !link ||
+        !link.id ||
+        !String(link.short_url || '').trim() ||
+        Number(link.amount) !== amountPaise ||
+        String(link.currency || '').toUpperCase() !== PAYMENT_CURRENCY
+      ) {
+        console.error('Razorpay returned an unexpected payment link:', link);
+        if (link && link.id && String(link.status || 'created') === 'created') {
+          await cancelPaymentLinkQuietly(link.id);
+        }
+        throw new functions.https.HttpsError(
+          'unavailable',
+          'Could not create the payment QR code. Please try again.',
+        );
+      }
+
+      const returnedExpireBy = Number(link.expire_by);
+      created = {
+        kind: 'payment_link',
+        id: link.id,
+        shortUrl: String(link.short_url).trim(),
+        expireBy:
+          Number.isFinite(returnedExpireBy) && returnedExpireBy > 0
+            ? returnedExpireBy
+            : expireBy,
+        imageUrl: null,
+      };
     }
 
-    const returnedExpireBy = Number(link.expire_by);
-    const storedExpireBy =
-      Number.isFinite(returnedExpireBy) && returnedExpireBy > 0
-        ? returnedExpireBy
-        : expireBy;
-    const shortUrl = String(link.short_url).trim();
+    const paymentLinkId = created.id;
+    const storedExpireBy = created.expireBy;
+    const shortUrl = created.shortUrl;
+    const paymentMode = created.kind;
+    const createdImageUrl = created.imageUrl;
 
     const commit = await db.runTransaction<PaymentLinkCommitPlan>(
       async (transaction) => {
@@ -2767,9 +3150,12 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
         }
 
         transaction.create(
-          db.collection(RAZORPAY_PAYMENT_LINKS_COLLECTION).doc(link.id),
+          db.collection(RAZORPAY_PAYMENT_LINKS_COLLECTION).doc(paymentLinkId),
           {
-            linkId: link.id,
+            linkId: paymentLinkId,
+            kind: paymentMode,
+            qrCodeId: paymentMode === 'qr' ? paymentLinkId : null,
+            imageUrl: createdImageUrl,
             referenceId,
             requestId: fresh.requestId,
             studentId: fresh.studentId,
@@ -2806,7 +3192,7 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
           method: 'razorpay',
           feeWaived: false,
           status: 'pending',
-          paymentLinkId: link.id,
+          paymentLinkId,
           updatedAt: firestore.FieldValue.serverTimestamp(),
         };
         if (!fresh.payment) {
@@ -2839,7 +3225,9 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
         return {
           kind: 'committed',
           link: {
-            linkId: link.id,
+            linkId: paymentLinkId,
+            kind: paymentMode,
+            imageUrl: createdImageUrl,
             shortUrl,
             referenceId,
             expiresAt: firestore.Timestamp.fromMillis(storedExpireBy * 1000),
@@ -2850,7 +3238,7 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
     );
 
     if (commit.kind === 'auto-closed') {
-      await cancelPaymentLinkQuietly(link.id);
+      await cancelCreatedPaymentQuietly(paymentLinkId, created.kind);
       await notifyAutoClosedRequests([commit.request], 'timeout');
       throw new functions.https.HttpsError(
         'failed-precondition',
@@ -2858,22 +3246,22 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
       );
     }
     if (commit.kind === 'already-settled') {
-      await cancelPaymentLinkQuietly(link.id);
+      await cancelCreatedPaymentQuietly(paymentLinkId, created.kind);
       return alreadySettledResponse();
     }
     if (commit.kind === 'not-payer') {
-      await cancelPaymentLinkQuietly(link.id);
+      await cancelCreatedPaymentQuietly(paymentLinkId, created.kind);
       return notPayerResponse(commit.context);
     }
     if (commit.kind === 'terms-changed') {
-      await cancelPaymentLinkQuietly(link.id);
+      await cancelCreatedPaymentQuietly(paymentLinkId, created.kind);
       throw new functions.https.HttpsError(
         'failed-precondition',
         'The platform fee for this booking changed. Please try again.',
       );
     }
     if (commit.kind === 'waived') {
-      await cancelPaymentLinkQuietly(link.id);
+      await cancelCreatedPaymentQuietly(paymentLinkId, created.kind);
       if (commit.autoClosedRequests.length > 0) {
         await notifyAutoClosedRequests(commit.autoClosedRequests, 'roomTaken');
       }
@@ -2881,7 +3269,7 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
       return waivedResponse(commit.context);
     }
     if (commit.kind === 'reused') {
-      await cancelPaymentLinkQuietly(link.id);
+      await cancelCreatedPaymentQuietly(paymentLinkId, created.kind);
       return paymentLinkResponse(commit.link, commit.context);
     }
 
@@ -3436,18 +3824,71 @@ async function handleWebhookEvent(
       paymentEntity.currency || orderEntity?.currency || PAYMENT_CURRENCY,
     ).toUpperCase();
     const paymentStatus = String(paymentEntity.status || '').trim().toLowerCase();
-    if (!paymentId || !orderId || !Number.isFinite(amount) || amount <= 0) {
+    if (!paymentId || !Number.isFinite(amount) || amount <= 0) {
       return { handled: false, reason: 'incomplete_payment' };
     }
     if (paymentStatus && paymentStatus !== 'captured') {
       return { handled: false, reason: `payment_status_${paymentStatus}` };
     }
 
+    const providerMethod = String(paymentEntity.method || '').trim();
+
+    // Direct UPI QR payments have no Razorpay order (`order_id` is null).
+    // Recover the QR link from the notes copied from the QR code, or fetch
+    // the payment when the webhook payload omitted them.
+    if (!orderId) {
+      const notesSource =
+        paymentEntity.notes &&
+        typeof paymentEntity.notes === 'object' &&
+        !Array.isArray(paymentEntity.notes)
+          ? (paymentEntity.notes as Record<string, any>)
+          : {};
+      let notes = notesSource;
+      if (!notes.linkRef && !notes.requestId) {
+        try {
+          const fetched = await fetchRazorpayPayment(paymentId);
+          if (fetched && fetched.notes && typeof fetched.notes === 'object') {
+            notes = fetched.notes as Record<string, any>;
+          }
+        } catch (error) {
+          console.error(
+            'Could not fetch the Razorpay QR payment details:',
+            error,
+          );
+        }
+      }
+      const matchedQrId = await findWebhookPaymentLink({
+        orderId: '',
+        amountPaise: amount,
+        currency,
+        receiptHint: '',
+        linkRefHint: String(notes.linkRef || '').trim(),
+        requestIdHint: String(notes.requestId || '').trim(),
+        linkKind: 'qr',
+      });
+      if (!matchedQrId) {
+        return { handled: false, reason: 'incomplete_payment' };
+      }
+      const refresh = await refreshPaymentLink(matchedQrId, {
+        explicitPaymentId: paymentId,
+        remotePayment: {
+          id: paymentId,
+          amount,
+          currency,
+          method: providerMethod,
+        },
+        source: 'webhook',
+      });
+      return {
+        handled: true,
+        outcome: refresh.kind === 'settled' ? refresh.outcome : refresh.kind,
+      };
+    }
+
     // A Payment Link payment creates an internal Razorpay order. If the
     // webhook beats the app's status poll, the link's order mapping does not
     // exist yet; map it back to the link before settling so the payment is
     // not mistaken for an unknown order and refunded.
-    const providerMethod = String(paymentEntity.method || '').trim();
     let linkId: string | null = null;
     const existingOrder = await db
       .collection(RAZORPAY_ORDERS_COLLECTION)
@@ -3497,6 +3938,57 @@ async function handleWebhookEvent(
       );
     }
     return { handled: true, outcome: result.kind };
+  }
+
+  if (eventName === 'qr_code.credited') {
+    const qrEntity = payload?.qr_code?.entity;
+    const paymentEntity = payload?.payment?.entity;
+    if (!qrEntity || typeof qrEntity !== 'object') {
+      return { handled: false, reason: 'no_qr_code_entity' };
+    }
+    const qrId = String(qrEntity.id || '').trim();
+    const paymentId = String(paymentEntity?.id || '').trim();
+    if (!qrId || !paymentId) {
+      return { handled: false, reason: 'incomplete_qr_payment' };
+    }
+    const paymentStatus = String(paymentEntity?.status || '')
+      .trim()
+      .toLowerCase();
+    if (paymentStatus && paymentStatus !== 'captured') {
+      return { handled: false, reason: `payment_status_${paymentStatus}` };
+    }
+    const linkRef = db
+      .collection(RAZORPAY_PAYMENT_LINKS_COLLECTION)
+      .doc(qrId);
+    const linkSnapshot = await linkRef.get();
+    if (!linkSnapshot.exists) {
+      return { handled: false, reason: 'unknown_qr_code' };
+    }
+    const storedSettlement = linkSnapshot.get('settlement');
+    const hadSettlement =
+      storedSettlement !== null && typeof storedSettlement === 'object';
+    const refresh = await refreshPaymentLink(qrId, {
+      remote: qrEntity as Record<string, any>,
+      remotePayment: {
+        id: paymentId,
+        amount: Number(paymentEntity?.amount),
+        currency: String(paymentEntity?.currency || PAYMENT_CURRENCY),
+        method: String(paymentEntity?.method || 'upi'),
+      },
+      explicitPaymentId: paymentId,
+      source: 'webhook',
+    });
+    return {
+      handled: true,
+      outcome:
+        refresh.kind === 'settled'
+          ? hadSettlement &&
+            (refresh.outcome === 'settled' ||
+              refresh.outcome === 'already-settled')
+            ? 'already-settled'
+            : refresh.outcome
+          : refresh.kind,
+    };
   }
 
   if (
@@ -3607,8 +4099,10 @@ async function handleWebhookEvent(
  * The `X-Razorpay-Signature` header is verified over the raw request body.
  * Handled events:
  *  - `payment.captured` and `order.paid` settle (or refund) the payment
- *    (including the internal order of a paid Payment Link),
- *  - `payment_link.paid` settles a QR-code (Payment Link) payment,
+ *    (including the internal order of a paid Payment Link and direct UPI QR
+ *    payments, which carry no order id),
+ *  - `qr_code.credited` settles a direct UPI QR payment,
+ *  - `payment_link.paid` settles a Payment Link payment,
  *  - `payment_link.expired` / `payment_link.cancelled` close the link record,
  *  - `payment.failed` records the failure without blocking a retry,
  *  - `refund.created` / `refund.processed` update our refund record.

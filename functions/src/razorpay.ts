@@ -75,6 +75,52 @@ export interface RazorpayPaymentLinkPayment {
   refund_status?: string | null;
 }
 
+/**
+ * A Razorpay QR Code (`POST /v1/payments/qr_codes`).
+ *
+ * A `upi_qr` is a direct UPI payment QR: scanning it with any UPI app opens
+ * the pay screen for Razorpay's acquiring VPA, so the payment settles into
+ * the same Razorpay account and triggers the usual webhooks. Creating one is
+ * an on-demand Razorpay feature which must be enabled on the account first.
+ */
+export interface RazorpayQrCode {
+  id: string;
+  entity?: string;
+  created_at?: number;
+  name?: string;
+  usage?: string;
+  type?: string;
+  image_url?: string;
+  /** Raw QR content (`upi://pay?...`), when Razorpay enables `qr_image_content`. */
+  image_content?: string;
+  payment_amount?: number | null;
+  status?: string;
+  description?: string;
+  fixed_amount?: boolean;
+  payments_amount_received?: number;
+  payments_count_received?: number;
+  notes?: Record<string, string>;
+  close_by?: number | null;
+  closed_at?: number | null;
+  close_reason?: string | null;
+  customer_id?: string | null;
+  [key: string]: any;
+}
+
+/** One payment in `GET /v1/payments/qr_codes/:id/payments`. */
+export interface RazorpayQrPayment {
+  id: string;
+  entity?: string;
+  amount: number;
+  currency?: string;
+  status?: string;
+  method?: string;
+  order_id?: string | null;
+  notes?: Record<string, string>;
+  created_at?: number;
+  [key: string]: any;
+}
+
 export interface RazorpayPaymentLink {
   id: string;
   entity?: string;
@@ -341,6 +387,66 @@ export async function cancelRazorpayPaymentLink(
   return razorpayRequest<RazorpayPaymentLink>(
     'POST',
     `/payment_links/${encodeURIComponent(linkId)}/cancel`,
+  );
+}
+
+/**
+ * Creates a single-use, fixed-amount direct UPI QR Code.
+ *
+ * The QR accepts a payment only through UPI apps and is payable for exactly
+ * `amountPaise`; Razorpay closes it automatically once paid (or at
+ * `expireBy`). `expireBy` must be between 2 minutes and 2 hours from now.
+ */
+export async function createRazorpayQrCode(params: {
+  amountPaise: number;
+  description: string;
+  name?: string;
+  expireBy: number;
+  notes?: Record<string, string>;
+}): Promise<RazorpayQrCode> {
+  return razorpayRequest<RazorpayQrCode>('POST', '/payments/qr_codes', {
+    type: 'upi_qr',
+    name: params.name || 'DormDost platform fee',
+    usage: 'single_use',
+    fixed_amount: true,
+    payment_amount: params.amountPaise,
+    description: params.description,
+    close_by: params.expireBy,
+    notes: params.notes || {},
+  });
+}
+
+export async function fetchRazorpayQrCode(
+  qrCodeId: string,
+): Promise<RazorpayQrCode> {
+  return razorpayRequest<RazorpayQrCode>(
+    'GET',
+    `/payments/qr_codes/${encodeURIComponent(qrCodeId)}`,
+  );
+}
+
+export async function fetchRazorpayQrPayments(
+  qrCodeId: string,
+): Promise<RazorpayQrPayment[]> {
+  const collection = await razorpayRequest<{
+    entity?: string;
+    count?: number;
+    items?: RazorpayQrPayment[];
+  }>(
+    'GET',
+    `/payments/qr_codes/${encodeURIComponent(qrCodeId)}/payments?count=10`,
+  );
+  return Array.isArray(collection?.items) ? collection.items : [];
+}
+
+/** Closes an active QR Code so it can no longer accept a payment. */
+export async function closeRazorpayQrCode(
+  qrCodeId: string,
+): Promise<RazorpayQrCode> {
+  return razorpayRequest<RazorpayQrCode>(
+    'POST',
+    `/payments/qr_codes/${encodeURIComponent(qrCodeId)}/close`,
+    {},
   );
 }
 

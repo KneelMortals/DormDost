@@ -369,20 +369,21 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
     final link = _linkSession;
     final uri = link == null ? null : Uri.tryParse(link.shortUrl);
     if (uri == null || !uri.hasScheme) return;
+    final failureNotice = link!.isDirectUpiQr
+        ? 'Could not open a UPI app on this device. Scan the QR code with '
+              'any UPI app on your phone to pay.'
+        : 'Could not open the payment page. Copy the link and open it in '
+              'your browser.';
     try {
       final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
       if (!mounted || opened) return;
       setState(() {
-        _linkNotice =
-            'Could not open the payment page. Copy the link and open it in '
-            'your browser.';
+        _linkNotice = failureNotice;
       });
     } catch (_) {
       if (!mounted) return;
       setState(() {
-        _linkNotice =
-            'Could not open the payment page. Copy the link and open it in '
-            'your browser.';
+        _linkNotice = failureNotice;
       });
     }
   }
@@ -390,10 +391,20 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
   Future<void> _copyPaymentLink() async {
     final link = _linkSession;
     if (link == null || link.shortUrl.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: link.shortUrl));
+    final directUpi = link.isDirectUpiQr;
+    final payeeVpa = link.upiPayeeVpa;
+    final copyValue = directUpi && payeeVpa.isNotEmpty
+        ? payeeVpa
+        : link.shortUrl;
+    await Clipboard.setData(ClipboardData(text: copyValue));
     if (!mounted) return;
     setState(() {
-      _linkNotice = 'Payment link copied. Open it in your browser to pay.';
+      _linkNotice = directUpi
+          ? (payeeVpa.isNotEmpty
+                ? 'UPI ID copied. You can also scan the QR code with any UPI '
+                      'app on your phone.'
+                : 'UPI payment details copied.')
+          : 'Payment link copied. Open it in your browser to pay.';
     });
   }
 
@@ -729,6 +740,7 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
 
     final amount = session.amount > 0 ? session.amount : link.amount;
     final amountLabel = AppFormatters.formatCurrencyWithDecimals(amount);
+    final directUpi = link.isDirectUpiQr;
     final expiresAt =
         link.expiresAtDate ??
         (status != null && status.expiresAt.isNotEmpty
@@ -772,8 +784,11 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
         const SizedBox(height: AppSpacing.md),
         Center(
           child: Text(
-            'Scan this QR code with any UPI app or your phone camera to pay '
-            '$amountLabel.',
+            directUpi
+                ? 'Scan this QR code with any UPI app (GPay, PhonePe, Paytm) '
+                      'to pay $amountLabel directly.'
+                : 'Scan this QR code with any UPI app or your phone camera '
+                      'to pay $amountLabel.',
             textAlign: TextAlign.center,
             style: theme.textTheme.bodyMedium,
           ),
@@ -796,7 +811,7 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
               child: FilledButton.icon(
                 onPressed: _openPaymentLink,
                 icon: const Icon(Icons.open_in_new, size: 18),
-                label: const Text('Open page'),
+                label: Text(directUpi ? 'Open UPI app' : 'Open page'),
               ),
             ),
             const SizedBox(width: AppSpacing.sm),
@@ -804,7 +819,7 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
               child: OutlinedButton.icon(
                 onPressed: _copyPaymentLink,
                 icon: const Icon(Icons.copy_outlined, size: 18),
-                label: const Text('Copy link'),
+                label: Text(directUpi ? 'Copy UPI ID' : 'Copy link'),
               ),
             ),
           ],
