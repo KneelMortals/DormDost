@@ -13,6 +13,38 @@ extension UserRoleX on UserRole {
   );
 }
 
+/// The gender a person may add to their own profile.
+///
+/// A room owner sees the gender of the student together with a booking
+/// request (never the student's contact details), so the owner can match the
+/// request against the preference of the room.
+enum UserGender { male, female, other }
+
+extension UserGenderX on UserGender {
+  String get value => name;
+  String get label => switch (this) {
+    UserGender.male => 'Male',
+    UserGender.female => 'Female',
+    UserGender.other => 'Other',
+  };
+}
+
+/// Parses a stored profile/request gender.
+///
+/// Unknown, missing or malformed values are treated as "not specified" so a
+/// bad document can never take a booking request list down.
+UserGender? parseUserGender(String? value) {
+  final normalized = value?.trim().toLowerCase() ?? '';
+  for (final gender in UserGender.values) {
+    if (gender.name == normalized) return gender;
+  }
+  return null;
+}
+
+/// Human-readable label for a stored gender value.
+String formatUserGender(String? value) =>
+    parseUserGender(value)?.label ?? 'Not specified';
+
 enum RoomType { single, double, triple, shared }
 
 enum FurnishingType { unfurnished, semi, fully }

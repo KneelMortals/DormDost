@@ -21,6 +21,7 @@ import 'package:dormdost/firebase/student/student_repository.dart';
 import 'package:dormdost/models/interaction_model.dart';
 import 'package:dormdost/models/join_request_model.dart';
 import 'package:dormdost/models/room_model.dart';
+import 'package:dormdost/models/user_model.dart';
 import 'package:dormdost/services/user_location_provider.dart';
 
 // ---------------------------------------------------------------------------
@@ -102,6 +103,21 @@ class _FakeJoinRequestRepository extends StudentJoinRequestRepository {
   Future<void> cancelJoinRequest(String requestId, {String? reason}) async {
     cancelledRequestId = requestId;
     cancelledReason = reason;
+  }
+}
+
+/// Records the profile fields written through the auth controller.
+class _RecordingProfileController extends AuthController {
+  String? gender;
+  int updates = 0;
+
+  @override
+  Future<void> build() async {}
+
+  @override
+  Future<void> updateProfile({String? name, String? gender}) async {
+    updates++;
+    this.gender = gender;
   }
 }
 
@@ -702,6 +718,149 @@ void main() {
       expect(find.text('You joined this room'), findsNothing);
     },
   );
+
+  testWidgets(
+    'a student without a gender is asked for it before the first request',
+    (tester) async {
+      final joinRequests = _FakeJoinRequestRepository();
+      final studentRepository = _FakeStudentRepository();
+      final user = MockUser(uid: 'student-1', email: 'student@example.com');
+      final controller = _RecordingProfileController();
+      final profile = UserModel(
+        uid: 'student-1',
+        name: 'Asha Rao',
+        email: 'student@example.com',
+        role: UserRole.student,
+        registrationCompleted: true,
+        phoneVerified: true,
+        createdAt: DateTime(2026, 1, 1),
+        updatedAt: DateTime(2026, 1, 1),
+      );
+
+      await _pumpRoom(
+        tester,
+        joinRequests: joinRequests,
+        studentRepository: studentRepository,
+        user: user,
+        extraOverrides: [
+          authSessionProvider.overrideWith(
+            (ref) => Stream.value(AuthSession(user: user, profile: profile)),
+          ),
+          authControllerProvider.overrideWith(() => controller),
+        ],
+      );
+
+      final requestButton = find.widgetWithText(AppButton, 'Request to Book');
+      await tester.ensureVisible(requestButton);
+      await tester.pumpAndSettle();
+      await tester.tap(requestButton);
+      await tester.pumpAndSettle();
+
+      // The booking dialog waits until the gender is chosen.
+      expect(find.text('Add your gender'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Send Request'), findsNothing);
+      expect(controller.updates, 0);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Female'));
+      await tester.pumpAndSettle();
+
+      expect(controller.updates, 1);
+      expect(controller.gender, 'female');
+      expect(find.text('Add your gender'), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Send Request'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Send Request'));
+      await tester.pumpAndSettle();
+      expect(joinRequests.called, isTrue);
+      expect(joinRequests.requestedRoomId, 'room-1');
+    },
+  );
+
+  testWidgets('a student with a gender is not asked again', (tester) async {
+    final joinRequests = _FakeJoinRequestRepository();
+    final studentRepository = _FakeStudentRepository();
+    final user = MockUser(uid: 'student-1', email: 'student@example.com');
+    final controller = _RecordingProfileController();
+    final profile = UserModel(
+      uid: 'student-1',
+      name: 'Asha Rao',
+      email: 'student@example.com',
+      role: UserRole.student,
+      gender: 'female',
+      registrationCompleted: true,
+      phoneVerified: true,
+      createdAt: DateTime(2026, 1, 1),
+      updatedAt: DateTime(2026, 1, 1),
+    );
+
+    await _pumpRoom(
+      tester,
+      joinRequests: joinRequests,
+      studentRepository: studentRepository,
+      user: user,
+      extraOverrides: [
+        authSessionProvider.overrideWith(
+          (ref) => Stream.value(AuthSession(user: user, profile: profile)),
+        ),
+        authControllerProvider.overrideWith(() => controller),
+      ],
+    );
+
+    final requestButton = find.widgetWithText(AppButton, 'Request to Book');
+    await tester.ensureVisible(requestButton);
+    await tester.pumpAndSettle();
+    await tester.tap(requestButton);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add your gender'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Send Request'), findsOneWidget);
+    expect(controller.updates, 0);
+  });
+
+  testWidgets('cancelling the gender prompt sends nothing', (tester) async {
+    final joinRequests = _FakeJoinRequestRepository();
+    final studentRepository = _FakeStudentRepository();
+    final user = MockUser(uid: 'student-1', email: 'student@example.com');
+    final controller = _RecordingProfileController();
+    final profile = UserModel(
+      uid: 'student-1',
+      name: 'Asha Rao',
+      email: 'student@example.com',
+      role: UserRole.student,
+      registrationCompleted: true,
+      phoneVerified: true,
+      createdAt: DateTime(2026, 1, 1),
+      updatedAt: DateTime(2026, 1, 1),
+    );
+
+    await _pumpRoom(
+      tester,
+      joinRequests: joinRequests,
+      studentRepository: studentRepository,
+      user: user,
+      extraOverrides: [
+        authSessionProvider.overrideWith(
+          (ref) => Stream.value(AuthSession(user: user, profile: profile)),
+        ),
+        authControllerProvider.overrideWith(() => controller),
+      ],
+    );
+
+    final requestButton = find.widgetWithText(AppButton, 'Request to Book');
+    await tester.ensureVisible(requestButton);
+    await tester.pumpAndSettle();
+    await tester.tap(requestButton);
+    await tester.pumpAndSettle();
+    expect(find.text('Add your gender'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add your gender'), findsNothing);
+    expect(find.widgetWithText(FilledButton, 'Send Request'), findsNothing);
+    expect(controller.updates, 0);
+    expect(joinRequests.called, isFalse);
+  });
 
   testWidgets('a second request does not produce the error of the server', (
     tester,

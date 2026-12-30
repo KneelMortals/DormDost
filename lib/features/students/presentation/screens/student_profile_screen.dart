@@ -120,6 +120,11 @@ class StudentProfileScreen extends ConsumerWidget {
                     value: profile.name,
                   ),
                   _InfoTile(
+                    icon: Icons.wc_outlined,
+                    label: 'Gender',
+                    value: profile.genderLabel,
+                  ),
+                  _InfoTile(
                     icon: Icons.email_outlined,
                     label: 'Email',
                     value: profile.email,

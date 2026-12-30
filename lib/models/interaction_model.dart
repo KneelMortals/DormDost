@@ -1,3 +1,5 @@
+import '../core/constants/enums.dart';
+
 /// Server-resolved metadata for a student-owner interaction.
 ///
 /// The ordinary Firestore client cannot read another participant's private
@@ -73,6 +75,14 @@ class BookingInteractionDetails {
   final String ownerId;
   final String studentName;
   final String ownerName;
+
+  /// The student's self-declared gender resolved by the server.
+  ///
+  /// It is an allow-listed profile field (`male`, `female`, `other`) or an
+  /// empty string when the student has not specified it yet. It is shown to
+  /// the owner with the request; no other private profile field is exposed.
+  final String studentGender;
+
   final String roomId;
   final String roomTitle;
 
@@ -91,6 +101,7 @@ class BookingInteractionDetails {
     required this.ownerId,
     required this.studentName,
     required this.ownerName,
+    this.studentGender = '',
     this.roomId = '',
     this.roomTitle = '',
     this.blockedByMe = false,
@@ -99,6 +110,8 @@ class BookingInteractionDetails {
   });
 
   bool get isBlocked => !canSend;
+
+  String get studentGenderLabel => formatUserGender(studentGender);
 
   factory BookingInteractionDetails.fromJson(Map<String, dynamic> json) {
     final blockedByMe = _requiredBool(
@@ -115,6 +128,7 @@ class BookingInteractionDetails {
       ownerId: _requiredString(json['ownerId'], 'ownerId'),
       studentName: _readString(json['studentName']),
       ownerName: _readString(json['ownerName']),
+      studentGender: _readString(json['studentGender']),
       roomId: _readString(json['roomId']),
       roomTitle: _readString(json['roomTitle']),
       blockedByMe: blockedByMe,

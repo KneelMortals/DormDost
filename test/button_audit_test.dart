@@ -744,7 +744,7 @@ void main() {
         tester,
         name: 'OwnerRequestsScreen',
         build: (_) => const OwnerRequestsScreen(),
-        tabCount: 2,
+        tabCount: 3,
         overrides: [
           ...commonOverrides(role: UserRole.owner, uid: 'owner-1'),
           ownerRepositoryProvider.overrideWithValue(FakeOwnerRepository()),

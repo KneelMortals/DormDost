@@ -6,20 +6,107 @@ import '../../../../core/index.dart';
 import '../../../../models/join_request_model.dart';
 import 'platform_fee_sheet.dart';
 
-/// A prominent, one-tap payment reminder for the main screen of the payer.
+/// Orders due payments so the request with the earliest deadline comes first.
+///
+/// A request without a deadline (only possible for a malformed legacy
+/// document) is placed after every dated request instead of jumping to the
+/// top with an epoch date.
+List<JoinRequestModel> sortDuePayments(Iterable<JoinRequestModel> requests) {
+  final sorted = List<JoinRequestModel>.of(requests);
+  sorted.sort((a, b) {
+    final aDeadline = a.paymentDeadline;
+    final bDeadline = b.paymentDeadline;
+    if (aDeadline == null && bDeadline == null) {
+      return b.createdAt.compareTo(a.createdAt);
+    }
+    if (aDeadline == null) return 1;
+    if (bDeadline == null) return -1;
+    final byDeadline = aDeadline.compareTo(bDeadline);
+    if (byDeadline != 0) return byDeadline;
+    return b.createdAt.compareTo(a.createdAt);
+  });
+  return sorted;
+}
+
+/// Shows every booking whose platform fee is due for the current payer.
+///
+/// Every due request gets its own one-tap card. When a student (or owner) has
+/// several accepted requests, all of them stay visible on the main screen —
+/// the old card showed only the earliest one, so the other payments could be
+/// missed until the 24-hour window expired.
+class PaymentDueList extends StatelessWidget {
+  final List<JoinRequestModel> requests;
+  final bool ownerView;
+  final String sheetTitle;
+  final String detailsRoute;
+  final VoidCallback? onPaymentChanged;
+
+  const PaymentDueList({
+    required this.requests,
+    required this.sheetTitle,
+    required this.detailsRoute,
+    this.ownerView = false,
+    this.onPaymentChanged,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (requests.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (requests.length > 1) ...[
+          Row(
+            children: [
+              Icon(Icons.payments_outlined, color: theme.colorScheme.primary),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: Text(
+                  '${requests.length} bookings awaiting payment',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Confirm each booking before its payment window ends. The one '
+            'with the earliest deadline is shown first.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.md),
+        ],
+        for (var i = 0; i < requests.length; i++) ...[
+          if (i > 0) const SizedBox(height: AppSpacing.md),
+          PaymentDueCard(
+            key: ValueKey('payment-due-${requests[i].requestId}'),
+            request: requests[i],
+            ownerView: ownerView,
+            sheetTitle: sheetTitle,
+            detailsRoute: detailsRoute,
+            onPaymentChanged: onPaymentChanged,
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// A prominent, one-tap payment reminder for one booking of the payer.
 ///
 /// The owner's acceptance creates the payment obligation. Paying the
 /// platform fee **is** the confirmation — the server activates the booking
-/// as soon as Razorpay reports the payment — so the home screen of whichever
-/// party pays shows this card until the booking is confirmed. It used to
-/// live only inside the request list, which made the payment easy to miss.
+/// as soon as Razorpay reports the payment — so the main screen of whichever
+/// party pays shows a card for every booking that is awaiting payment.
 class PaymentDueCard extends ConsumerStatefulWidget {
-  /// The earliest request (by payment deadline) that is awaiting payment and
-  /// whose platform fee is paid by the current user.
+  /// The request whose platform fee is due from the current user.
   final JoinRequestModel request;
-
-  /// How many accepted requests of this payer are still awaiting payment.
-  final int dueRequestCount;
 
   /// Whether the current screen belongs to the room owner.
   final bool ownerView;
@@ -38,7 +125,6 @@ class PaymentDueCard extends ConsumerStatefulWidget {
     required this.request,
     required this.sheetTitle,
     required this.detailsRoute,
-    this.dueRequestCount = 1,
     this.ownerView = false,
     this.onPaymentChanged,
     super.key,
@@ -107,7 +193,9 @@ class _PaymentDueCardState extends ConsumerState<PaymentDueCard> {
     final minutes = remaining.inMinutes % 60;
     final left = hours > 0
         ? '${hours}h ${minutes}m'
-        : '${remaining.inMinutes}m';
+        : minutes > 0
+        ? '${minutes}m'
+        : '${remaining.inSeconds}s';
     return 'Time left to pay: $left.';
   }
 
@@ -172,16 +260,6 @@ class _PaymentDueCardState extends ConsumerState<PaymentDueCard> {
               color: theme.colorScheme.onPrimaryContainer,
             ),
           ),
-          if (widget.dueRequestCount > 1) ...[
-            const SizedBox(height: AppSpacing.xs),
-            Text(
-              'You have ${widget.dueRequestCount} bookings awaiting payment. '
-              'This one has the earliest deadline.',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onPrimaryContainer,
-              ),
-            ),
-          ],
           const SizedBox(height: AppSpacing.xs),
           Text(
             _deadlineLine(context),

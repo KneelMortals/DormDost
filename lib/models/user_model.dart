@@ -9,6 +9,13 @@ class UserModel {
   final UserRole role;
   final String? profileImage;
 
+  /// The gender the person chose for their profile (`male`, `female`,
+  /// `other` or empty when not specified yet).
+  ///
+  /// It is an optional self-service field: room owners see it with a booking
+  /// request, so the student is asked for it before their first request.
+  final String gender;
+
   /// Whether Firebase has verified the email address in [email].
   ///
   /// This value is copied from a signed Firebase Auth token by the server.
@@ -76,6 +83,7 @@ class UserModel {
     this.phone,
     required this.role,
     this.profileImage,
+    this.gender = '',
     this.emailVerified = false,
     this.phoneVerified = false,
     this.registrationCompleted = false,
@@ -114,6 +122,7 @@ class UserModel {
         orElse: () => UserRole.student,
       ),
       profileImage: _asNullableString(json['profileImage']),
+      gender: parseUserGender(_asNullableString(json['gender']))?.value ?? '',
       emailVerified: json['emailVerified'] is bool
           ? json['emailVerified'] as bool
           : false,
@@ -163,6 +172,7 @@ class UserModel {
       'phone': phone,
       'role': role.name,
       'profileImage': profileImage,
+      'gender': gender,
       'emailVerified': emailVerified,
       'phoneVerified': phoneVerified,
       'registrationCompleted': registrationCompleted,
@@ -201,6 +211,7 @@ class UserModel {
     String? phone,
     UserRole? role,
     String? profileImage,
+    String? gender,
     bool? emailVerified,
     bool? phoneVerified,
     bool? registrationCompleted,
@@ -229,6 +240,7 @@ class UserModel {
       phone: phone ?? this.phone,
       role: role ?? this.role,
       profileImage: profileImage ?? this.profileImage,
+      gender: gender ?? this.gender,
       emailVerified: emailVerified ?? this.emailVerified,
       phoneVerified: phoneVerified ?? this.phoneVerified,
       registrationCompleted:
@@ -254,6 +266,15 @@ class UserModel {
   }
 
   String get displayName => name;
+
+  /// The parsed gender, or `null` when the profile does not specify one.
+  UserGender? get genderValue => parseUserGender(gender);
+
+  /// Whether the profile carries a valid gender.
+  bool get hasGender => genderValue != null;
+
+  /// Human-readable gender ("Male", "Female", "Other" or "Not specified").
+  String get genderLabel => formatUserGender(gender);
 
   /// The initials shown in the avatar.
   ///

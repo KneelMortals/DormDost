@@ -262,11 +262,23 @@ service cloud.firestore {
     function changesOnlyAllowedSelfFields() {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly([
         'name',
+        'gender',
         'fcmToken',
         'savedRooms',
         'pincode',
         'updatedAt',
       ]);
+    }
+
+    // A profile may store only one of the three allow-listed gender values.
+    // An empty value means "not specified". The server applies the same list
+    // before copying the field into a booking request.
+    function selfGenderIsValid() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['gender']) ||
+        (
+          request.resource.data.get('gender', '') is string &&
+          request.resource.data.get('gender', '') in ['male', 'female', 'other']
+        );
     }
 
     // The name of a person has to fit. The server applies the same limit
@@ -291,6 +303,7 @@ service cloud.firestore {
     function profileBootstrapIsAllowed() {
       return request.resource.data.get('uid', request.auth.uid) == request.auth.uid &&
         request.resource.data.get('role', 'student') in ['student', 'owner'] &&
+        request.resource.data.get('gender', '') in ['', 'male', 'female', 'other'] &&
         request.resource.data.get('roleClaimed', false) == false &&
         request.resource.data.get('isActive', true) == true &&
         request.resource.data.get('registrationCompleted', false) == false &&
@@ -508,7 +521,8 @@ service cloud.firestore {
       allow update: if request.auth != null &&
         request.auth.uid == uid &&
         changesOnlyAllowedSelfFields() &&
-        selfNameIsValid();
+        selfNameIsValid() &&
+        selfGenderIsValid();
 
       // Account deletion is exclusively a server operation.  The
       // deleteUserCompletely callable removes Firebase Auth and Firestore

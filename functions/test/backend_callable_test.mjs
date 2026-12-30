@@ -8765,6 +8765,169 @@ async function testInteractionMetadataUsesRealParticipantNames() {
   );
 }
 
+async function testRequestGenderSnapshotAndResolution() {
+  section('booking requests snapshot and resolve the student gender safely');
+
+  await reset();
+  await seedUser('admin-1', 'admin');
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await db.collection('users').doc('student-1').update({
+    name: 'Arjun Shah',
+    gender: 'female',
+  });
+  await seedRoom('RM-GENDER', 'owner-1', { title: 'Gender Test Studio' });
+
+  const created = await invoke(
+    createJoinRequest,
+    { roomId: 'RM-GENDER' },
+    'student-1',
+  );
+  const requestId = created.requestId;
+  const request = await db.collection('joinRequests').doc(requestId).get();
+  check(
+    'the request snapshots the student gender',
+    request.get('studentGender'),
+    'female',
+  );
+  check(
+    'the request keeps an immutable gender snapshot',
+    request.get('studentGenderAtRequest'),
+    'female',
+  );
+
+  const ownerView = await invoke(
+    getBookingInteractionDetails,
+    { requestId },
+    'owner-1',
+  );
+  check(
+    'the owner sees the student gender with the request',
+    ownerView.studentGender,
+    'female',
+  );
+
+  await db.collection('users').doc('student-1').update({ gender: 'male' });
+  const refreshed = await invoke(
+    getBookingInteractionDetails,
+    { requestId },
+    'owner-1',
+  );
+  check('the live profile gender is returned', refreshed.studentGender, 'male');
+  const refreshedRequest = await db.collection('joinRequests').doc(requestId).get();
+  check(
+    'the request current gender is backfilled',
+    refreshedRequest.get('studentGender'),
+    'male',
+  );
+  check(
+    'the request-time gender snapshot stays immutable',
+    refreshedRequest.get('studentGenderAtRequest'),
+    'female',
+  );
+
+  // A legacy request created before the snapshot fields existed.
+  await seedRequest('JRQ-LEGACY-GENDER', {
+    roomId: 'RM-GENDER',
+    studentName: 'Arjun Shah',
+    ownerName: 'Meera Nair',
+    roomTitle: 'Gender Test Studio',
+  });
+  const legacy = await invoke(
+    getBookingInteractionDetails,
+    { requestId: 'JRQ-LEGACY-GENDER' },
+    'owner-1',
+  );
+  check('a legacy request resolves the live gender', legacy.studentGender, 'male');
+  const legacyUpdated = await db
+    .collection('joinRequests')
+    .doc('JRQ-LEGACY-GENDER')
+    .get();
+  check(
+    'a legacy request is backfilled with the resolved gender',
+    legacyUpdated.get('studentGender'),
+    'male',
+  );
+
+  // A legacy profile value outside the allow-list must never be exposed.
+  await db.collection('users').doc('student-1').update({ gender: 'secret' });
+  await seedRequest('JRQ-BAD-GENDER', {
+    roomId: 'RM-GENDER',
+    studentName: 'Arjun Shah',
+    ownerName: 'Meera Nair',
+    roomTitle: 'Gender Test Studio',
+  });
+  const invalidProfile = await invoke(
+    getBookingInteractionDetails,
+    { requestId: 'JRQ-BAD-GENDER' },
+    'owner-1',
+  );
+  check(
+    'an invalid profile gender resolves to not specified',
+    invalidProfile.studentGender,
+    '',
+  );
+
+  // A padded, differently-cased legacy value is normalized server-side.
+  await db.collection('users').doc('student-1').update({ gender: ' FEMALE ' });
+  const normalized = await invoke(
+    getBookingInteractionDetails,
+    { requestId: 'JRQ-LEGACY-GENDER' },
+    'owner-1',
+  );
+  check(
+    'a legacy profile gender is normalized before it is returned',
+    normalized.studentGender,
+    'female',
+  );
+  const normalizedRequest = await db
+    .collection('joinRequests')
+    .doc('JRQ-LEGACY-GENDER')
+    .get();
+  check(
+    'the normalized gender is backfilled',
+    normalizedRequest.get('studentGender'),
+    'female',
+  );
+
+  // A profile without a gender creates a request with empty snapshots and
+  // the owner gets an empty value rather than an error.
+  await db
+    .collection('users')
+    .doc('student-1')
+    .update({ gender: firestore.FieldValue.delete() });
+  await seedRoom('RM-GENDER-NONE', 'owner-1', { title: 'No Gender Room' });
+  const withoutGender = await invoke(
+    createJoinRequest,
+    { roomId: 'RM-GENDER-NONE' },
+    'student-1',
+  );
+  const withoutGenderRequest = await db
+    .collection('joinRequests')
+    .doc(withoutGender.requestId)
+    .get();
+  check(
+    'a profile without a gender stores an empty snapshot',
+    withoutGenderRequest.get('studentGender'),
+    '',
+  );
+  check(
+    'the immutable gender snapshot is empty as well',
+    withoutGenderRequest.get('studentGenderAtRequest'),
+    '',
+  );
+  const withoutGenderOwner = await invoke(
+    getBookingInteractionDetails,
+    { requestId: withoutGender.requestId },
+    'owner-1',
+  );
+  check(
+    'a missing gender is returned as empty for the owner',
+    withoutGenderOwner.studentGender,
+    '',
+  );
+}
+
 async function testInteractionMetadataChecksLiveRolesInTheTransaction() {
   section('interaction metadata checks the live participant role in its transaction');
 
@@ -16771,6 +16934,7 @@ async function main() {
   await testReviewAndAdminMessagingEnforceLiveVerifiedPhone();
   await testDurableAdminNotificationsAndReviewLifecyclePrivacy();
   await testInteractionMetadataUsesRealParticipantNames();
+  await testRequestGenderSnapshotAndResolution();
   await testInteractionMetadataChecksLiveRolesInTheTransaction();
   await testMalformedRequestApprovalReturnsAPreconditionError();
   await testTerminalRequestCannotCreateConversation();

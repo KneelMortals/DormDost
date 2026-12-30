@@ -70,6 +70,12 @@ class JoinRequestModel {
   final String studentName;
   final String ownerName;
 
+  /// The student's self-declared gender at request time, when available.
+  ///
+  /// Older requests do not contain this field; the owner screens also resolve
+  /// the live, server-owned value through `getBookingInteractionDetails`.
+  final String studentGender;
+
   /// The title of the room/listing which the request belongs to.
   final String roomTitle;
 
@@ -132,6 +138,7 @@ class JoinRequestModel {
     required this.ownerId,
     this.studentName = '',
     this.ownerName = '',
+    this.studentGender = '',
     this.roomTitle = '',
     required this.status,
     required this.createdAt,
@@ -173,6 +180,10 @@ class JoinRequestModel {
       ownerName: _firstNonEmptyString(
         json['ownerName'],
         json['ownerNameAtRequest'],
+      ),
+      studentGender: _firstNonEmptyString(
+        json['studentGender'],
+        json['studentGenderAtRequest'],
       ),
       roomTitle: _firstNonEmptyString(
         json['roomTitle'],
@@ -221,6 +232,7 @@ class JoinRequestModel {
       'ownerId': ownerId,
       'studentName': studentName,
       'ownerName': ownerName,
+      'studentGender': studentGender,
       'roomTitle': roomTitle,
       'status': status.value,
       'createdAt': Timestamp.fromDate(createdAt),
@@ -269,6 +281,7 @@ class JoinRequestModel {
     String? ownerId,
     String? studentName,
     String? ownerName,
+    String? studentGender,
     String? roomTitle,
     JoinRequestStatus? status,
     DateTime? createdAt,
@@ -303,6 +316,7 @@ class JoinRequestModel {
       ownerId: ownerId ?? this.ownerId,
       studentName: studentName ?? this.studentName,
       ownerName: ownerName ?? this.ownerName,
+      studentGender: studentGender ?? this.studentGender,
       roomTitle: roomTitle ?? this.roomTitle,
       status: status ?? this.status,
       createdAt: createdAt ?? this.createdAt,
@@ -444,6 +458,9 @@ class JoinRequestModel {
           status == JoinRequestStatus.ownerConfirmed ||
           status == JoinRequestStatus.studentConfirmed) &&
       !isPaymentSettled;
+
+  /// Human-readable student gender for owner-facing cards.
+  String get studentGenderLabel => formatUserGender(studentGender);
 
   /// The platform fee, rounded to the nearest rupee exactly like the server
   /// (`Math.round(rent * pct / 100)`).

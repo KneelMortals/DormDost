@@ -42,6 +42,7 @@ import {
   assertPairIsNotBlocked,
   blockedUserRef,
   profileDisplayName,
+  profileGender,
   readPairBlockStateInTransaction,
   safeDisplayText,
   safeRoomTitle,
@@ -504,6 +505,7 @@ export const createJoinRequest = callableHttps.onCall(async (data, context) => {
 
     const studentName = profileDisplayName(studentSnapshot) || uid;
     const ownerName = profileDisplayName(ownerSnapshot) || ownerId;
+    const studentGender = profileGender(studentSnapshot);
     const roomTitle = safeRoomTitle(room.title || '');
 
     transaction.set(lockRef, {
@@ -522,9 +524,11 @@ export const createJoinRequest = callableHttps.onCall(async (data, context) => {
       // documents remain unreadable to the other side.
       studentName,
       ownerName,
+      studentGender,
       roomTitle,
       studentNameAtRequest: studentName,
       ownerNameAtRequest: ownerName,
+      studentGenderAtRequest: studentGender,
       roomTitleAtRequest: roomTitle,
       status: 'pending',
       createdAt: firestore.FieldValue.serverTimestamp(),

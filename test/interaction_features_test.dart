@@ -448,6 +448,7 @@ void main() {
 
       expect(find.text('Arjun Shah'), findsOneWidget);
       expect(find.text('Sunset Studio'), findsOneWidget);
+      expect(find.text('Gender: Female'), findsOneWidget);
       expect(find.text('Old Student Name'), findsNothing);
       expect(find.text('Old Room Name'), findsNothing);
 
@@ -597,9 +598,104 @@ void main() {
 
       expect(find.text('student-1'), findsOneWidget);
       expect(find.text('room-1'), findsOneWidget);
+      expect(find.text('Gender: Female'), findsOneWidget);
       expect(find.text('Student'), findsNothing);
       expect(find.text('Room room-1'), findsNothing);
     });
+
+    testWidgets(
+      'owner requests separate awaiting payment from pending and show gender',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+
+        final pending = _request(
+          requestId: 'request-pending',
+          studentName: 'Pending Student',
+          studentGender: 'female',
+          roomTitle: 'Pending Room',
+          status: JoinRequestStatus.pending,
+        );
+        final awaiting = _request(
+          requestId: 'request-awaiting',
+          studentName: 'Awaiting Student',
+          studentGender: 'male',
+          roomTitle: 'Awaiting Room',
+          status: JoinRequestStatus.ownerConfirmed,
+        );
+        final done = _request(
+          requestId: 'request-done',
+          studentName: 'Done Student',
+          studentGender: 'other',
+          roomTitle: 'Done Room',
+          status: JoinRequestStatus.adminReviewed,
+        );
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              currentUserProvider.overrideWithValue(
+                MockUser(uid: 'owner-1', email: 'owner@example.test'),
+              ),
+              owner_repository.ownerRepositoryProvider.overrideWithValue(
+                FakeOwnerRepository(),
+              ),
+              owner.myJoinRequestsProvider.overrideWith(
+                (ref) => Stream.value([pending, awaiting, done]),
+              ),
+              bookingInteractionDetailsProvider.overrideWith((
+                ref,
+                requestId,
+              ) async {
+                final request = [
+                  pending,
+                  awaiting,
+                  done,
+                ].firstWhere((item) => item.requestId == requestId);
+                return BookingInteractionDetails(
+                  requestId: request.requestId,
+                  studentId: request.studentId,
+                  ownerId: request.ownerId,
+                  studentName: request.studentName,
+                  ownerName: request.ownerName,
+                  studentGender: request.studentGender,
+                  roomId: request.roomId,
+                  roomTitle: request.roomTitle,
+                  canSend: true,
+                );
+              }),
+            ],
+            child: const MaterialApp(home: OwnerRequestsScreen()),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // The Pending tab only lists pending requests.
+        expect(find.text('Pending Student'), findsOneWidget);
+        expect(find.text('Gender: Female'), findsOneWidget);
+        expect(find.text('Awaiting Student'), findsNothing);
+        expect(find.text('Done Student'), findsNothing);
+
+        await tester.tap(find.widgetWithText(Tab, 'Awaiting Payment'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Awaiting Student'), findsOneWidget);
+        expect(find.text('Gender: Male'), findsOneWidget);
+        expect(find.text('Pending Student'), findsNothing);
+        expect(find.text('Done Student'), findsNothing);
+
+        await tester.tap(find.widgetWithText(Tab, 'All Requests'));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Pending Student'), findsOneWidget);
+        expect(find.text('Awaiting Student'), findsOneWidget);
+        expect(find.text('Done Student'), findsOneWidget);
+        expect(find.text('Gender: Female'), findsOneWidget);
+        expect(find.text('Gender: Male'), findsOneWidget);
+        expect(find.text('Gender: Other'), findsOneWidget);
+      },
+    );
 
     testWidgets(
       'student request fallbacks use the participant and listing ids',
@@ -1264,8 +1360,10 @@ class _InteractionInvalidationHarness extends ConsumerWidget {
 }
 
 JoinRequestModel _request({
+  String requestId = 'request-1',
   String studentName = 'Arjun Shah',
   String ownerName = 'Meera Nair',
+  String studentGender = 'female',
   String roomTitle = 'Garden Flat',
   JoinRequestStatus status = JoinRequestStatus.pending,
   String platformFeePayer = 'owner',
@@ -1275,12 +1373,13 @@ JoinRequestModel _request({
   String? cancellationReason,
 }) {
   return JoinRequestModel(
-    requestId: 'request-1',
+    requestId: requestId,
     roomId: 'room-1',
     studentId: 'student-1',
     ownerId: 'owner-1',
     studentName: studentName,
     ownerName: ownerName,
+    studentGender: studentGender,
     roomTitle: roomTitle,
     status: status,
     createdAt: DateTime(2026, 1, 1),
@@ -1308,6 +1407,7 @@ class _MutableConversationRepository extends ConversationRepository {
   final String peerName;
   final String peerRole;
   final String roomTitle;
+  final String studentGender = 'female';
 
   bool blockedByMe = false;
   bool blockedMe;
@@ -1396,6 +1496,7 @@ class _MutableConversationRepository extends ConversationRepository {
       ownerId: 'owner-1',
       studentName: 'Arjun Shah',
       ownerName: 'Meera Nair',
+      studentGender: studentGender,
       roomId: 'room-1',
       roomTitle: roomTitle,
       blockedByMe: blockedByMe,

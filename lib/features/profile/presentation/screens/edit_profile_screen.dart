@@ -33,6 +33,10 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   bool _isUploadingPicture = false;
   bool _prefilled = false;
 
+  /// The gender chosen in the form (`male`, `female` or `other`).
+  /// `null` means the profile does not specify one yet.
+  String? _gender;
+
   @override
   void dispose() {
     _nameController.dispose();
@@ -45,6 +49,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     if (_prefilled) return;
     _prefilled = true;
     _nameController.text = profile.name;
+    _gender = profile.genderValue?.value;
   }
 
   Future<void> _save() async {
@@ -54,7 +59,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     try {
       await ref
           .read(authControllerProvider.notifier)
-          .updateProfile(name: _nameController.text.trim());
+          .updateProfile(name: _nameController.text.trim(), gender: _gender);
 
       if (!mounted) return;
       context.showSuccessSnackBar('Profile updated');
@@ -304,6 +309,28 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       enabled: !profileBusy,
                       onChanged: (_) => setState(() {}),
                       maxLength: AppValidators.maxNameLength,
+                    ),
+                    const SizedBox(height: AppSpacing.md),
+                    DropdownButtonFormField<String>(
+                      initialValue: _gender,
+                      decoration: InputDecoration(
+                        labelText: 'Gender',
+                        prefixIcon: const Icon(Icons.wc_outlined),
+                        helperText: profile.role == UserRole.student
+                            ? 'Shown to room owners together with your '
+                                  'booking requests'
+                            : 'Only visible on your own profile',
+                      ),
+                      items: [
+                        for (final gender in UserGender.values)
+                          DropdownMenuItem(
+                            value: gender.value,
+                            child: Text(gender.label),
+                          ),
+                      ],
+                      onChanged: profileBusy
+                          ? null
+                          : (value) => setState(() => _gender = value),
                     ),
                     const SizedBox(height: AppSpacing.lg),
                     // The sign-in details are written in the words of the

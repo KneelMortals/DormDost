@@ -1251,7 +1251,7 @@ class AuthController extends AsyncNotifier<void> {
   /// `removeProfilePicture`, because the Firestore rules do not even allow a
   /// client to write the `profileImage` field. The phone number is owned by
   /// Firebase Phone Auth as well.
-  Future<void> updateProfile({String? name}) {
+  Future<void> updateProfile({String? name, String? gender}) {
     return _runProfileOperation(
       ProfileMutationOperation.updateDetails,
       () async {
@@ -1263,13 +1263,24 @@ class AuthController extends AsyncNotifier<void> {
         final authRepo = ref.read(authRepositoryProvider);
         final updates = <String, dynamic>{};
         if (name != null) updates['name'] = name;
+        if (gender != null) {
+          // Only the three allow-listed values may reach the profile; the
+          // Firestore rules enforce the same list.
+          final normalized = parseUserGender(gender)?.value;
+          if (normalized == null) {
+            throw Exception('Choose a valid gender');
+          }
+          updates['gender'] = normalized;
+        }
 
         if (updates.isNotEmpty) {
           await authRepo.updateUserProfile(user.uid, updates);
-          // Pass only the fields which were explicitly changed. In
-          // particular, the picture of the account must not be touched by a
-          // change of the name.
-          await authRepo.updateProfile(displayName: name);
+          if (name != null) {
+            // Pass only the fields which were explicitly changed. In
+            // particular, the picture of the account must not be touched by
+            // a change of the name or gender.
+            await authRepo.updateProfile(displayName: name);
+          }
         }
       },
     );

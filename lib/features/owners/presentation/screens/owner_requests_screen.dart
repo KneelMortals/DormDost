@@ -43,13 +43,14 @@ class _OwnerRequestsScreenState extends ConsumerState<OwnerRequestsScreen> {
     final requestsAsync = ref.watch(myJoinRequestsProvider);
 
     return DefaultTabController(
-      length: 2,
+      length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Requests'),
           bottom: TabBar(
             tabs: const [
               Tab(text: 'Pending'),
+              Tab(text: 'Awaiting Payment'),
               Tab(text: 'All Requests'),
             ],
           ),
@@ -91,6 +92,9 @@ class _OwnerRequestsScreenState extends ConsumerState<OwnerRequestsScreen> {
             final pending = requests
                 .where((r) => r.status == JoinRequestStatus.pending)
                 .toList();
+            final awaitingPayment = requests
+                .where((r) => r.isAwaitingPayment)
+                .toList();
 
             return TabBarView(
               children: [
@@ -98,6 +102,12 @@ class _OwnerRequestsScreenState extends ConsumerState<OwnerRequestsScreen> {
                   pending,
                   'No Pending Requests',
                   'New join requests will show up here.',
+                ),
+                _buildList(
+                  awaitingPayment,
+                  'No Payments Due',
+                  'Accepted requests waiting for the platform fee will show '
+                      'up here.',
                 ),
                 _buildList(
                   requests,
@@ -429,6 +439,9 @@ class _JoinRequestCard extends ConsumerWidget {
         : request.roomTitle.trim().isNotEmpty
         ? request.roomTitle.trim()
         : request.roomId;
+    final genderLabel = details?.studentGender.trim().isNotEmpty == true
+        ? details!.studentGenderLabel
+        : request.studentGenderLabel;
     final isBlocked = details?.isBlocked ?? false;
     final blockedByMe = details?.blockedByMe ?? false;
     final blockedMe = details?.blockedMe ?? false;
@@ -461,6 +474,12 @@ class _JoinRequestCard extends ConsumerWidget {
                     ),
                     Text(
                       roomTitle,
+                      style: theme.textTheme.bodySmall,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(
+                      'Gender: $genderLabel',
                       style: theme.textTheme.bodySmall,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

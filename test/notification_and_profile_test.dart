@@ -93,7 +93,7 @@ class _FailingProfileController extends AuthController {
   Future<void> build() async {}
 
   @override
-  Future<void> updateProfile({String? name}) async {
+  Future<void> updateProfile({String? name, String? gender}) async {
     throw Exception('the write was refused');
   }
 }
@@ -101,13 +101,15 @@ class _FailingProfileController extends AuthController {
 /// An auth controller that remembers the update.
 class _WorkingProfileController extends AuthController {
   String? savedName;
+  String? savedGender;
 
   @override
   Future<void> build() async {}
 
   @override
-  Future<void> updateProfile({String? name}) async {
+  Future<void> updateProfile({String? name, String? gender}) async {
     savedName = name;
+    savedGender = gender;
   }
 }
 
@@ -367,6 +369,56 @@ void main() {
       expect(find.text('Profile updated'), findsOneWidget);
       // The screen closed itself.
       expect(find.text('HOME'), findsOneWidget);
+    });
+
+    testWidgets('a gender picked in the edit profile form is saved', (
+      tester,
+    ) async {
+      final controller = _WorkingProfileController();
+      final router = buildRouter();
+      addTearDown(router.dispose);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authControllerProvider.overrideWith(() => controller),
+            currentUserProvider.overrideWithValue(
+              MockUser(uid: 'student-1', email: 'asha@example.com'),
+            ),
+            authSessionProvider.overrideWith(
+              (ref) => Stream.value(
+                AuthSession(
+                  user: MockUser(uid: 'student-1', email: 'asha@example.com'),
+                  profile: _profile(),
+                ),
+              ),
+            ),
+          ],
+          child: MaterialApp.router(routerConfig: router),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      router.push('/student/profile/edit');
+      await tester.pumpAndSettle();
+
+      final genderField = find.byType(DropdownButtonFormField<String>);
+      await tester.ensureVisible(genderField);
+      await tester.pumpAndSettle();
+      await tester.tap(genderField);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Female').last);
+      await tester.pumpAndSettle();
+
+      final saveButton = find.text('Save changes');
+      await tester.ensureVisible(saveButton);
+      await tester.pumpAndSettle();
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+
+      expect(controller.savedGender, 'female');
+      expect(controller.savedName, 'Asha');
+      expect(find.text('Profile updated'), findsOneWidget);
     });
   });
 

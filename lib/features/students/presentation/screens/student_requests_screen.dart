@@ -647,7 +647,11 @@ String _paymentDeadlineHint(JoinRequestModel request) {
   }
   final hours = remaining.inHours;
   final minutes = remaining.inMinutes % 60;
-  final left = hours > 0 ? '${hours}h ${minutes}m' : '${remaining.inMinutes}m';
+  final left = hours > 0
+      ? '${hours}h ${minutes}m'
+      : remaining.inMinutes > 0
+      ? '${remaining.inMinutes}m'
+      : '${remaining.inSeconds}s';
   return ' Time left: $left.';
 }
 

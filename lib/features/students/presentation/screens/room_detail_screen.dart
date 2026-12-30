@@ -167,6 +167,10 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
     final isAvailable = room.isAvailable;
     final currentUser = ref.watch(currentUserProvider);
     final currentUserRole = ref.watch(currentUserRoleProvider);
+    // Keep the signed-in profile subscribed: the booking button reads its
+    // gender, and a one-off `ref.read` would see "loading" (no profile) on
+    // the very first request if nothing else had listened yet.
+    ref.watch(authSessionProvider);
     final contactAsync =
         currentUser != null &&
             currentUserRole == UserRole.student &&
@@ -1122,6 +1126,37 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
     // happen on a context that is on its way out.
     final messenger = ScaffoldMessenger.of(context);
 
+    // Owners see the student's name and gender with a request. A student who
+    // has not added a gender yet is asked once, before the first request is
+    // sent, so every new request carries the information the owner needs.
+    final profile = ref.read(authSessionProvider).valueOrNull?.profile;
+    if (profile != null && !profile.hasGender) {
+      final gender = await showDialog<UserGender>(
+        context: context,
+        builder: (_) => const _GenderPromptDialog(),
+      );
+      if (gender == null || !context.mounted) return;
+
+      setState(() => _busy = true);
+      try {
+        await ref
+            .read(authControllerProvider.notifier)
+            .updateProfile(gender: gender.value);
+      } catch (error) {
+        if (!context.mounted) return;
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(readableAuthError(error)),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+        return;
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+      if (!context.mounted) return;
+    }
+
     final result = await showDialog<Object?>(
       context: context,
       builder: (dialogContext) => _BookingDialog(room: room),
@@ -1454,6 +1489,52 @@ class _BookingDialogState extends ConsumerState<_BookingDialog> {
         ),
       );
     }
+  }
+}
+
+/// Asks a student for their gender before the first booking request.
+///
+/// The chosen value is stored on the profile by the server; every request
+/// snapshots it, so the owner can see it next to the student name and room.
+class _GenderPromptDialog extends StatelessWidget {
+  const _GenderPromptDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return AlertDialog(
+      title: const Text('Add your gender'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Room owners see your name and gender with your booking request. '
+            'Choose your gender to continue.',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          for (final gender in UserGender.values)
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.xs),
+              child: SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).pop(gender),
+                  icon: const Icon(Icons.wc_outlined),
+                  label: Text(gender.label),
+                ),
+              ),
+            ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+      ],
+    );
   }
 }
 

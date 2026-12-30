@@ -859,6 +859,57 @@ async function main() {
     true,
   );
   check(
+    'student can bootstrap their own profile with a valid gender',
+    await create(
+      tenantToken('student-bootstrap-gender', 'student', '+919876500014'),
+      'users',
+      'student-bootstrap-gender',
+      {
+        uid: string('student-bootstrap-gender'),
+        name: string('Student'),
+        role: string('student'),
+        gender: string('female'),
+        isActive: bool(true),
+        registrationCompleted: bool(false),
+      },
+    ),
+    true,
+  );
+  check(
+    'a client cannot bootstrap a profile with an invalid gender',
+    await create(
+      tenantToken('student-bootstrap-bad-gender', 'student', '+919876500015'),
+      'users',
+      'student-bootstrap-bad-gender',
+      {
+        uid: string('student-bootstrap-bad-gender'),
+        name: string('Student'),
+        role: string('student'),
+        gender: string('unspecified'),
+        isActive: bool(true),
+        registrationCompleted: bool(false),
+      },
+    ),
+    false,
+  );
+  check(
+    'a client cannot bootstrap a profile with a non-string gender',
+    await create(
+      tenantToken('student-bootstrap-int-gender', 'student', '+919876500016'),
+      'users',
+      'student-bootstrap-int-gender',
+      {
+        uid: string('student-bootstrap-int-gender'),
+        name: string('Student'),
+        role: string('student'),
+        gender: integer(1),
+        isActive: bool(true),
+        registrationCompleted: bool(false),
+      },
+    ),
+    false,
+  );
+  check(
     'a client cannot bootstrap a profile with a forged phone verification',
     await create(TOKENS.bootstrap, 'users', 'student-bootstrap-verified-phone', {
       uid: string('student-bootstrap-verified-phone'),
@@ -1021,6 +1072,48 @@ async function main() {
     'student cannot store a name which does not fit',
     await update(TOKENS.student, 'users', 'student1', {
       name: string('A'.repeat(81)),
+    }),
+    false,
+  );
+  check(
+    'student can save their own gender',
+    await update(TOKENS.student, 'users', 'student1', {
+      gender: string('female'),
+    }),
+    true,
+  );
+  check(
+    'student can change their own gender to another allowed value',
+    await update(TOKENS.student, 'users', 'student1', {
+      gender: string('other'),
+    }),
+    true,
+  );
+  check(
+    'student cannot store a gender outside the allow-list',
+    await update(TOKENS.student, 'users', 'student1', {
+      gender: string('unspecified'),
+    }),
+    false,
+  );
+  check(
+    'student cannot store a padded or differently cased gender',
+    await update(TOKENS.student, 'users', 'student1', {
+      gender: string(' Female '),
+    }),
+    false,
+  );
+  check(
+    'student cannot store a non-string gender',
+    await update(TOKENS.student, 'users', 'student1', {
+      gender: integer(1),
+    }),
+    false,
+  );
+  check(
+    'student cannot store an empty gender value on update',
+    await update(TOKENS.student, 'users', 'student1', {
+      gender: string(''),
     }),
     false,
   );

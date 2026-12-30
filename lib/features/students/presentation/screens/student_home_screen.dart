@@ -32,23 +32,15 @@ class StudentHomeScreen extends ConsumerWidget {
     // A request is "open" until it was rejected or cancelled.
     final openRequests = requests.where((request) => !request.isClosed).length;
 
-    // Accepted requests whose platform fee the student has to pay. The
-    // earliest deadline is shown on the main screen so the payment prompt
-    // cannot be missed inside the notification list.
-    final duePayments =
-        requests
-            .where(
-              (request) => request.isAwaitingPayment && !request.isOwnerPayer,
-            )
-            .toList()
-          ..sort((a, b) {
-            final aDeadline =
-                a.paymentDeadline ?? DateTime.fromMillisecondsSinceEpoch(0);
-            final bDeadline =
-                b.paymentDeadline ?? DateTime.fromMillisecondsSinceEpoch(0);
-            return aDeadline.compareTo(bDeadline);
-          });
-    final paymentDue = duePayments.isEmpty ? null : duePayments.first;
+    // Accepted requests whose platform fee the student has to pay. Every
+    // due request gets its own card on the main screen (earliest deadline
+    // first), so several accepted rooms never hide a payment from the
+    // student.
+    final duePayments = sortDuePayments(
+      requests.where(
+        (request) => request.isAwaitingPayment && !request.isOwnerPayer,
+      ),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -82,11 +74,10 @@ class StudentHomeScreen extends ConsumerWidget {
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
             _buildGreeting(context, profileName),
-            if (paymentDue != null) ...[
+            if (duePayments.isNotEmpty) ...[
               const SizedBox(height: AppSpacing.md),
-              PaymentDueCard(
-                request: paymentDue,
-                dueRequestCount: duePayments.length,
+              PaymentDueList(
+                requests: duePayments,
                 sheetTitle: 'Pay Platform Fee',
                 detailsRoute: '/student/requests',
                 onPaymentChanged: () => ref.invalidate(myJoinRequestsProvider),

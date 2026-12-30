@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../../../core/index.dart';
 import '../../../../../firebase/owner/owner_repository.dart';
 import '../../../../../models/join_request_model.dart';
+import '../../../messaging/presentation/providers/messaging_providers.dart';
 import '../../../notifications/presentation/widgets/notification_bell.dart';
 import '../../../messaging/presentation/widgets/messages_button.dart';
 import '../../../payments/presentation/widgets/payment_due_card.dart';
@@ -20,22 +21,14 @@ class OwnerDashboardScreen extends ConsumerWidget {
     final requests = requestsAsync.valueOrNull ?? const <JoinRequestModel>[];
 
     // Accepted requests whose platform fee the owner has to pay. Paying is
-    // the confirmation, so the dashboard shows a one-tap payment card for
-    // the request with the earliest deadline.
-    final duePayments =
-        requests
-            .where(
-              (request) => request.isAwaitingPayment && request.isOwnerPayer,
-            )
-            .toList()
-          ..sort((a, b) {
-            final aDeadline =
-                a.paymentDeadline ?? DateTime.fromMillisecondsSinceEpoch(0);
-            final bDeadline =
-                b.paymentDeadline ?? DateTime.fromMillisecondsSinceEpoch(0);
-            return aDeadline.compareTo(bDeadline);
-          });
-    final paymentDue = duePayments.isEmpty ? null : duePayments.first;
+    // the confirmation. Every due request gets its own one-tap card on the
+    // dashboard (earliest deadline first), so accepting several rooms never
+    // hides a payment from the owner.
+    final duePayments = sortDuePayments(
+      requests.where(
+        (request) => request.isAwaitingPayment && request.isOwnerPayer,
+      ),
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -56,10 +49,9 @@ class OwnerDashboardScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
-            if (paymentDue != null) ...[
-              PaymentDueCard(
-                request: paymentDue,
-                dueRequestCount: duePayments.length,
+            if (duePayments.isNotEmpty) ...[
+              PaymentDueList(
+                requests: duePayments,
                 ownerView: true,
                 sheetTitle: 'Pay the DormDost platform fee',
                 detailsRoute: '/owner/requests',
@@ -69,9 +61,9 @@ class OwnerDashboardScreen extends ConsumerWidget {
             ],
             _buildStatsGrid(context, stats),
             const SizedBox(height: AppSpacing.lg),
-            _buildQuickActions(context),
+            _buildRequestsSection(context, requestsAsync),
             const SizedBox(height: AppSpacing.lg),
-            _buildRecentActivity(context, requestsAsync),
+            _buildQuickActions(context),
           ],
         ),
       ),
@@ -149,28 +141,52 @@ class OwnerDashboardScreen extends ConsumerWidget {
     );
   }
 
-  Widget _buildRecentActivity(
+  /// Every student request with the room, the student's name and gender,
+  /// the status and the rent.
+  ///
+  /// The old "Recent Activity" list only showed five anonymous events, so an
+  /// owner with several rooms could miss who asked for which room. The full
+  /// list stays on the dashboard; the Requests screen keeps the actions
+  /// (approve, decline, pay, message).
+  Widget _buildRequestsSection(
     BuildContext context,
     AsyncValue<List<JoinRequestModel>> requestsAsync,
   ) {
+    final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Recent Activity', style: Theme.of(context).textTheme.titleLarge),
-        const SizedBox(height: AppSpacing.md),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Student Requests',
+                style: theme.textTheme.titleLarge,
+              ),
+            ),
+            TextButton(
+              onPressed: () => context.go('/owner/requests'),
+              child: const Text('View all'),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.sm),
         requestsAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) => const Text('Could not load recent activity'),
+          error: (error, _) => const Text('Could not load requests'),
           data: (requests) {
             if (requests.isEmpty) {
-              return const Text('No activity yet.');
+              return const Text('No requests yet.');
             }
             return Card(
+              margin: EdgeInsets.zero,
               child: Column(
-                children: requests
-                    .take(5)
-                    .map((request) => _ActivityTile(request: request))
-                    .toList(),
+                children: [
+                  for (var i = 0; i < requests.length; i++) ...[
+                    if (i > 0) const Divider(height: 1),
+                    _OwnerRequestTile(request: requests[i]),
+                  ],
+                ],
               ),
             );
           },
@@ -287,69 +303,111 @@ class _ActionCard extends StatelessWidget {
   }
 }
 
-class _ActivityTile extends StatelessWidget {
+/// One student request in the dashboard list.
+///
+/// New requests carry the student's name, gender and the room title in the
+/// request snapshot itself. A legacy request without them is resolved through
+/// the server callable, which also backfills the snapshot — the owner never
+/// reads a private student profile directly.
+class _OwnerRequestTile extends ConsumerWidget {
   final JoinRequestModel request;
 
-  const _ActivityTile({required this.request});
+  const _OwnerRequestTile({required this.request});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final needsDetails =
+        request.studentGender.trim().isEmpty ||
+        request.studentName.trim().isEmpty ||
+        request.roomTitle.trim().isEmpty;
+    final details = needsDetails
+        ? ref
+              .watch(bookingInteractionDetailsProvider(request.requestId))
+              .valueOrNull
+        : null;
+    final studentName = details?.studentName.trim().isNotEmpty == true
+        ? details!.studentName.trim()
+        : request.studentName.trim().isNotEmpty
+        ? request.studentName.trim()
+        : request.studentId;
+    final roomTitle = details?.roomTitle.trim().isNotEmpty == true
+        ? details!.roomTitle.trim()
+        : request.roomTitle.trim().isNotEmpty
+        ? request.roomTitle.trim()
+        : request.roomId;
+    final genderLabel = details?.studentGender.trim().isNotEmpty == true
+        ? details!.studentGenderLabel
+        : request.studentGenderLabel;
+    final tone = statusColors(context, joinRequestTone(request.status));
 
-    final (title, subtitle, icon) = switch (request.status) {
-      JoinRequestStatus.pending => (
-        'New join request',
-        'Waiting for your confirmation',
-        Icons.mail_outline,
-      ),
-      JoinRequestStatus.ownerConfirmed => (
-        'Request accepted',
-        request.isOwnerPayer
-            ? 'Pay the platform fee to confirm the booking'
-            : 'Waiting for the student to pay the platform fee',
-        Icons.check_circle_outline,
-      ),
-      JoinRequestStatus.adminReviewed => (
-        'Booking activated',
-        'The payment was verified and the student has joined your room',
-        Icons.verified_outlined,
-      ),
-      JoinRequestStatus.rejected => (
-        'Request rejected',
-        'You declined this request',
-        Icons.cancel_outlined,
-      ),
-      JoinRequestStatus.cancelled => (
-        'Request cancelled',
-        'The student withdrew the request',
-        Icons.remove_circle_outline,
-      ),
-      JoinRequestStatus.studentConfirmed => (
-        'Platform fee pending',
-        request.isOwnerPayer
-            ? 'Pay the platform fee to confirm the booking'
-            : 'Waiting for the student to pay the platform fee',
-        Icons.payments_outlined,
-      ),
-      JoinRequestStatus.autoClosed => (
-        'Request auto-closed',
-        request.autoCloseReason == 'roomTaken'
-            ? 'Another student booked this room first'
-            : 'The platform fee was not paid within 24 hours',
-        Icons.event_busy_outlined,
-      ),
-    };
-
-    return ListTile(
-      leading: CircleAvatar(
-        backgroundColor: theme.colorScheme.primaryContainer,
-        child: Icon(icon, color: theme.colorScheme.primary),
-      ),
-      title: Text(title),
-      subtitle: Text(subtitle),
-      trailing: Text(
-        AppFormatters.formatRelativeTime(request.createdAt),
-        style: theme.textTheme.bodySmall,
+    return Padding(
+      padding: const EdgeInsets.all(AppSpacing.md),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          AppAvatar(name: studentName, radius: 20),
+          const SizedBox(width: AppSpacing.sm),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        studentName,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.sm,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: tone.container,
+                        borderRadius: BorderRadius.circular(
+                          AppBorderRadius.full,
+                        ),
+                      ),
+                      child: Text(
+                        request.status.label,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: tone.onAccent,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Room: $roomTitle',
+                  style: theme.textTheme.bodyMedium,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text('Gender: $genderLabel', style: theme.textTheme.bodySmall),
+                Text(
+                  'Rent: ${AppFormatters.formatCurrency(request.monthlyRentAtJoin)}/month',
+                  style: theme.textTheme.bodySmall,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  AppFormatters.formatRelativeTime(request.createdAt),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

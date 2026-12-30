@@ -119,6 +119,30 @@ export function profileDisplayName(
   return safeDisplayText(data.name, 80);
 }
 
+/** The only values a profile may store as its gender. */
+export const PROFILE_GENDERS = ['male', 'female', 'other'] as const;
+
+/**
+ * Normalizes a stored profile gender.
+ *
+ * Anything outside the allow-list — a legacy or hand-edited document — is
+ * treated as "not specified" (an empty string), so an invalid value is never
+ * copied into a booking request or returned to the other participant.
+ */
+export function normalizeProfileGender(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const normalized = value.trim().toLowerCase();
+  return (PROFILE_GENDERS as readonly string[]).includes(normalized)
+    ? normalized
+    : '';
+}
+
+/** The allow-listed gender stored on a user profile, or an empty string. */
+export function profileGender(snapshot: firestore.DocumentSnapshot): string {
+  if (!snapshot.exists) return '';
+  return normalizeProfileGender(snapshot.get('gender'));
+}
+
 /** A bounded room/listing title copied into server-owned metadata. */
 export function safeRoomTitle(value: unknown): string {
   return safeDisplayText(value, 120);
@@ -1579,6 +1603,12 @@ export const getBookingInteractionDetails = callableHttps.onCall(
         safeRoomTitle(room?.title) ||
         safeRoomTitle(request.roomTitle) ||
         safeRoomTitle(request.roomTitleAtRequest);
+      // The live profile gender wins; the request snapshot is the fallback
+      // for legacy requests whose student later removed the value.
+      const studentGender =
+        profileGender(studentSnapshot) ||
+        normalizeProfileGender(request.studentGender) ||
+        normalizeProfileGender(request.studentGenderAtRequest);
 
       // Backfill older requests with the server-resolved display metadata.
       // The booking state and money fields are not touched. Avoid a write
@@ -1593,6 +1623,9 @@ export const getBookingInteractionDetails = callableHttps.onCall(
       }
       if (request.roomTitle !== roomTitle) {
         requestUpdates.roomTitle = roomTitle;
+      }
+      if (normalizeProfileGender(request.studentGender) !== studentGender) {
+        requestUpdates.studentGender = studentGender;
       }
       if (Object.keys(requestUpdates).length > 0) {
         transaction.update(requestRef, requestUpdates);
@@ -1618,6 +1651,7 @@ export const getBookingInteractionDetails = callableHttps.onCall(
         ownerId,
         studentName,
         ownerName,
+        studentGender,
         roomId,
         roomTitle,
         blockedByMe,
