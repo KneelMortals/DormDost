@@ -450,13 +450,15 @@ The staged production rollout completed on **18 November 2026 (UTC)** for
   `~/.local/share/dormdost-production-backups/private-location-rollout-2026-11-18T17-22-55-402Z`;
 - the compatibility window was opened only for the migration and was then
   closed permanently;
-- all 43 Functions are `ACTIVE` on Node.js 22 with
-  `ROOM_LOCATION_STAGE=private`;
+- all Cloud Functions are `ACTIVE` on Node.js 22 with
+  `ROOM_LOCATION_STAGE=private` (the deployment has since grown to 75
+exported functions);
 - the finalization latch is `finalized=true` and
   `allowClientExactLocationWrites=false`;
 - the complete verification scans both production rooms, verifies both private
   counterparts and reports `publicExactRemaining = 0`;
-- the tightened Firestore rules and 29 indexes are deployed, and the deployed
+- the tightened Firestore rules and indexes are deployed (29 indexes at the
+time of the rollout, 30 in `firestore.indexes.json` today), and the deployed
   Firestore and Storage rules match the tested local files;
 - the isolated production core-flow smoke test passed 25 assertions in that
   rollout, covering owner create/edit, the then-current direct photo-upload
@@ -468,6 +470,8 @@ The staged production rollout completed on **18 November 2026 (UTC)** for
   source change is not part of the completed 18 November production rollout
   and must not be inferred from the historical result above.
 
-The source diff remains local, unstaged and uncommitted. A minimum-version or
-force-update transition is still required before old clients are retired; the
-finalized switch must not be reopened to accommodate them.
+The migration source diff was committed in the releases which followed
+(1.0.11+12 is the current release line) and the production room-location stage
+remains `private`. Old clients are retired through the minimum-version /
+forced-update gate; the finalized switch must not be reopened to accommodate
+them.

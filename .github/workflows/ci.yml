@@ -90,7 +90,9 @@ jobs:
         run: npm run web:html:check
 
       - name: Build the web release
-        run: flutter build web --release
+        run: >-
+          flutter build web --release
+          --dart-define=FIREBASE_APPCHECK_RECAPTCHA_ENTERPRISE_SITE_KEY=6LdABDUuAAAAALANiAAsOKmI8DwqXO0G-LHu-4sB
 
       - name: Verify the web SEO assets
         run: npm run web:seo:check

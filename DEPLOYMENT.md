@@ -11,9 +11,9 @@ delivery.
 
 | Tool | Version | Notes |
 |------|---------|-------|
-| Flutter | 3.50.0 (Dart 3.14.0) | `flutter --version` |
+| Flutter | 3.50.2 (Dart 3.14.2) | `flutter --version` |
 | Node.js | 22 | Required by `functions/` (`"runtime": "nodejs22"` in `firebase.json`) |
-| Firebase CLI | 15.36.0 | Root `npm ci` installs the pinned local copy |
+| Firebase CLI | 15.36.x | Root `npm ci` installs the local copy (`^15.36.0` in `package.json`) |
 
 Firebase project: **`myfirstapp-fa30f52b`**
 Android app id: `1:96035616668:android:ddc59d559d0bc64b88fa59`
@@ -32,9 +32,11 @@ Firebase options.
 
 The project has separate Android, iOS and Web Firebase apps. The Web app is
 `1:96035616668:web:21b41ac4b3224e4d88fa59`; its options are selected by
-`kIsWeb` in `lib/firebase/firebase_config.dart`. Browser App Check remains
-disabled until a reCAPTCHA v3 site key is configured, but authentication and
-the normal Firebase services are ready for the published Hosting site.
+`kIsWeb` in `lib/firebase/firebase_config.dart`. Browser App Check uses the
+reCAPTCHA Enterprise provider registered for the Web app (see §6 and
+`docs/APP_CHECK_ROLLOUT.md`); enforcement stays off until the staged rollout
+reaches every supported client, while authentication and the normal Firebase
+services are ready for the published Hosting site.
 
 The Android and iOS apps are registered as `com.dormdost.dormdost`:
 `android/app/google-services.json`, `ios/Runner/GoogleService-Info.plist`,
@@ -50,9 +52,11 @@ in the repository:
 Those identifier changes are intentionally breaking for pre-rebrand builds and
 existing auth metadata. They were deployed together with 1.0.5 on 2026-12-28
 (the 1.0.5 release was published first, then Functions/rules/Hosting, then the
-forced update to 1.0.5 was activated), so 1.0.4 and older clients are rejected
-by the server gate and asked to update; existing sessions republish their
-claims or re-verify, and a pre-rebrand install is treated as a separate app.
+forced update to 1.0.5 was activated); the minimum supported version has been
+raised with each release since then (see §3.8 for the active gate), so older
+clients are rejected by the server gate and asked to update; existing sessions
+republish their claims or re-verify, and a pre-rebrand install is treated as a
+separate app.
 The previous pre-rebrand Android/iOS Firebase app registrations are now kept
 only for historical releases / legacy `stayserve.co.in` Hosting domains and
 can be deleted once those are removed.
@@ -420,11 +424,11 @@ before login:
 
 | Parameter | Example | Meaning |
 |---|---|---|
-| `min_app_version` | `1.0.4` | Plain dotted version (`x.y.z`). The update dialog appears when the installed app is older than this. |
+| `min_app_version` | `1.0.11` | Plain dotted version (`x.y.z`). The update dialog appears when the installed app is older than this. |
 | `force_update` | `true` | With `min_app_version`, turns the dialog into a non-dismissible **Update Required** gate (barrier tap and Android system back are blocked). |
-| `latest_version` | `1.0.4` | Informational latest version. |
+| `latest_version` | `1.0.11` | Informational latest version. |
 | `update_message` | `Please update…` | Text shown in the update dialog. |
-| `update_url_android` | `https://play.google.com/store/apps/details?id=com.dormdost.dormdost` | Opened by **Update Now** on Android only. Never used on iOS. |
+| `update_url_android` | `https://github.com/KneelMortals/DormDost/releases/latest` | Opened by **Update Now** on Android only. Never used on iOS. Switch to the Play Store URL once the Play listing exists. |
 | `update_url_ios` | `https://apps.apple.com/app/id…` | Opened by **Update Now** on iOS only. Never used on Android. |
 | `maintenance_mode` / `maintenance_message` | `false` / `…` | Shows the "Under Maintenance" dialog when `true`. |
 
@@ -435,13 +439,13 @@ crashing or locking users out. If `update_url_android` or `update_url_ios`
 is empty, the app shows a message naming the right store and does **not**
 open the other platform's link.
 
-**Active production setting (2026-12-30):** `min_app_version=1.0.10`,
-`latest_version=1.0.10`, `force_update=true`,
+**Active production setting (2026-12-31):** `min_app_version=1.0.11`,
+`latest_version=1.0.11`, `force_update=true`,
 `update_url_android=https://github.com/KneelMortals/DormDost/releases/latest`
 (the GitHub release page — switch it to the Play Store URL once that listing
 exists), `update_url_ios` empty until an iOS build is distributed, and
-`MIN_APP_VERSION=1.0.10` in `functions/.env`. The 1.0.10 client passes both
-gates; 1.0.9 and older clients get the forced-update dialog and their
+`MIN_APP_VERSION=1.0.11` in `functions/.env`. The 1.0.11 client passes both
+gates; 1.0.10 and older clients get the forced-update dialog and their
 callables are rejected with `failed-precondition`.
 
 **Turn a forced update on (client-side gate):**
@@ -449,7 +453,7 @@ callables are rejected with `failed-precondition`.
 1. Publish the new release first — users must have somewhere to download it.
 2. Edit Firebase Console → Remote Config (or `remoteconfig.json` and
    `firebase deploy --only remoteconfig`). Use a **plain dotted version**
-   such as `1.0.5`, not `v1.0.5` and not `1.0.5+6`.
+   such as `1.0.11`, not `v1.0.11` and not `1.0.11+12`.
 3. Set `min_app_version` to the new version, `force_update` to `true`,
    fill `update_url_android` (and `update_url_ios` once the iOS listing
    exists), and update `update_message`.
@@ -468,7 +472,7 @@ redeploy the functions:
 
 ```dotenv
 # functions/.env — only after the new version is downloadable
-MIN_APP_VERSION=1.0.5
+MIN_APP_VERSION=1.0.11
 ```
 
 Older versions — and raw callers with no version metadata — then receive
@@ -652,17 +656,19 @@ The commission invoice is written with `status: 'paid'` in the same
 transaction that activates the booking (waived bookings store
 `paymentReference: 'waived'`); a legacy pending invoice on a booking being
 paid now is upgraded to `paid` at the same time. There is no pending-invoice
-waiting period and no admin "Mark as Paid" step in the normal flow.
+waiting period in the normal flow.
 
 `adminReviewed` is the internal name of the joined-room state; the app shows
-it as **Confirmed**. There is **no admin payment verification** any more: the
-Admin → Payments verify/reject screen and the server-side approval path are
-gone. `adminReviewRequest` cannot approve an unpaid request ("Bookings are
-confirmed automatically when the platform fee is paid. No admin approval is
-needed."); it remains for declining an unpaid `ownerConfirmed` /
+it as **Confirmed**. Bookings are confirmed automatically when the platform
+fee is paid: `adminReviewRequest` cannot approve an unpaid request ("Bookings
+are confirmed automatically when the platform fee is paid. No admin approval
+is needed."); it remains for declining an unpaid `ownerConfirmed` /
 `studentConfirmed` request and for legacy acknowledgements. An
 `ownerConfirmed` / `studentConfirmed` request whose fee was already settled
-cannot be declined through it.
+cannot be declined through it. The Admin → Payments (Invoices) screen still
+lets a live administrator mark an outstanding or legacy commission invoice
+as paid (recording the payment reference/method) or cancel it; that is an
+administrative correction tool and is not part of the automatic payment flow.
 
 The Checkout result, the QR link status check, the webhook and the payment
 link reconciliation sweep all converge on the same idempotent settlement
@@ -816,12 +822,11 @@ error when something depends on a dynamic link. The Dart test
 `test/dynamic_links_test.dart` makes sure that no dynamic link comes back
 into the app.
 
-> **The setting `mobileLinksConfig.domain` cannot be written yet.** The
-> Identity Platform only accepts a domain whose DNS is verified, and the
-> records of `dormdost.com` are not added at the registrar yet (see
-> section 9). The setting is only needed for the passwordless email-link
-> sign-in, which the app does not use — the password reset works through
-> the hosted action handler.
+> **The setting `mobileLinksConfig.domain` is left unset.** It is only needed
+> for the passwordless email-link sign-in, which the app does not use — the
+> password reset works through the hosted action handler — so no Dynamic
+> Links / Action Links domain is configured (see
+> `docs/DOMAIN_AND_SEARCH_READINESS.md`).
 
 > **Should the passwordless email sign-in ever be added**, it must not use
 > Dynamic Links. The mail then carries an **Action Link** (Firebase
@@ -1363,21 +1368,13 @@ flutter build apk --debug
 
 Output: `build/app/outputs/flutter-apk/app-debug.apk`
 
-Build and publish the web client separately:
-
-```bash
-flutter build web --release
-npm run web:seo:check
-firebase deploy --only hosting --project myfirstapp-fa30f52b
-```
-
-The web build selects the registered Web Firebase app automatically. The
-canonical-domain, robots, sitemap, Search Console, and custom-domain cutover
-procedure is documented in
+Build and publish the web client separately. The web build selects the
+registered Web Firebase app automatically, and the canonical-domain, robots,
+sitemap, Search Console, and custom-domain cutover procedure is documented in
 [`docs/DOMAIN_AND_SEARCH_READINESS.md`](docs/DOMAIN_AND_SEARCH_READINESS.md).
-Do not deploy Hosting until the approved custom-domain and canonical-origin
-cutover is complete. The browser App Check provider is registered, so the web
-release build carries the reCAPTCHA Enterprise key of the project:
+The custom-domain and canonical-origin cutover is complete. The browser App
+Check provider is registered, so the web release build carries the reCAPTCHA
+Enterprise key of the project:
 
 ```bash
 flutter build web --release \
@@ -1444,16 +1441,16 @@ holds nothing else:
 ```bash
 cd build/app/outputs/flutter-apk
 rm -f ./*.sha1
-mv app-arm64-v8a-release.apk DormDost-1.0.10-arm64-v8a.apk
-mv app-armeabi-v7a-release.apk DormDost-1.0.10-armeabi-v7a.apk
-mv app-x86_64-release.apk DormDost-1.0.10-x86_64.apk
+mv app-arm64-v8a-release.apk DormDost-1.0.11-arm64-v8a.apk
+mv app-armeabi-v7a-release.apk DormDost-1.0.11-armeabi-v7a.apk
+mv app-x86_64-release.apk DormDost-1.0.11-x86_64.apk
 ```
 
 | File | Size | For |
 |---|---|---|
-| `DormDost-1.0.10-arm64-v8a.apk` | ~27.5 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
-| `DormDost-1.0.10-armeabi-v7a.apk` | ~25.9 MB | old phones (before ~2017) |
-| `DormDost-1.0.10-x86_64.apk` | ~29.0 MB | only the Android emulator on a computer with an Intel/AMD processor |
+| `DormDost-1.0.11-arm64-v8a.apk` | ~27.5 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
+| `DormDost-1.0.11-armeabi-v7a.apk` | ~25.9 MB | old phones (before ~2017) |
+| `DormDost-1.0.11-x86_64.apk` | ~29.0 MB | only the Android emulator on a computer with an Intel/AMD processor |
 
 Every one of them is below the limit of **40 MB per device**. A **universal**
 APK (one file for every processor) would be about 70 MB — it carries the
@@ -1464,7 +1461,7 @@ runs only its own part, so the space it takes on the phone is the same.
 phone: it is the file for Google Play (the Play Console splits it into the
 right file for every phone itself).
 
-The package name is `com.dormdost.dormdost`, the version is `1.0.10+11`, and
+The package name is `com.dormdost.dormdost`, the version is `1.0.11+12`, and
 the name on the home screen is **DormDost**.
 
 The application id is now `com.dormdost.dormdost`, so a phone with a
@@ -2390,14 +2387,20 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
    has a valid token. The Android release build uses Play Integrity, which
    only returns a token for an app which is installed from Google Play, so
    the switch must not be turned on before the Play rollout.
-3. **Live Razorpay credentials still have to be configured before production
-   checkout works.** `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and
-   `RAZORPAY_WEBHOOK_SECRET` must be set in `functions/.env` or Secret
-   Manager, and the webhook URL must be registered in the Razorpay Dashboard
-   with the events listed in §3.5. Without the API keys
-   `createRazorpayOrder` refuses checkout with "Online payments are not
-   available right now", while fee-waived (0 %) bookings still confirm; no
-   manual/UPI fallback exists.
+3. **Razorpay live mode is configured; a few Razorpay-side items are still
+   open.** Live `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and
+   `RAZORPAY_WEBHOOK_SECRET` are set and deployed (2026-12-29), and the
+   webhook URL is registered in the Razorpay Dashboard. Still pending on the
+   Razorpay side: the direct UPI QR Codes API (`POST /v1/payments/qr_codes`)
+   returns HTTP 500 under a Razorpay support ticket; the webhook is missing
+   `qr_code.credited` and `payment_link.paid` / `payment_link.expired` /
+   `payment_link.cancelled` (status polling and the reconcile sweep still
+   settle or close them, see §3.5); and the Smart Collect 2.0 VPA payee name
+   still shows "Shaurya Pratap Rai" instead of DormDost pending a Razorpay
+   Checkout Styling brand/entity-name change (Udyam certificate
+   `UDYAM-UP-50-0324024`). Without the API keys `createRazorpayOrder` refuses
+   checkout with "Online payments are not available right now", while
+   fee-waived (0 %) bookings still confirm; no manual/UPI fallback exists.
 4. **Razorpay webhook delivery is asynchronous.** The Checkout callback
    (`verifyRazorpayPayment`) settles the payment immediately, but if the app
    is killed before it returns, the booking waits for `razorpayWebhook`
@@ -2419,8 +2422,8 @@ The current admin of this project is **`shauryapratapraiom@gmail.com`**
    `firebase-tools` still asks for `^7.5.21`; the API which `firebase-tools`
    uses (`tar.create`) is unchanged in 8.x.
 7. **Some end-to-end paths still depend on external services.** The local
-   suite contains 715 Dart/widget tests (2026-12-26), 1282 backend callable
-   state-machine/security checks, 294 Firestore-rules assertions and 30
+   suite contains 766 Dart/widget tests (2026-12-31), 1791 backend callable
+   state-machine/security checks, 331 Firestore-rules assertions and 51
    Storage-rules assertions. The private-location operator CLI has its own
    regression suite. Against production, the deployed-rules check reports 46
    passing assertions and the isolated core-flow smoke test reports 25; both
@@ -2561,9 +2564,9 @@ sources were checked and are clean:
   hardcoded mock lists were removed in the first repair round.
 
 If demo rooms are still visible, the running app is an **old build** — install
-the freshly built APK (`build/app/outputs/flutter-apk/app-debug.apk`). The
-rooms that were shown came from the old hardcoded lists, not from the
-database.
+the freshly built signed release APK (`flutter build apk --release
+--split-per-abi`, for example `DormDost-<version>-arm64-v8a.apk`). The rooms
+that were shown came from the old hardcoded lists, not from the database.
 
 > The listings that are really in the database are visible in the student
 > search. A listing that was written without the server-owned `status` was

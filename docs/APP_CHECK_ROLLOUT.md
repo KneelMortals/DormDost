@@ -129,9 +129,10 @@ After the updated mobile app has reached the required adoption level:
 1. enable App Check enforcement for Firestore in Firebase Console;
 2. test registration, login, listing reads, the server-mediated room-photo
    callables and every other callable from real Android and iOS builds;
-3. keep browser App Check disabled until the reCAPTCHA v3 provider and site
-   key are configured. Publishing the web client does not by itself enable
-   App Check enforcement.
+3. keep browser App Check **enforcement** off. The web client already uses
+   the project's reCAPTCHA Enterprise provider (see Web configuration below),
+   but publishing the web client does not by itself enable App Check
+   enforcement.
 
 Do not enable a Firebase service in enforcement mode while a supported client
 version can still call it without an App Check token.

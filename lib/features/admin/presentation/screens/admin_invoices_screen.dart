@@ -69,55 +69,53 @@ class _AdminInvoicesTab extends ConsumerWidget {
     );
   }
 
-  void _showMarkPaidDialog(
+  Future<void> _showMarkPaidDialog(
     BuildContext context,
     WidgetRef ref,
     CommissionInvoiceModel invoice,
-  ) {
+  ) async {
     final screenContext = context;
 
-    showDialog<_InvoicePayment>(
+    final payment = await showDialog<_InvoicePayment>(
       context: context,
       builder: (dialogContext) => _MarkInvoicePaidDialog(invoice: invoice),
-    ).then((payment) async {
-      if (payment == null || !screenContext.mounted) return;
-      final error = await ref
-          .read(adminControllerProvider.notifier)
-          .markInvoicePaid(
-            invoice.invoiceId,
-            paymentReference: payment.reference.isNotEmpty
-                ? payment.reference
-                : null,
-            paymentMethod: payment.method.isNotEmpty ? payment.method : null,
-            upiTransactionId: payment.upiTransactionId.isNotEmpty
-                ? payment.upiTransactionId
-                : null,
-          );
-      if (!screenContext.mounted) return;
-      if (screenContext.showErrorIfAny(error)) return;
-      screenContext.showSuccessSnackBar('Invoice marked as paid');
-    });
+    );
+    if (payment == null || !screenContext.mounted) return;
+    final error = await ref
+        .read(adminControllerProvider.notifier)
+        .markInvoicePaid(
+          invoice.invoiceId,
+          paymentReference: payment.reference.isNotEmpty
+              ? payment.reference
+              : null,
+          paymentMethod: payment.method.isNotEmpty ? payment.method : null,
+          upiTransactionId: payment.upiTransactionId.isNotEmpty
+              ? payment.upiTransactionId
+              : null,
+        );
+    if (!screenContext.mounted) return;
+    if (screenContext.showErrorIfAny(error)) return;
+    screenContext.showSuccessSnackBar('Invoice marked as paid');
   }
 
-  void _confirmCancelInvoice(
+  Future<void> _confirmCancelInvoice(
     BuildContext context,
     WidgetRef ref,
     CommissionInvoiceModel invoice,
-  ) {
+  ) async {
     final screenContext = context;
 
-    showDialog<bool>(
+    final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => _ConfirmCancelInvoiceDialog(invoice: invoice),
-    ).then((confirmed) async {
-      if (confirmed != true || !screenContext.mounted) return;
-      final error = await ref
-          .read(adminControllerProvider.notifier)
-          .cancelInvoice(invoice.invoiceId);
-      if (!screenContext.mounted) return;
-      if (screenContext.showErrorIfAny(error)) return;
-      screenContext.showSuccessSnackBar('Invoice cancelled');
-    });
+    );
+    if (confirmed != true || !screenContext.mounted) return;
+    final error = await ref
+        .read(adminControllerProvider.notifier)
+        .cancelInvoice(invoice.invoiceId);
+    if (!screenContext.mounted) return;
+    if (screenContext.showErrorIfAny(error)) return;
+    screenContext.showSuccessSnackBar('Invoice cancelled');
   }
 }
 

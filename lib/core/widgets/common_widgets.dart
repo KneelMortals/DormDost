@@ -1,9 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../motion/index.dart';
 import '../theme/app_theme.dart';
 import '../utils/app_haptics.dart';
+import '../utils/app_logger.dart';
 import '../utils/validators.dart';
 
 class AppButton extends StatelessWidget {
@@ -195,6 +197,8 @@ class InfoDialog {
     BuildContext context, {
     required String title,
     required String message,
+    String? linkLabel,
+    String? linkUrl,
   }) {
     return showDialog<void>(
       context: context,
@@ -202,6 +206,24 @@ class InfoDialog {
         title: Text(title),
         content: SingleChildScrollView(child: Text(message)),
         actions: [
+          if (linkLabel != null && linkUrl != null)
+            TextButton.icon(
+              onPressed: () async {
+                try {
+                  await launchUrl(
+                    Uri.parse(linkUrl),
+                    mode: LaunchMode.externalApplication,
+                  );
+                } catch (error) {
+                  AppLogger.warning(
+                    'Could not open the policy link',
+                    error: error,
+                  );
+                }
+              },
+              icon: const Icon(Icons.open_in_new, size: 18),
+              label: Text(linkLabel),
+            ),
           TextButton(
             onPressed: () => Navigator.pop(dialogContext),
             child: const Text('Close'),

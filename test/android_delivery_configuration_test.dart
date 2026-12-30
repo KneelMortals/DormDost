@@ -144,5 +144,25 @@ void main() {
       );
       expect(workflow, contains('every distributable'));
     });
+
+    test('excludes app data from Android backup and device transfer', () {
+      final manifest = File(
+        'android/app/src/main/AndroidManifest.xml',
+      ).readAsStringSync();
+      expect(manifest, contains('android:allowBackup="false"'));
+      expect(
+        manifest,
+        contains('android:dataExtractionRules="@xml/data_extraction_rules"'),
+      );
+
+      final rules = File(
+        'android/app/src/main/res/xml/data_extraction_rules.xml',
+      ).readAsStringSync();
+      expect(rules, contains('<data-extraction-rules>'));
+      expect(rules, contains('<cloud-backup'));
+      expect(rules, contains('<device-transfer>'));
+      expect(rules, contains('<exclude domain="sharedpref" path="." />'));
+      expect(rules, contains('<exclude domain="database" path="." />'));
+    });
   });
 }

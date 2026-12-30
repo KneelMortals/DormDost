@@ -7,7 +7,7 @@ manage their listings, accept requests and settle the platform fee. Admins
 manage users, listings and the platform fee; payments are confirmed
 automatically by Razorpay.
 
-**Live:** [dormdost.com](https://dormdost.com) · **Latest release:** [v1.0.10](https://github.com/KneelMortals/DormDost/releases/latest) — Android App Bundle and split APKs
+**Live:** [dormdost.com](https://dormdost.com) · **Latest release:** [v1.0.11](https://github.com/KneelMortals/DormDost/releases/latest) — Android App Bundle and split APKs
 
 ---
 
@@ -57,7 +57,7 @@ npm run build                    # tsc — also runs automatically on deploy
 |------|----------------|
 | `student` | search and save rooms, contact owners, request a booking, pay the platform fee through Razorpay when they are the payer (paying confirms the booking) |
 | `owner` | list rooms, accept/reject requests, see invoices, pay the platform fee through Razorpay when they are the payer |
-| `admin` | manage users, rooms and requests, configure the platform fee and the launch areas (no manual payment verification) |
+| `admin` | manage users, rooms, requests and commission invoices (including marking an outstanding or legacy invoice paid or cancelled), configure the platform fee and the launch areas; platform-fee payments are confirmed automatically by Razorpay |
 
 A user picks `student` or `owner` during sign-up. **`admin` can never be
 self-assigned** — the sign-up function only accepts the other two, the
@@ -154,7 +154,8 @@ declined, the room is gone) is refunded automatically. A fee-waived booking
   in `functions/.env` or Secret Manager; `PLATFORM_FEE_PERCENTAGE` is the
   fallback fee when `settings/platform` has no value. Without Razorpay keys
   the server refuses checkout instead of falling back to manual UPI, and
-  there is no admin payment verification step.
+  bookings are confirmed automatically when Razorpay reports the fee paid
+  (the Admin → Payments screen only corrects outstanding or legacy invoices).
 
 ### Server-owned booking state
 
@@ -192,8 +193,9 @@ node tools/backfill_registration.mjs          # dry run
 node tools/backfill_registration.mjs --apply  # write the marker
 ```
 
-For this project the backfill has already been applied (one legacy admin
-profile; a fresh dry run reports `Already complete: 1, Legacy candidates: 0`).
+For this project the backfill has already been applied — all five production
+profiles are active and registration-complete, and a fresh dry run reports no
+legacy candidates.
 
 ---
 

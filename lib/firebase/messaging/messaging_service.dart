@@ -391,6 +391,7 @@ class PushNotificationRegistrar {
         if (!_isCurrent(uid, generation)) return;
       }
 
+      // ignore: deprecated_member_use
       final token = await _messaging.getToken();
       if (!_isCurrent(uid, generation)) return;
       if (token == null || token.isEmpty) {
@@ -450,6 +451,7 @@ class PushNotificationRegistrar {
     if (!_isCurrent(uid, generation)) return;
     if (_refreshSubscription != null) return;
 
+    // ignore: deprecated_member_use
     _refreshSubscription = _messaging.onTokenRefresh.listen((token) async {
       if (token.isEmpty) return;
       if (!_isCurrent(uid, generation)) return;

@@ -25,9 +25,10 @@ This document records the domain and search readiness work for DormDost.
 - Public pages live 2026-12-28: `/home/`, `/about/`, `/contact/`,
   `/pricing/`, `/refund-policy/`, `/sample-invoice/`, `/terms/`,
   `/privacy-policy/`, `robots.txt`, `sitemap.xml`, favicon/icons/manifest.
-  The root `/` now serves the DormDost 1.0.5 Flutter web app
-  (`version.json` 1.0.5+6; `main.dart.js` SHA-256 `221e504b…`), and the 1.0.5
-  Functions/rules/Hosting were deployed with the forced update to 1.0.5
+  The root `/` now serves the current DormDost Flutter web app (check the
+  deployed `https://dormdost.com/version.json` for the exact version and build
+  of the latest release; the forced update matches it), and Functions, rules
+  and Hosting have been deployed for that release with the forced update
   active. **Use `https://dormdost.com/home/` as the website URL** for gateway
   submissions (static public landing + compliance pages; never an app route
   such as `/#/student/home`).

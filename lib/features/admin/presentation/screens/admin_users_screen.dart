@@ -405,22 +405,25 @@ class _AdminUsersScreenState extends ConsumerState<AdminUsersScreen> {
     setState(() => _roleFilter = selected);
   }
 
-  void _showBanDialog(BuildContext context, WidgetRef ref, UserModel user) {
+  Future<void> _showBanDialog(
+    BuildContext context,
+    WidgetRef ref,
+    UserModel user,
+  ) async {
     // The context of the *screen* — the one inside the dialog builder is
     // deactivated as soon as the dialog is popped.
     final screenContext = context;
 
-    showDialog<String>(
+    final reason = await showDialog<String>(
       context: context,
       builder: (dialogContext) => _BanDialog(name: user.name),
-    ).then((reason) async {
-      if (reason == null || !screenContext.mounted) return;
-      final error = await ref
-          .read(adminControllerProvider.notifier)
-          .banUser(user.uid, reason: reason.isNotEmpty ? reason : null);
-      if (!screenContext.mounted) return;
-      screenContext.showErrorIfAny(error);
-    });
+    );
+    if (reason == null || !screenContext.mounted) return;
+    final error = await ref
+        .read(adminControllerProvider.notifier)
+        .banUser(user.uid, reason: reason.isNotEmpty ? reason : null);
+    if (!screenContext.mounted) return;
+    screenContext.showErrorIfAny(error);
   }
 
   /// Schedules the deletion of an account — with a seven day grace period.

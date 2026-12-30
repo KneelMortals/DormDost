@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:dormdost/core/constants/app_constants.dart';
 import 'package:dormdost/core/constants/enums.dart';
+import 'package:dormdost/core/widgets/common_widgets.dart';
 import 'package:dormdost/core/routing/app_router.dart';
 import 'package:dormdost/core/routing/navigation_history.dart';
 import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
@@ -569,6 +571,53 @@ void main() {
       await tester.tap(find.text('Help & Support'));
       await tester.pumpAndSettle();
       expect(find.text('Write to the DormDost team'), findsWidgets);
+    });
+
+    testWidgets('policy dialog opens the full policy on the website', (
+      tester,
+    ) async {
+      final launchedUrls = <String>[];
+      const launcherChannel = MethodChannel('plugins.flutter.io/url_launcher');
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(launcherChannel, (call) async {
+            if (call.method == 'launch') {
+              final args = call.arguments as Map<dynamic, dynamic>;
+              launchedUrls.add(args['url'] as String);
+              return true;
+            }
+            return true;
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(launcherChannel, null),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => InfoDialog.show(
+                  context,
+                  title: 'Privacy Policy',
+                  message: AppConstants.privacyPolicyText,
+                  linkLabel: 'Read full policy',
+                  linkUrl: AppConstants.privacyPolicyUrl,
+                ),
+                child: const Text('Open policy'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open policy'));
+      await tester.pumpAndSettle();
+      expect(find.text('Read full policy'), findsOneWidget);
+
+      await tester.tap(find.text('Read full policy'));
+      await tester.pumpAndSettle();
+      expect(launchedUrls, [AppConstants.privacyPolicyUrl]);
     });
   });
 }

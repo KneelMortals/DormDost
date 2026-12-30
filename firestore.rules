@@ -115,46 +115,45 @@ service cloud.firestore {
     function isLiveRegisteredAccount() {
       return request.auth != null &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
-        (
-          (
-            get(/databases/$(database)/documents/users/$(request.auth.uid))
-              .data.get('registrationCompleted', false) == true &&
-            get(/databases/$(database)/documents/users/$(request.auth.uid))
-              .data.get('isActive', false) == true
-          ) ||
-          (
-            legacyProfileIsEligible() &&
-            (
-              get(/databases/$(database)/documents/users/$(request.auth.uid))
-                .data.get('isActive', false) == true ||
-              get(/databases/$(database)/documents/users/$(request.auth.uid))
-                .data.get('isActive', null) == null
-            )
-          )
-        ) &&
-        (
-          // Administrators operate the platform and are not tenants. Their
-          // existing accounts therefore do not need a phone migration.
-          get(/databases/$(database)/documents/users/$(request.auth.uid))
-            .data.get('role', '') == 'admin' ||
-          // Students and owners may use the services only after Firebase has
-          // verified a phone number for the account. The token proves that a
-          // phone provider is present; the profile flag is the server-owned
-          // cache used by the rules. A marker-less legacy profile is allowed
-          // during the controlled migration even before that cache is filled.
-          (
-            hasVerifiedPhoneToken() &&
-            (
-              get(/databases/$(database)/documents/users/$(request.auth.uid))
-                .data.get('phoneVerified', false) == true ||
-              (
-                get(/databases/$(database)/documents/users/$(request.auth.uid))
-                  .data.get('phoneVerified', null) == null &&
-                legacyProfileIsEligible()
-              )
-            )
-          )
+        isLiveRegisteredProfile(
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data
         );
+    }
+
+    function isLiveRegisteredProfile(profile) {
+      return (
+        (
+          profile.get('registrationCompleted', false) == true &&
+          profile.get('isActive', false) == true
+        ) ||
+        (
+          legacyProfileIsEligibleWithProfile(profile) &&
+          (
+            profile.get('isActive', false) == true ||
+            profile.get('isActive', null) == null
+          )
+        )
+      ) &&
+      (
+        // Administrators operate the platform and are not tenants. Their
+        // existing accounts therefore do not need a phone migration.
+        profile.get('role', '') == 'admin' ||
+        // Students and owners may use the services only after Firebase has
+        // verified a phone number for the account. The token proves that a
+        // phone provider is present; the profile flag is the server-owned
+        // cache used by the rules. A marker-less legacy profile is allowed
+        // during the controlled migration even before that cache is filled.
+        (
+          hasVerifiedPhoneToken() &&
+          (
+            profile.get('phoneVerified', false) == true ||
+            (
+              profile.get('phoneVerified', null) == null &&
+              legacyProfileIsEligibleWithProfile(profile)
+            )
+          )
+        )
+      );
     }
 
     // The same legacy exception as [legacyProfileIsEligible], but with the
@@ -291,6 +290,38 @@ service cloud.firestore {
           request.resource.data.get('name', '').size() > 0 &&
           request.resource.data.get('name', '').size() <= 80
         );
+    }
+
+    // The remaining self-service fields are bounded as well, so a modified
+    // client cannot store a 1 MiB notification token, an unbounded list of
+    // saved rooms, an arbitrary pincode or a forged modification time.
+    function selfProfileFieldsAreValid() {
+      let changed = request.resource.data.diff(resource.data).affectedKeys();
+      return (
+        !changed.hasAny(['fcmToken']) ||
+        (
+          request.resource.data.get('fcmToken', '') is string &&
+          request.resource.data.get('fcmToken', '').size() <= 4096
+        )
+      ) &&
+      (
+        !changed.hasAny(['pincode']) ||
+        (
+          request.resource.data.get('pincode', '') is string &&
+          request.resource.data.get('pincode', '').size() <= 12
+        )
+      ) &&
+      (
+        !changed.hasAny(['savedRooms']) ||
+        (
+          request.resource.data.get('savedRooms', []) is list &&
+          request.resource.data.get('savedRooms', []).size() <= 500
+        )
+      ) &&
+      (
+        !changed.hasAny(['updatedAt']) ||
+        request.resource.data.get('updatedAt', null) == request.time
+      );
     }
 
     // A client may bootstrap a profile for itself, but it may not claim
@@ -522,7 +553,8 @@ service cloud.firestore {
         request.auth.uid == uid &&
         changesOnlyAllowedSelfFields() &&
         selfNameIsValid() &&
-        selfGenderIsValid();
+        selfGenderIsValid() &&
+        selfProfileFieldsAreValid();
 
       // Account deletion is exclusively a server operation.  The
       // deleteUserCompletely callable removes Firebase Auth and Firestore
@@ -915,8 +947,7 @@ service cloud.firestore {
     }
 
     function conversationPairIsBlocked(participantIds) {
-      return isTwoPartyParticipantList(participantIds) &&
-        pairIsBlocked(participantIds[0], participantIds[1]);
+      return pairIsBlocked(participantIds[0], participantIds[1]);
     }
 
     match /userBlocks/{blockerId}/blockedUsers/{blockedUserId} {
@@ -1039,16 +1070,43 @@ service cloud.firestore {
           isAdminSupportAdminReaderFor(resource.id, resource.data)
         );
 
-      // The support-channel markers are server-owned. They identify the
-      // trusted route which created the conversation and must never be
-      // editable by either participant.
-      function serverOwnedConversationMetadataIsUnchanged() {
-        return !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'conversationType',
-          'adminId',
-          'adminVerified',
-          'createdByServer',
-        ]);
+      // The chat preview, timestamps and unread counters are maintained by
+      // the Flutter client inside the same transaction as the message. They
+      // are bounded here so a participant cannot forge a huge or third-party
+      // preview, backdate the conversation, or write a counter for somebody
+      // outside the conversation.
+      function conversationBookkeepingIsValid(participantIds) {
+        let changed = request.resource.data.diff(resource.data).affectedKeys();
+        let unread = request.resource.data.get('unreadCount', {});
+        return (
+          !changed.hasAny(['lastMessage']) ||
+          (
+            request.resource.data.get('lastMessage', '') is string &&
+            request.resource.data.get('lastMessage', '').size() <= 1000
+          )
+        ) &&
+        (
+          !changed.hasAny(['lastMessageAt']) ||
+          request.resource.data.get('lastMessageAt', null) == request.time
+        ) &&
+        (
+          !changed.hasAny(['updatedAt']) ||
+          request.resource.data.get('updatedAt', null) == request.time
+        ) &&
+        (
+          !changed.hasAny(['unreadCount']) ||
+          (
+            unread is map &&
+            unread.keys().hasOnly(participantIds) &&
+            unread.keys().hasAll(participantIds) &&
+            unread.get(participantIds[0], 0) is int &&
+            unread.get(participantIds[0], 0) >= 0 &&
+            unread.get(participantIds[0], 0) <= 1000 &&
+            unread.get(participantIds[1], 0) is int &&
+            unread.get(participantIds[1], 0) >= 0 &&
+            unread.get(participantIds[1], 0) <= 1000
+          )
+        );
       }
 
       // Conversation creation is server-owned. The `openConversation`
@@ -1063,38 +1121,34 @@ service cloud.firestore {
       // not add a third party, re-point the conversation, change the trusted
       // admin identity or overwrite the server-owned names and room title.
       // Only the bookkeeping fields the Flutter client maintains (last
-      // message, unread counts and timestamps) may change.
+      // message, unread counts and timestamps) may change. Checking the
+      // allowed keys once makes the individual equality checks for every
+      // immutable field unnecessary and keeps this rule well below the
+      // expression-evaluation limit.
       //
       // An administrator-support channel is excluded: its bookkeeping is
       // written by the trusted support callables.
       allow update: if isLiveRegisteredAccount() &&
-        isOpaqueAdminSupportConversation(conversationId) &&
-        !isAdminSupportPrivacyMigrationInProgress(conversationId) &&
-        !isAdminSupportConversation(conversationId) &&
+        isOpaqueAdminSupportConversationData(resource.data) &&
+        !isAdminSupportPrivacyMigrationInProgressData(resource.data) &&
+        resource.data.get('conversationType', '') != 'adminSupport' &&
         resource.data.get('deletionInProgress', false) != true &&
         request.auth.uid in resource.data.get('participantIds', []) &&
-        resource.data.get('participantIds', []) ==
-          request.resource.data.get('participantIds', []) &&
-        request.resource.data.get('roomId', '') ==
-          resource.data.get('roomId', '') &&
+        isTwoPartyParticipantList(resource.data.get('participantIds', [])) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'lastMessage',
+          'lastMessageAt',
+          'updatedAt',
+          'unreadCount',
+        ]) &&
+        conversationBookkeepingIsValid(resource.data.get('participantIds', [])) &&
         (
           !request.resource.data.diff(resource.data).affectedKeys().hasAny([
             'lastMessage',
             'lastMessageAt',
           ]) ||
           !conversationPairIsBlocked(resource.data.get('participantIds', []))
-        ) &&
-        request.resource.data.get('conversationId', '') ==
-          resource.data.get('conversationId', '') &&
-        request.resource.data.get('createdAt', null) ==
-          resource.data.get('createdAt', null) &&
-        serverOwnedConversationMetadataIsUnchanged() &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'lastMessage',
-          'lastMessageAt',
-          'updatedAt',
-          'unreadCount',
-        ]);
+        );
     }
 
     // The listing/request context of a conversation is server-owned. It
@@ -1163,6 +1217,31 @@ service cloud.firestore {
         request.resource.data.get('conversationId', '') == conversationId &&
         request.resource.data.get('senderId', '') == request.auth.uid &&
         request.resource.data.get('receiverId', '') != request.auth.uid &&
+        request.resource.data.get('type', '') in ['text', 'image', 'contactShare'] &&
+        request.resource.data.get('content', null) is string &&
+        request.resource.data.get('content', '').size() <= 1000 &&
+        (
+          request.resource.data.get('type', '') != 'text' ||
+          request.resource.data.get('content', '').size() > 0
+        ) &&
+        request.resource.data.get('readAt', null) == null &&
+        (
+          request.resource.data.get('roomId', null) == null ||
+          (
+            request.resource.data.get('roomId', '') is string &&
+            request.resource.data.get('roomId', '').size() <= 128
+          )
+        ) &&
+        (
+          request.resource.data.get('imageUrl', null) == null ||
+          (
+            request.resource.data.get('type', '') == 'image' &&
+            request.resource.data.get('imageUrl', '') is string &&
+            request.resource.data.get('imageUrl', '').matches(
+              '^https://firebasestorage[.]googleapis[.]com/v0/b/myfirstapp-fa30f52b[.]firebasestorage[.]app/o/'
+            )
+          )
+        ) &&
         isTwoPartyParticipantList(
           get(/databases/$(database)/documents/conversations/$(conversationId))
             .data.get('participantIds', [])

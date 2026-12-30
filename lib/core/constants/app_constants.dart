@@ -1,6 +1,6 @@
 class AppConstants {
   static const String appName = 'DormDost';
-  static const String appVersion = '1.0.10';
+  static const String appVersion = '1.0.11';
 
   /// Public support mailbox used by the Help & Support screen and the store
   /// listings.
@@ -16,21 +16,45 @@ class AppConstants {
   /// who pays it in `settings/platform`.
   static const double platformFeePercentage = 30;
 
-  /// The privacy policy shown inside the app.
-  ///
-  /// The same wording is published on the web page of the app, so the
-  /// account holder reads one text and not two.
-  static const String privacyPolicyText =
-      'DormDost only stores the data you give us: your name, email address, '
-      'optional phone number, your listings and the requests you send. '
-      'Your data is never sold, and deleting your account removes it '
-      'permanently.';
+  /// The canonical web address of the full privacy policy.
+  static const String privacyPolicyUrl = 'https://dormdost.com/privacy-policy';
 
-  /// The terms of service shown inside the app.
+  /// The canonical web address of the full terms of service.
+  static const String termsOfServiceUrl = 'https://dormdost.com/terms';
+
+  /// A summary of the privacy policy shown inside the app.
+  ///
+  /// The complete, authoritative text is published at [privacyPolicyUrl];
+  /// the dialog offers a button which opens it.
+  static const String privacyPolicyText =
+      'DormDost collects the information you give us and the data needed to '
+      'run the service: your name, email address, optional phone number, '
+      'role, optional gender, profile photo, saved rooms, postal PIN code, '
+      'device location (used to find your area and distances to rooms), room '
+      'listings and photos, join requests, messages with room owners and '
+      'support, notifications and payment status.\n\n'
+      'Your data is never sold. It is shared only with the service providers '
+      'that run the app (Google Firebase and Razorpay), with room owners when '
+      'needed for a booking or a chat, or when required by law. You can edit '
+      'your profile or delete your account in the app; payment and '
+      'transaction records may be kept where required for legal or '
+      'operational purposes.\n\n'
+      'Read the full policy at dormdost.com/privacy-policy or contact '
+      '$supportEmail.';
+
+  /// A summary of the terms of service shown inside the app.
+  ///
+  /// The complete, authoritative text is published at
+  /// [termsOfServiceUrl]; the dialog offers a button which opens it.
   static const String termsOfServiceText =
-      'Listings must be genuine and the rent must match what you publish. '
-      'Platform fees are charged only after a student joins a room, and a '
-      'booking is confirmed once the payment has been received.';
+      'Use DormDost honestly. Listings must be genuine, and the rent and '
+      'details must match what you publish.\n\n'
+      'A join request is confirmed after the room owner accepts it and the '
+      'student pays the applicable platform fee shown in the app before '
+      'payment. Rent is settled directly between the student and the room '
+      'owner. Accounts that break these rules may be restricted or '
+      'suspended.\n\n'
+      'Read the full terms at dormdost.com/terms or contact $supportEmail.';
 
   static const int maxImageSize = 5 * 1024 * 1024; // 5MB
   static const int imageCompressionQuality = 80;

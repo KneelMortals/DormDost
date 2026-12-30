@@ -109,6 +109,8 @@ class OwnerProfileScreen extends ConsumerWidget {
                 context,
                 title: 'Privacy Policy',
                 message: AppConstants.privacyPolicyText,
+                linkLabel: 'Read full policy',
+                linkUrl: AppConstants.privacyPolicyUrl,
               ),
             ),
             _ProfileTile(
@@ -119,6 +121,8 @@ class OwnerProfileScreen extends ConsumerWidget {
                 context,
                 title: 'Terms of Service',
                 message: AppConstants.termsOfServiceText,
+                linkLabel: 'Read full terms',
+                linkUrl: AppConstants.termsOfServiceUrl,
               ),
             ),
           ]),

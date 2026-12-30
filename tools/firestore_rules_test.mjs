@@ -1144,6 +1144,55 @@ async function main() {
     true,
   );
   check(
+    'student can store a plausible notification token',
+    await update(TOKENS.student, 'users', 'student1', {
+      fcmToken: string('fcm-token-123'),
+    }),
+    true,
+  );
+  check(
+    'student cannot store an oversized notification token',
+    await update(TOKENS.student, 'users', 'student1', {
+      fcmToken: string('A'.repeat(4097)),
+    }),
+    false,
+  );
+  check(
+    'student can store a postal pincode',
+    await update(TOKENS.student, 'users', 'student1', {
+      pincode: string('560001'),
+    }),
+    true,
+  );
+  check(
+    'student cannot store an oversized pincode',
+    await update(TOKENS.student, 'users', 'student1', {
+      pincode: string('1'.repeat(13)),
+    }),
+    false,
+  );
+  check(
+    'student cannot store an unbounded saved-room list',
+    await update(TOKENS.student, 'users', 'student1', {
+      savedRooms: array(Array.from({ length: 501 }, (_, i) => 'room-' + i)),
+    }),
+    false,
+  );
+  check(
+    'student cannot backdate the profile modification time',
+    await update(TOKENS.student, 'users', 'student1', {
+      updatedAt: timestamp('2000-01-01T00:00:00.000Z'),
+    }),
+    false,
+  );
+  check(
+    'student cannot store a non-list saved-room value',
+    await update(TOKENS.student, 'users', 'student1', {
+      savedRooms: string('room1'),
+    }),
+    false,
+  );
+  check(
     'student cannot promote their own profile to admin',
     await update(TOKENS.student, 'users', 'student1', { role: string('admin') }),
     false,
@@ -2402,6 +2451,73 @@ async function main() {
     }),
     true,
   );
+  check(
+    'a message with empty text is refused',
+    await create(TOKENS.student, 'conversations/conv1/messages', 'msg-empty-text', {
+      messageId: string('msg-empty-text'),
+      conversationId: string('conv1'),
+      senderId: string('student1'),
+      receiverId: string('owner1'),
+      content: string(''),
+      type: string('text'),
+      createdAt: timestamp(),
+    }),
+    false,
+  );
+  check(
+    'a message longer than 1000 characters is refused',
+    await create(TOKENS.student, 'conversations/conv1/messages', 'msg-too-long', {
+      messageId: string('msg-too-long'),
+      conversationId: string('conv1'),
+      senderId: string('student1'),
+      receiverId: string('owner1'),
+      content: string('A'.repeat(1001)),
+      type: string('text'),
+      createdAt: timestamp(),
+    }),
+    false,
+  );
+  check(
+    'a message with an unknown type is refused',
+    await create(TOKENS.student, 'conversations/conv1/messages', 'msg-bad-type', {
+      messageId: string('msg-bad-type'),
+      conversationId: string('conv1'),
+      senderId: string('student1'),
+      receiverId: string('owner1'),
+      content: string('Hello'),
+      type: string('script'),
+      createdAt: timestamp(),
+    }),
+    false,
+  );
+  check(
+    'a message cannot point at an external image url',
+    await create(TOKENS.student, 'conversations/conv1/messages', 'msg-bad-image', {
+      messageId: string('msg-bad-image'),
+      conversationId: string('conv1'),
+      senderId: string('student1'),
+      receiverId: string('owner1'),
+      content: string(''),
+      type: string('image'),
+      imageUrl: string('https://example.com/tracker.gif'),
+      createdAt: timestamp(),
+    }),
+    false,
+  );
+  check(
+    'a client message cannot pre-set its read time',
+    await create(TOKENS.student, 'conversations/conv1/messages', 'msg-read-at', {
+      messageId: string('msg-read-at'),
+      conversationId: string('conv1'),
+      senderId: string('student1'),
+      receiverId: string('owner1'),
+      content: string('Hello'),
+      type: string('text'),
+      readAt: timestamp(),
+      createdAt: timestamp(),
+    }),
+    false,
+  );
 
   console.log('\n--- administrator support messages are callable-only ---');
   check(
@@ -2916,6 +3032,68 @@ async function main() {
     }),
     false,
   );
+
+  check(
+    'a participant can update a normal chat preview',
+    await update(TOKENS.student, 'conversations', 'conv1', {
+      lastMessage: string('Hello owner'),
+    }),
+    true,
+  );
+  check(
+    'a participant cannot forge an oversized chat preview',
+    await update(TOKENS.student, 'conversations', 'conv1', {
+      lastMessage: string('A'.repeat(1001)),
+    }),
+    false,
+  );
+  check(
+    'a participant cannot backdate the conversation preview time',
+    await update(TOKENS.student, 'conversations', 'conv1', {
+      lastMessageAt: timestamp('2000-01-01T00:00:00.000Z'),
+    }),
+    false,
+  );
+  check(
+    'a participant cannot backdate the conversation modification time',
+    await update(TOKENS.student, 'conversations', 'conv1', {
+      updatedAt: timestamp('2000-01-01T00:00:00.000Z'),
+    }),
+    false,
+  );
+  check(
+    'a participant cannot write an unread counter for a third party',
+    await update(TOKENS.student, 'conversations', 'conv1', {
+      unreadCount: map({
+        student1: integer(0),
+        owner1: integer(0),
+        someoneelse: integer(5),
+      }),
+    }),
+    false,
+  );
+  check(
+    'a participant cannot write a negative unread counter',
+    await update(TOKENS.student, 'conversations', 'conv1', {
+      unreadCount: map({ student1: integer(-1), owner1: integer(0) }),
+    }),
+    false,
+  );
+  check(
+    'a participant cannot write an unbounded unread counter',
+    await update(TOKENS.student, 'conversations', 'conv1', {
+      unreadCount: map({ student1: integer(0), owner1: integer(1001) }),
+    }),
+    false,
+  );
+  check(
+    'a participant cannot replace the unread counters with a string',
+    await update(TOKENS.student, 'conversations', 'conv1', {
+      unreadCount: string('0'),
+    }),
+    false,
+  );
+
 
   console.log('\n--- personal blocks and server-owned conversation metadata ---');
   await call('owner', 'PATCH', '/userBlocks/student1/blockedUsers/owner1', {

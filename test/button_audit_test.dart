@@ -23,6 +23,7 @@ import 'package:dormdost/features/admin/presentation/screens/admin_analytics_scr
 import 'package:dormdost/features/admin/presentation/screens/admin_dashboard_screen.dart';
 import 'package:dormdost/features/admin/presentation/screens/admin_invoices_screen.dart';
 import 'package:dormdost/features/admin/presentation/screens/admin_launch_areas_screen.dart';
+import 'package:dormdost/features/admin/presentation/screens/admin_messages_screen.dart';
 import 'package:dormdost/features/admin/presentation/screens/admin_requests_screen.dart';
 import 'package:dormdost/features/admin/presentation/screens/admin_rooms_screen.dart';
 import 'package:dormdost/features/admin/presentation/screens/admin_settings_screen.dart';
@@ -32,6 +33,7 @@ import 'package:dormdost/features/auth/presentation/providers/remote_config_prov
 import 'package:dormdost/features/auth/presentation/screens/forgot_password_screen.dart';
 import 'package:dormdost/features/auth/presentation/screens/login_screen.dart';
 import 'package:dormdost/features/auth/presentation/screens/otp_verification_screen.dart';
+import 'package:dormdost/features/auth/presentation/screens/phone_verification_screen.dart';
 import 'package:dormdost/features/auth/presentation/screens/register_screen.dart';
 import 'package:dormdost/features/auth/presentation/screens/role_selection_screen.dart';
 import 'package:dormdost/features/auth/presentation/screens/splash_screen.dart';
@@ -105,11 +107,14 @@ const List<String> kAuditRoutes = [
   '/verify-otp',
   '/phone-auth',
   '/verify-phone',
+  '/splash',
+  '/support',
   '/student/home',
   '/student/search',
   '/student/saved',
   '/student/joined-rooms',
   '/student/requests',
+  '/student/messages',
   '/student/profile',
   '/student/profile/edit',
   '/owner/dashboard',
@@ -118,6 +123,7 @@ const List<String> kAuditRoutes = [
   '/owner/rooms/edit/:roomId',
   '/owner/requests',
   '/owner/invoices',
+  '/owner/messages',
   '/owner/profile',
   '/owner/profile/edit',
   '/admin/dashboard',
@@ -128,6 +134,7 @@ const List<String> kAuditRoutes = [
   '/admin/analytics',
   '/admin/settings',
   '/admin/launch-areas',
+  '/admin/messages',
 ];
 
 /// Whether the widget is something the user can press.
@@ -707,6 +714,24 @@ void main() {
         ],
       );
     });
+
+    testWidgets('messages', (tester) async {
+      await _setSurface(tester);
+      await auditScreen(
+        tester,
+        name: 'AdminMessagesScreen',
+        build: (_) => const AdminMessagesScreen(),
+        overrides: [
+          ...commonOverrides(role: UserRole.admin, uid: 'admin-1'),
+          conversationRepositoryProvider.overrideWithValue(
+            FakeConversationRepository(),
+          ),
+          conversationsProvider.overrideWith(
+            (ref) => Stream.value([auditConversation()]),
+          ),
+        ],
+      );
+    });
   });
 
   group('owner panel — every button works', () {
@@ -1213,6 +1238,20 @@ void main() {
           identifier: 'student@example.test',
         ),
         overrides: [otpServiceProvider.overrideWithValue(FakeOtpService())],
+      );
+    });
+
+    testWidgets('the phone sign-in screen', (tester) async {
+      await _setSurface(tester);
+      await auditScreen(
+        tester,
+        name: 'PhoneVerificationScreen',
+        build: (_) =>
+            const PhoneVerificationScreen(mode: PhoneVerificationMode.signIn),
+        overrides: [
+          ...commonOverrides(),
+          authRepositoryProvider.overrideWithValue(FakeAuthRepository()),
+        ],
       );
     });
 

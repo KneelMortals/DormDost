@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:dormdost/core/constants/app_constants.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -169,5 +170,87 @@ void main() {
     final origins = (rule['origin'] as List<dynamic>).cast<String>();
 
     expect(origins, contains(origin));
+  });
+
+  test(
+    'hosting sends baseline security headers and drops source maps',
+    () async {
+      final config =
+          jsonDecode(File('firebase.json').readAsStringSync())
+              as Map<String, dynamic>;
+      final hosting = config['hosting'] as Map<String, dynamic>;
+      final ignore = (hosting['ignore'] as List<dynamic>).cast<String>();
+      expect(ignore, contains('**/*.map'));
+
+      final headers = (hosting['headers'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      final global = headers.firstWhere((entry) => entry['source'] == '**');
+      final byKey = <String, String>{
+        for (final header
+            in (global['headers'] as List<dynamic>)
+                .cast<Map<String, dynamic>>())
+          header['key'] as String: header['value'] as String,
+      };
+      expect(byKey['X-Content-Type-Options'], 'nosniff');
+      expect(byKey['X-Frame-Options'], 'DENY');
+      expect(
+        byKey['Content-Security-Policy'],
+        contains("frame-ancestors 'none'"),
+      );
+      expect(byKey['Referrer-Policy'], 'strict-origin-when-cross-origin');
+      expect(byKey['Strict-Transport-Security'], contains('max-age='));
+      expect(byKey['Permissions-Policy'], isNotEmpty);
+    },
+  );
+
+  test('the Storage CORS policy has no local development origins', () async {
+    final policy =
+        jsonDecode(File('storage.cors.json').readAsStringSync())
+            as List<dynamic>;
+    for (final rule in policy.cast<Map<String, dynamic>>()) {
+      for (final origin in (rule['origin'] as List<dynamic>).cast<String>()) {
+        expect(origin, startsWith('https://'));
+        expect(origin, isNot(contains('localhost')));
+        expect(origin, isNot(contains('127.0.0.1')));
+      }
+    }
+  });
+
+  test('the in-app policy summaries match the published policies', () async {
+    expect(
+      AppConstants.privacyPolicyUrl,
+      'https://dormdost.com/privacy-policy',
+    );
+    expect(AppConstants.termsOfServiceUrl, 'https://dormdost.com/terms');
+
+    final privacy = AppConstants.privacyPolicyText;
+    expect(privacy, contains('gender'));
+    expect(privacy, contains('PIN'));
+    expect(privacy, contains('messages'));
+    expect(privacy, contains('never sold'));
+    expect(privacy, contains('delete your account'));
+    expect(privacy, contains('Razorpay'));
+    expect(privacy, contains('dormdost.com/privacy-policy'));
+    expect(privacy, contains(AppConstants.supportEmail));
+
+    final terms = AppConstants.termsOfServiceText;
+    expect(terms, contains('platform fee'));
+    expect(terms, contains('Rent is settled directly'));
+    expect(terms, contains('dormdost.com/terms'));
+
+    final publishedPrivacy = await File(
+      'web/privacy-policy/index.html',
+    ).readAsString();
+    expect(publishedPrivacy, contains('December 30, 2026'));
+    expect(publishedPrivacy, contains('optional gender'));
+    expect(publishedPrivacy, contains('PIN code'));
+    expect(publishedPrivacy, contains('messages exchanged'));
+    expect(publishedPrivacy, contains('Razorpay'));
+    expect(publishedPrivacy, contains('retained'));
+    expect(publishedPrivacy, contains('account deletion'));
+
+    final publishedTerms = await File('web/terms/index.html').readAsString();
+    expect(publishedTerms, contains('platform fee'));
+    expect(publishedTerms, contains('Rent is settled directly'));
   });
 }
