@@ -7,7 +7,7 @@ manage their listings, accept requests and settle the platform fee. Admins
 manage users, listings and the platform fee; payments are confirmed
 automatically by Razorpay.
 
-**Live:** [dormdost.com](https://dormdost.com) · **Latest release:** [v1.0.8](https://github.com/KneelMortals/DormDost/releases/latest) — Android App Bundle and split APKs
+**Live:** [dormdost.com](https://dormdost.com) · **Latest release:** [v1.0.9](https://github.com/KneelMortals/DormDost/releases/latest) — Android App Bundle and split APKs
 
 ---
 
@@ -55,7 +55,7 @@ npm run build                    # tsc — also runs automatically on deploy
 
 | Role | What it can do |
 |------|----------------|
-| `student` | search and save rooms, contact owners, request and confirm a booking, pay the platform fee through Razorpay when they are the payer |
+| `student` | search and save rooms, contact owners, request a booking, pay the platform fee through Razorpay when they are the payer (paying confirms the booking) |
 | `owner` | list rooms, accept/reject requests, see invoices, pay the platform fee through Razorpay when they are the payer |
 | `admin` | manage users, rooms and requests, configure the platform fee and the launch areas (no manual payment verification) |
 
@@ -100,7 +100,8 @@ After that the rent is settled directly between the student and the owner.
 ```
 student requests room     → joinRequests.status = pending
 owner accepts             → joinRequests.status = ownerConfirmed
-student confirms          → joinRequests.status = studentConfirmed
+                            (the platform fee is payable now — paying IS
+                            the student's confirmation)
 payer starts payment       → createRazorpayOrder (Checkout)
                             or createRazorpayPaymentLink (QR code)
                             payments.status = pending

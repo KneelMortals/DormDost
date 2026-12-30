@@ -274,9 +274,8 @@ The platform-fee sheet offers two ways to pay, both priced by the server:
   Standard Payment Link (`paymentMode: 'payment_link'`, the `rzp.io` page)
   with the same automatic settlement. The sheet polls
   `checkRazorpayPaymentLink` every 3 seconds; requests expire after 30 minutes
-  and can be regenerated in one tap. In the current 1.0.8 client the buttons
-  read **Open page** / **Copy link**; the next app build (source on `main`)
-  shows **Open UPI app** / **Copy UPI ID** when `paymentMode` is `upi_qr`.
+  and can be regenerated in one tap. In the 1.0.9 client the buttons
+  read **Open UPI app** / **Copy UPI ID** when `paymentMode` is `upi_qr`.
 * **Razorpay Checkout** — the existing in-app / browser checkout; cancelling
   leaves the sheet open with a retry button.
 
@@ -436,13 +435,13 @@ crashing or locking users out. If `update_url_android` or `update_url_ios`
 is empty, the app shows a message naming the right store and does **not**
 open the other platform's link.
 
-**Active production setting (2026-12-29):** `min_app_version=1.0.8`,
-`latest_version=1.0.8`, `force_update=true`,
+**Active production setting (2026-12-30):** `min_app_version=1.0.9`,
+`latest_version=1.0.9`, `force_update=true`,
 `update_url_android=https://github.com/KneelMortals/DormDost/releases/latest`
 (the GitHub release page — switch it to the Play Store URL once that listing
 exists), `update_url_ios` empty until an iOS build is distributed, and
-`MIN_APP_VERSION=1.0.8` in `functions/.env`. The 1.0.8 client passes both
-gates; 1.0.7 and older clients get the forced-update dialog and their
+`MIN_APP_VERSION=1.0.9` in `functions/.env`. The 1.0.9 client passes both
+gates; 1.0.8 and older clients get the forced-update dialog and their
 callables are rejected with `failed-precondition`.
 
 **Turn a forced update on (client-side gate):**
@@ -693,10 +692,10 @@ Security properties:
   write a review. The 24-hour payment window is anchored at
   `ownerConfirmedAt` (falling back to `createdAt` for legacy documents).
 * Both the student and owner request lists, and the main screen of whichever
-  party pays (the `PaymentDueCard` on the student home and owner dashboard
-  in the next app build), surface the outstanding platform fee with a
-  one-tap payment sheet; notifications tell the payer the fee is due
-  immediately within 24 hours.
+  party pays (the `PaymentDueCard` on the student home and owner dashboard,
+  shipped in 1.0.9), surface the outstanding platform fee with a one-tap
+  payment sheet; notifications tell the payer the fee is due immediately
+  within 24 hours.
 * The **Razorpay order → request** mapping lives in the server-only
   `razorpayOrders/{orderId}` collection and the **payment link / direct UPI
   QR → request** mapping in `razorpayPaymentLinks/{linkId}` (`kind: 'qr' |`
@@ -1434,16 +1433,16 @@ holds nothing else:
 ```bash
 cd build/app/outputs/flutter-apk
 rm -f ./*.sha1
-mv app-arm64-v8a-release.apk DormDost-1.0.8-arm64-v8a.apk
-mv app-armeabi-v7a-release.apk DormDost-1.0.8-armeabi-v7a.apk
-mv app-x86_64-release.apk DormDost-1.0.8-x86_64.apk
+mv app-arm64-v8a-release.apk DormDost-1.0.9-arm64-v8a.apk
+mv app-armeabi-v7a-release.apk DormDost-1.0.9-armeabi-v7a.apk
+mv app-x86_64-release.apk DormDost-1.0.9-x86_64.apk
 ```
 
 | File | Size | For |
 |---|---|---|
-| `DormDost-1.0.8-arm64-v8a.apk` | ~27.5 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
-| `DormDost-1.0.8-armeabi-v7a.apk` | ~25.9 MB | old phones (before ~2017) |
-| `DormDost-1.0.8-x86_64.apk` | ~29.0 MB | only the Android emulator on a computer with an Intel/AMD processor |
+| `DormDost-1.0.9-arm64-v8a.apk` | ~27.5 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
+| `DormDost-1.0.9-armeabi-v7a.apk` | ~25.9 MB | old phones (before ~2017) |
+| `DormDost-1.0.9-x86_64.apk` | ~29.0 MB | only the Android emulator on a computer with an Intel/AMD processor |
 
 Every one of them is below the limit of **40 MB per device**. A **universal**
 APK (one file for every processor) would be about 70 MB — it carries the
@@ -1454,7 +1453,7 @@ runs only its own part, so the space it takes on the phone is the same.
 phone: it is the file for Google Play (the Play Console splits it into the
 right file for every phone itself).
 
-The package name is `com.dormdost.dormdost`, the version is `1.0.8+9`, and
+The package name is `com.dormdost.dormdost`, the version is `1.0.9+10`, and
 the name on the home screen is **DormDost**.
 
 The application id is now `com.dormdost.dormdost`, so a phone with a
