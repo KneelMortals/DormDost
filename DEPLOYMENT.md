@@ -1448,9 +1448,9 @@ mv app-x86_64-release.apk DormDost-1.0.11-x86_64.apk
 
 | File | Size | For |
 |---|---|---|
-| `DormDost-1.0.11-arm64-v8a.apk` | ~27.5 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
-| `DormDost-1.0.11-armeabi-v7a.apk` | ~25.9 MB | old phones (before ~2017) |
-| `DormDost-1.0.11-x86_64.apk` | ~29.0 MB | only the Android emulator on a computer with an Intel/AMD processor |
+| `DormDost-1.0.11-arm64-v8a.apk` | ~27.7 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
+| `DormDost-1.0.11-armeabi-v7a.apk` | ~26.1 MB | old phones (before ~2017) |
+| `DormDost-1.0.11-x86_64.apk` | ~29.2 MB | only the Android emulator on a computer with an Intel/AMD processor |
 
 Every one of them is below the limit of **40 MB per device**. A **universal**
 APK (one file for every processor) would be about 70 MB — it carries the
