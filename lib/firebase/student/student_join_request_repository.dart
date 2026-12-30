@@ -119,7 +119,11 @@ class StudentJoinRequestRepository {
     return JoinRequestModel.fromJson(canonical);
   }
 
-  /// Student confirms they want to join (after owner approval) - triggers payment
+  /// Legacy confirmation step kept for older app versions.
+  ///
+  /// Paying the platform fee now confirms the booking directly from
+  /// `ownerConfirmed`; new clients do not call this before paying. The
+  /// server still accepts it so 1.0.8 devices keep working.
   Future<void> studentConfirmJoin(String requestId) async {
     await _functions.callFunction(
       'confirmJoinAsStudent',

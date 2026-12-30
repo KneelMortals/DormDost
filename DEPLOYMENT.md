@@ -631,7 +631,9 @@ The full money and booking flow is:
 ```
 student requests room       → joinRequests.status = pending
 owner accepts               → joinRequests.status = ownerConfirmed
-student confirms            → joinRequests.status = studentConfirmed
+                              (the platform fee is payable now — paying IS
+                              the student's confirmation; there is no
+                              separate confirmation tap any more)
 payer starts payment        → createRazorpayOrder (Checkout)
                               or createRazorpayPaymentLink (direct UPI QR,
                               else Payment Link)
@@ -667,8 +669,11 @@ The Checkout result, the QR link status check, the webhook and the payment
 link reconciliation sweep all converge on the same idempotent settlement
 transaction. A booking is activated only when the captured payment
 is for the expected order, has the expected amount and currency (in paise),
-and the request is still `studentConfirmed`, the room still has a free slot
-and its terms still match. If any check fails after the money was captured
+and the request is still awaiting payment (`ownerConfirmed`, or the legacy
+`studentConfirmed` state written by 1.0.8 clients), the room still has a
+free slot and its terms still match. Paying from `ownerConfirmed` skips the
+old student-confirmation step; `confirmJoinAsStudent` remains callable for
+1.0.8 devices. If any check fails after the money was captured
 (another student paid first, the request was cancelled, declined or
 auto-closed, the room disappeared, the account was disabled, the terms
 changed), the payment is recorded as `refunded` and a refund is created at
@@ -681,6 +686,17 @@ Security properties:
 * The **amount** is recomputed by the server from `monthlyRentAtJoin` and the
   fee percentage snapshot — the client cannot choose what it pays. Razorpay
   orders are created with the server's own key secret.
+* The exact address (`getRoomVisitDetails`) and reviews
+  (`submitRoomReview` / `deleteRoomReview`) require a **paid, active booking**
+  (`adminReviewed`, plus legacy `admin_reviewed`) — an accepted but unpaid
+  `ownerConfirmed` / `studentConfirmed` request cannot read the address or
+  write a review. The 24-hour payment window is anchored at
+  `ownerConfirmedAt` (falling back to `createdAt` for legacy documents).
+* Both the student and owner request lists, and the main screen of whichever
+  party pays (the `PaymentDueCard` on the student home and owner dashboard
+  in the next app build), surface the outstanding platform fee with a
+  one-tap payment sheet; notifications tell the payer the fee is due
+  immediately within 24 hours.
 * The **Razorpay order → request** mapping lives in the server-only
   `razorpayOrders/{orderId}` collection and the **payment link / direct UPI
   QR → request** mapping in `razorpayPaymentLinks/{linkId}` (`kind: 'qr' |`
@@ -1293,7 +1309,7 @@ what is protected and what is not:
 | Asset | Visibility | Mechanism |
 | --- | --- | --- |
 | Room photo | Public to a holder of the URL | Per-object download token, minted by the server |
-| Exact address | Owner and the accepted student only | Server-owned `roomPrivate/{roomId}` + `getRoomVisitDetails` |
+| Exact address | Owner and the student with a paid, active booking only | Server-owned `roomPrivate/{roomId}` + `getRoomVisitDetails` |
 | Coarse locality (city/state, rounded `geoCell`) | Public in `rooms/{roomId}` | Part of the public listing |
 
 The rules which implement the policy:

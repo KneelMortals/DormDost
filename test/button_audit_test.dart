@@ -1015,11 +1015,11 @@ void main() {
         build: (_) => const RoomReviewsScreen(roomId: 'room-1'),
         overrides: [
           ...commonOverrides(),
-          // The owner accepted the request — only then the student may
-          // write a review, so the form (and its buttons) is shown.
+          // Only a paid, active booking lets the student write a review, so
+          // the form (and its buttons) is shown for an active booking.
           student.myJoinRequestsProvider.overrideWith(
             (ref) => Stream.value([
-              auditRequest(status: JoinRequestStatus.ownerConfirmed),
+              auditRequest(status: JoinRequestStatus.adminReviewed),
             ]),
           ),
           reviewRepositoryProvider.overrideWithValue(FakeReviewRepository()),

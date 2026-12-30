@@ -23,16 +23,16 @@ export const ACTIVE_BOOKING_STATUSES = [
 /**
  * The states of a join request in which the **owner has accepted** it.
  *
- * The owner accepts a request by moving it to `ownerConfirmed`. The student
- * then confirms it (`studentConfirmed`) and the verified Razorpay payment
- * activates the booking (`adminReviewed`). All three mean the same thing for
- * the two features that are built on top of that acceptance:
+ * The owner accepts a request by moving it to `ownerConfirmed`. Older app
+ * versions then asked the student for a separate confirmation tap
+ * (`studentConfirmed`); payment is now possible directly from
+ * `ownerConfirmed` because paying **is** the student's confirmation. Both
+ * states become `adminReviewed` once the platform fee is paid.
  *
- *  - the student may **review** the room, and
- *  - the student may see **where** the room is.
- *
- * The check lives here — and only here — so that the two features can never
- * drift apart.
+ * Acceptance alone does **not** unlock the exact address or reviews: an
+ * unpaid accepted request can still be cancelled or expire, so both features
+ * are gated on an active (paid) booking instead — see
+ * `ACTIVE_BOOKING_STATUSES`.
  */
 export const OWNER_ACCEPTED_STATUSES = [
   'ownerConfirmed',
@@ -190,6 +190,19 @@ export const AWAITING_PAYMENT_STATUSES = [
   'studentConfirmed',
   'student_confirmed',
 ];
+
+/**
+ * Whether the platform fee of a request is payable in the given state.
+ *
+ * The owner's acceptance (`ownerConfirmed`) is what creates the payment
+ * obligation. `studentConfirmed` is the legacy state written by older app
+ * versions that asked for a separate confirmation tap; it stays payable so
+ * those devices keep working. Every other state — pending, active, closed —
+ * is not payable.
+ */
+export function isAwaitingPaymentStatus(status: string): boolean {
+  return AWAITING_PAYMENT_STATUSES.indexOf(String(status || '').trim()) >= 0;
+}
 
 /**
  * The request states in which a booking is over for good.

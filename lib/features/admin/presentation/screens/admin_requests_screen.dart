@@ -399,10 +399,11 @@ class _AdminRequestCard extends ConsumerWidget {
         case JoinRequestStatus.ownerConfirmed:
           icon = Icons.check_circle_outline;
           color = Colors.green;
-          title = 'Owner accepted — awaiting student confirmation';
+          title = 'Owner accepted — awaiting payment';
           message =
-              'The student must confirm next. The platform fee is not payable '
-              'before that.';
+              'The platform fee is payable now. Paying it confirms the '
+              'booking directly — the student no longer has a separate '
+              'confirmation step.';
           break;
         case JoinRequestStatus.studentConfirmed:
           icon = Icons.info_outline;

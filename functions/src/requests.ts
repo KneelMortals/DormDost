@@ -908,13 +908,28 @@ export const respondToJoinRequest = callableHttps.onCall(async (data, context) =
     approve ? resolveAgreedTerms(request) : Promise.resolve(null),
   ]);
 
+  // Paying the platform fee **is** the student's confirmation now. The
+  // notification tells whichever party is due to pay that the fee is payable
+  // right away and that the request holds the room for 24 hours.
+  const monthlyRent = Number(request.monthlyRentAtJoin || 0);
+  const feeAmount = terms ? platformFeeFor(monthlyRent, terms.percentage) : 0;
+
+  const approvedStudentBody = !terms
+    ? 'The owner accepted your request. Your booking is confirmed once the ' +
+      'DormDost platform fee is paid in the app.'
+    : terms.payer === 'owner'
+      ? 'The owner accepted your request. The owner pays the DormDost platform ' +
+        'fee; your booking is confirmed as soon as that payment completes.'
+      : `The owner accepted your request. Pay the ${terms.percentage}% ` +
+        `DormDost platform fee (₹${feeAmount}) in the app within 24 hours ` +
+        'to confirm your booking.';
+
   const notifications: Promise<void>[] = [
     notify(
       request.studentId,
       approve ? 'Your request was approved' : 'Request declined',
       approve
-        ? 'The owner accepted your request. Please confirm it; the platform-fee ' +
-          'payment is collected after both parties confirm.'
+        ? approvedStudentBody
         : reason || 'The owner could not accept your request.',
       approve ? 'joinConfirmed' : 'joinRequest',
       { requestId, roomId: String(request.roomId || '') },
@@ -923,30 +938,29 @@ export const respondToJoinRequest = callableHttps.onCall(async (data, context) =
   ];
 
   // ---------------------------------------------------------------------
-  // The owner accepted the request, but the booking is not active yet. The
-  // student still has to confirm it. The owner is told that the platform fee
-  // becomes payable only after that confirmation.
+  // The owner accepted the request, so the booking is waiting for the
+  // platform fee — not for another confirmation tap from the student.
   // ---------------------------------------------------------------------
   if (approve && terms) {
     // The terms that were agreed when the request was made — the owner is
     // told the amount that will really be charged.
     const { percentage, payer } = terms;
-    const monthlyRent = Number(request.monthlyRentAtJoin || 0);
-    const feeAmount = platformFeeFor(monthlyRent, percentage);
 
     notifications.push(
       notify(
         request.ownerId,
-        'Request accepted — waiting for the student',
         payer === 'owner'
-          ? `The student wants to join your room. After the student confirms, ` +
-            `please pay the ${percentage}% DormDost platform fee ` +
-            `(₹${feeAmount}) through Razorpay checkout in the app. It is ` +
-            'charged only once — after that the rent is settled directly with ' +
-            'the student.'
-          : `The student wants to join your room. After the student confirms, ` +
-            `the ${percentage}% DormDost platform fee (₹${feeAmount}) is paid ` +
-            'by the student through Razorpay checkout in the app.',
+          ? 'Request accepted — platform fee due'
+          : 'Request accepted — waiting for payment',
+        payer === 'owner'
+          ? `The student wants to join your room. Pay the ${percentage}% ` +
+            `DormDost platform fee (₹${feeAmount}) in the app within 24 hours ` +
+            'to confirm the booking. It is charged only once — after that the ' +
+            'rent is settled directly with the student.'
+          : `The student wants to join your room. The ${percentage}% ` +
+            `DormDost platform fee (₹${feeAmount}) is paid by the student in ` +
+            'the app within 24 hours. The booking is confirmed as soon as the ' +
+            'payment completes.',
         'joinConfirmed',
         { requestId, roomId: String(request.roomId || '') },
         { notificationsEnabled },
@@ -962,8 +976,10 @@ export const respondToJoinRequest = callableHttps.onCall(async (data, context) =
 /**
  * The student confirms the booking after the owner approved it.
  *
- * The request then waits for the platform fee to be paid through Razorpay;
- * the webhook or the checkout verification activates the booking.
+ * Payment is possible directly from the owner's acceptance now, so this
+ * legacy step is kept only for older app versions which still send it. The
+ * request then waits for the platform fee to be paid through Razorpay; the
+ * webhook or the checkout verification activates the booking.
  *
  * The status change happens inside a **transaction** that re-reads the
  * request — so a cancellation that happens at the same moment cannot be
@@ -1171,11 +1187,21 @@ export const confirmJoinAsStudent = callableHttps.onCall(async (data, context) =
   const request = outcome.request;
 
   const percentage = Number(request.commissionPercentageAtJoin || 0);
+  const payer = String(request.platformFeePayer || 'student');
+  const feeAmount = platformFeeFor(
+    Number(request.monthlyRentAtJoin || 0),
+    percentage,
+  );
   await notify(
     request.ownerId,
     'Student confirmed — platform fee pending',
-    `The student confirmed the request. The booking is waiting for the ` +
-      `${percentage.toFixed(0)}% platform fee to be paid through Razorpay.`,
+    payer === 'owner'
+      ? `The student confirmed the request. Pay the ${percentage.toFixed(0)}% ` +
+        `DormDost platform fee (₹${feeAmount}) in the app within 24 hours to ` +
+        'confirm the booking.'
+      : `The student confirmed the request. The booking is confirmed once the ` +
+        `${percentage.toFixed(0)}% DormDost platform fee (₹${feeAmount}) is ` +
+        'paid by the student.',
     'joinRequest',
     { requestId, roomId: String(request.roomId || '') },
   );

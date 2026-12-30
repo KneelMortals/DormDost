@@ -7,6 +7,7 @@ import '../../../../../firebase/owner/owner_repository.dart';
 import '../../../../../models/join_request_model.dart';
 import '../../../notifications/presentation/widgets/notification_bell.dart';
 import '../../../messaging/presentation/widgets/messages_button.dart';
+import '../../../payments/presentation/widgets/payment_due_card.dart';
 import '../providers/owner_providers.dart';
 
 class OwnerDashboardScreen extends ConsumerWidget {
@@ -16,6 +17,25 @@ class OwnerDashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final stats = ref.watch(ownerStatsProvider);
     final requestsAsync = ref.watch(myJoinRequestsProvider);
+    final requests = requestsAsync.valueOrNull ?? const <JoinRequestModel>[];
+
+    // Accepted requests whose platform fee the owner has to pay. Paying is
+    // the confirmation, so the dashboard shows a one-tap payment card for
+    // the request with the earliest deadline.
+    final duePayments =
+        requests
+            .where(
+              (request) => request.isAwaitingPayment && request.isOwnerPayer,
+            )
+            .toList()
+          ..sort((a, b) {
+            final aDeadline =
+                a.paymentDeadline ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final bDeadline =
+                b.paymentDeadline ?? DateTime.fromMillisecondsSinceEpoch(0);
+            return aDeadline.compareTo(bDeadline);
+          });
+    final paymentDue = duePayments.isEmpty ? null : duePayments.first;
 
     return Scaffold(
       appBar: AppBar(
@@ -36,6 +56,17 @@ class OwnerDashboardScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
+            if (paymentDue != null) ...[
+              PaymentDueCard(
+                request: paymentDue,
+                dueRequestCount: duePayments.length,
+                ownerView: true,
+                sheetTitle: 'Pay the DormDost platform fee',
+                detailsRoute: '/owner/requests',
+                onPaymentChanged: () => ref.invalidate(myJoinRequestsProvider),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+            ],
             _buildStatsGrid(context, stats),
             const SizedBox(height: AppSpacing.lg),
             _buildQuickActions(context),
@@ -273,7 +304,9 @@ class _ActivityTile extends StatelessWidget {
       ),
       JoinRequestStatus.ownerConfirmed => (
         'Request accepted',
-        'Waiting for the student to confirm',
+        request.isOwnerPayer
+            ? 'Pay the platform fee to confirm the booking'
+            : 'Waiting for the student to pay the platform fee',
         Icons.check_circle_outline,
       ),
       JoinRequestStatus.adminReviewed => (
@@ -293,7 +326,9 @@ class _ActivityTile extends StatelessWidget {
       ),
       JoinRequestStatus.studentConfirmed => (
         'Platform fee pending',
-        'Waiting for the fee to be submitted and verified',
+        request.isOwnerPayer
+            ? 'Pay the platform fee to confirm the booking'
+            : 'Waiting for the student to pay the platform fee',
         Icons.payments_outlined,
       ),
       JoinRequestStatus.autoClosed => (

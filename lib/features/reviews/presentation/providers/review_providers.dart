@@ -28,16 +28,31 @@ final myRoomReviewProvider = Provider.autoDispose
       return ref.watch(reviewRepositoryProvider).myReviewFrom(reviews);
     });
 
-/// Whether the owner accepted the request of the current student for
-/// [roomId].
-bool ownerAcceptedRequestFor(List<JoinRequestModel> requests, String roomId) {
+/// The active (paid) booking of the current student for [roomId], if any.
+///
+/// An unpaid accepted request is not a booking yet: it can still be
+/// cancelled or expire. The exact address and reviews therefore unlock only
+/// once the platform fee is paid and the request is `adminReviewed`.
+JoinRequestModel? activeBookingRequestFor(
+  List<JoinRequestModel> requests,
+  String roomId,
+) {
   for (final request in requests) {
-    if (request.roomId == roomId && request.isOwnerAccepted) return true;
+    if (request.roomId == roomId && request.isActiveBooking) return request;
   }
-  return false;
+  return null;
+}
+
+/// Whether the current student has a paid, active booking for [roomId].
+bool hasActiveBookingFor(List<JoinRequestModel> requests, String roomId) {
+  return activeBookingRequestFor(requests, roomId) != null;
 }
 
 /// Whether the current student may review the room [roomId].
+///
+/// The server makes the same check (`ACTIVE_BOOKING_STATUSES` in
+/// `functions/src/reviews.ts`), so the app never offers a review form the
+/// server would refuse.
 bool mayReviewRoom(List<JoinRequestModel> requests, String roomId) {
-  return ownerAcceptedRequestFor(requests, roomId);
+  return activeBookingRequestFor(requests, roomId) != null;
 }

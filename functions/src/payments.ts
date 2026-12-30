@@ -28,6 +28,7 @@ import {
   canActAsRoomOwner,
   canBookAsStudent,
   hasValidBookingParties,
+  isAwaitingPaymentStatus,
   isRequestExpiredUnpaid,
   paymentIsAwaitingSettlement,
   timestampMillis,
@@ -463,14 +464,19 @@ async function inspectPayableRequest(
     return { kind: 'auto-closed', request: { ...request, requestId: input.requestId } };
   }
 
-  if (status !== 'studentConfirmed') {
+  // The owner's acceptance starts the payment obligation. Paying confirms
+  // the booking directly — `studentConfirmed` is only the legacy state that
+  // older app versions wrote after their separate confirmation tap.
+  if (!isAwaitingPaymentStatus(status)) {
     throw new functions.https.HttpsError(
       'failed-precondition',
       status === 'cancelled'
         ? 'This booking was cancelled'
         : status === 'rejected'
           ? 'This booking request was declined'
-          : 'The student has to confirm the request before you can pay',
+          : status === 'pending'
+            ? 'The owner has to approve your request before you can pay'
+            : 'This booking is not awaiting payment',
     );
   }
 
@@ -1258,7 +1264,11 @@ async function settleCapturedPayment(
         });
       }
 
-      if (requestStatus !== 'studentConfirmed') {
+      // Payment is possible from the owner's acceptance (`ownerConfirmed`)
+      // as well as from the legacy `studentConfirmed` state written by older
+      // app versions. Anything else — pending, already active, closed — is
+      // not payable and a captured payment is refunded.
+      if (!isAwaitingPaymentStatus(requestStatus)) {
         return refundResult({
           reason: 'booking_not_payable',
           requestId,
@@ -1697,9 +1707,11 @@ function checkoutSessionResponse(
  * Creates (or reuses) the Razorpay order for the platform fee of a booking.
  *
  * Only a participant of the booking may ask for it, and only while the
- * booking is waiting for the platform fee (`studentConfirmed`). The amount
- * and the payer come from the terms stored on the join request — never from
- * the client.
+ * booking is waiting for the platform fee — right after the owner accepted
+ * it (`ownerConfirmed`) or in the legacy `studentConfirmed` state. Paying is
+ * the confirmation; there is no separate student confirmation step. The
+ * amount and the payer come from the terms stored on the join request —
+ * never from the client.
  *
  * A fee-waived booking (0% commission) is activated immediately inside this
  * callable: there is no money to collect and no order to create.

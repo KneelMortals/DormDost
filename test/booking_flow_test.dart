@@ -610,10 +610,10 @@ void main() {
       find.textContaining('You then pay the 30% platform fee'),
       findsNothing,
     );
-    expect(find.text('• You confirm the request to proceed'), findsOneWidget);
+    expect(find.textContaining('You confirm the request'), findsNothing);
     expect(
       find.textContaining(
-        'The room owner then pays the 30% platform fee (₹3,000) securely through Razorpay',
+        'The room owner then pays the 30% platform fee (₹3,000) securely through Razorpay to confirm the booking',
       ),
       findsOneWidget,
     );
@@ -660,7 +660,7 @@ void main() {
     );
     expect(
       find.textContaining(
-        'Paid once by you after the owner approves and you confirm the request',
+        'Paid once by you after the owner approves your request',
       ),
       findsOneWidget,
     );

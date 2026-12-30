@@ -7,9 +7,9 @@ import * as firestore from 'firebase-admin/firestore';
 import './firebase';
 
 import {
+  ACTIVE_BOOKING_STATUSES,
   canBookAsStudent,
   displayNameOf,
-  OWNER_ACCEPTED_STATUSES,
 } from './bookingAccess';
 import { assertLiveStudent } from './accounts';
 import {
@@ -29,15 +29,20 @@ const db = firestore.getFirestore();
  *
  * ## Why this is a server call
  *
- * The student may only see where the room is **after the owner has accepted
- * their request**. Before that the student only gets the rough area (the
- * city), which is what the search shows.
+ * The student may only see where the room is **after the booking has been
+ * paid and confirmed** (`adminReviewed`). Before that — including after the
+ * owner accepted the request but before the platform fee was paid — the
+ * student only gets the rough area (the city), which is what the search
+ * shows. An unpaid accepted request is not a booking yet, so it must not
+ * hand out the exact address (the owner's accepted request alone used to
+ * release it, which made it easy to get the address and walk away without
+ * paying the platform fee).
  *
  * The exact location is stored in `roomPrivate/{roomId}`. This callable is
  * the only path which hands it to a student, and it does so only after the
- * server has verified an accepted join request. Firestore rules cannot hide
- * one field inside a document, which is why the exact address is a separate
- * document in the first place.
+ * server has verified an active, paid join request. Firestore rules cannot
+ * hide one field inside a document, which is why the exact address is a
+ * separate document in the first place.
  */
 
 /**
@@ -73,7 +78,7 @@ function fullAddress(location: {
 }
 
 /**
- * The visit details of a room — for the students the owner accepted.
+ * The visit details of a room — for students with a paid, active booking.
  */
 export const getRoomVisitDetails = callableHttps.onCall(async (data, context) => {
   if (!context.auth) {
@@ -96,28 +101,28 @@ export const getRoomVisitDetails = callableHttps.onCall(async (data, context) =>
   const privateLocationRef = db.collection('roomPrivate').doc(roomId);
   const privacyConfigRef = db.collection('system').doc('locationPrivacy');
 
-  // The accepted request, both profiles, the public listing, the private
+  // The active booking, both profiles, the public listing, the private
   // location and the durable privacy latch are all read from one transaction
-  // snapshot. A request which is cancelled, a listing which is removed, a
-  // role change or a location finalization therefore cannot race with the
-  // release of an exact address.
+  // snapshot. A cancellation, a listing which is removed, a role change or a
+  // location finalization therefore cannot race with the release of an exact
+  // address.
   const details = await db.runTransaction(async (transaction) => {
-    const acceptedQuery = db
+    const activeQuery = db
       .collection('joinRequests')
       .where('roomId', '==', roomId)
       .where('studentId', '==', uid)
-      .where('status', 'in', OWNER_ACCEPTED_STATUSES)
+      .where('status', 'in', ACTIVE_BOOKING_STATUSES)
       .limit(1);
 
     const [
       studentSnapshot,
-      acceptedSnapshot,
+      activeSnapshot,
       roomSnapshot,
       privateLocationSnapshot,
       privacyConfigSnapshot,
     ] = await Promise.all([
       transaction.get(studentRef),
-      transaction.get(acceptedQuery),
+      transaction.get(activeQuery),
       transaction.get(roomRef),
       transaction.get(privateLocationRef),
       transaction.get(privacyConfigRef),
@@ -139,17 +144,17 @@ export const getRoomVisitDetails = callableHttps.onCall(async (data, context) =>
     }
 
     // ---------------------------------------------------------------------
-    // The rule: the owner has to have accepted the request first.
+    // The rule: the booking has to be paid and active first.
     // ---------------------------------------------------------------------
-    if (acceptedSnapshot.empty) {
+    if (activeSnapshot.empty) {
       throw new functions.https.HttpsError(
         'failed-precondition',
-        'The owner has not accepted your request for this room yet',
+        'The exact address is available after your booking is paid and confirmed',
       );
     }
 
-    const acceptedDocument = acceptedSnapshot.docs[0];
-    const accepted = acceptedDocument.data() as Record<string, any>;
+    const activeDocument = activeSnapshot.docs[0];
+    const active = activeDocument.data() as Record<string, any>;
 
     if (!roomSnapshot.exists) {
       throw new functions.https.HttpsError('not-found', 'That room no longer exists');
@@ -157,13 +162,13 @@ export const getRoomVisitDetails = callableHttps.onCall(async (data, context) =>
     const room = roomSnapshot.data() as Record<string, any>;
     const ownerId = String(room.ownerId || '').trim();
 
-    // A corrupt request must not be able to point an accepted student at a
+    // A corrupt request must not be able to point an active student at a
     // different listing's private address.
-    const acceptedOwnerId = String(accepted.ownerId || '').trim();
+    const activeOwnerId = String(active.ownerId || '').trim();
     if (
       !ownerId ||
-      acceptedOwnerId !== ownerId ||
-      String(accepted.roomId || '').trim() !== roomId
+      activeOwnerId !== ownerId ||
+      String(active.roomId || '').trim() !== roomId
     ) {
       throw new functions.https.HttpsError(
         'failed-precondition',
@@ -248,7 +253,7 @@ export const getRoomVisitDetails = callableHttps.onCall(async (data, context) =>
       ...location,
       ownerId,
       ownerName,
-      requestId: acceptedDocument.id,
+      requestId: activeDocument.id,
     } satisfies VisitDetails;
   });
 

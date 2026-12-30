@@ -184,7 +184,6 @@ String notificationRouteFor({
           : '/conversations';
 
     case 'joinRequest':
-    case 'joinConfirmed':
       switch (role) {
         case UserRole.owner:
           return '/owner/requests';
@@ -193,6 +192,20 @@ String notificationRouteFor({
         case UserRole.student:
         case null:
           return '/student/requests';
+      }
+
+    case 'joinConfirmed':
+      // The owner accepted the request. Whichever party pays the platform
+      // fee sees a one-tap payment prompt on the main screen, so the
+      // notification lands there instead of in a buried request list.
+      switch (role) {
+        case UserRole.owner:
+          return '/owner/dashboard';
+        case UserRole.admin:
+          return '/admin/requests';
+        case UserRole.student:
+        case null:
+          return '/student/home';
       }
 
     case 'invoiceCreated':

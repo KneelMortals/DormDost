@@ -166,7 +166,9 @@ class _OwnerRequestsScreenState extends ConsumerState<OwnerRequestsScreen> {
       await ref.read(ownerRepositoryProvider).confirmRequest(request.requestId);
       if (!mounted) return;
       _showSnack(
-        'Request accepted — waiting for the student to confirm',
+        request.isOwnerPayer
+            ? 'Request accepted — pay the platform fee to confirm the booking'
+            : 'Request accepted — waiting for the student to pay the platform fee',
         isError: false,
       );
     } catch (e) {
@@ -535,9 +537,9 @@ class _JoinRequestCard extends ConsumerWidget {
               request.commissionPercentageAtJoin <= 0
                   ? 'No platform fee is due — tap Complete booking to activate '
                         'the room.'
-                  : 'When ready, pay it once through Razorpay Checkout. The '
-                        'booking is confirmed automatically once the payment '
-                        'is received.',
+                  : 'Pay it once through Razorpay within 24 hours of '
+                        'acceptance. The booking is confirmed automatically '
+                        'once the payment is received.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -671,17 +673,10 @@ class _JoinRequestCard extends ConsumerWidget {
         color = statusColors(context, StatusTone.warning).accent;
         title = 'Waiting for your approval';
         subtitle =
-            'Approve the request next. The student must then confirm before '
-            'the platform fee can be paid.';
+            'Approve the request next. The platform fee becomes payable as '
+            'soon as you accept, and paying it confirms the booking.';
         break;
       case JoinRequestStatus.ownerConfirmed:
-        icon = Icons.check_circle_outline;
-        color = statusColors(context, StatusTone.success).accent;
-        title = 'Owner accepted';
-        subtitle =
-            'Waiting for the student to confirm. The platform fee is not '
-            'payable until the student confirms.';
-        break;
       case JoinRequestStatus.studentConfirmed:
         if (paymentStatus == PaymentStatus.pending) {
           icon = Icons.hourglass_top;
@@ -734,18 +729,35 @@ class _JoinRequestCard extends ConsumerWidget {
               'active.';
         } else {
           icon = Icons.check_circle_outline;
-          color = statusColors(context, StatusTone.info).accent;
-          title = 'Student confirmed';
-          subtitle = request.platformFeePayer == 'owner'
-              ? request.commissionPercentageAtJoin <= 0
-                    ? 'No platform fee is due — tap Complete booking to '
-                          'activate the room.'
-                    : 'You can now pay the platform fee through Razorpay '
-                          'Checkout. The booking is confirmed automatically '
-                          'once the payment is received.'
-              : 'The student must now pay the platform fee through Razorpay. '
-                    'The booking is confirmed automatically once the payment '
-                    'is received.';
+          color = statusColors(
+            context,
+            request.isOwnerPayer ? StatusTone.warning : StatusTone.info,
+          ).accent;
+          final feeWaived = request.commissionPercentageAtJoin <= 0;
+          final feeLabel = AppFormatters.formatCurrency(
+            request.commissionAmount,
+          );
+          if (request.isOwnerPayer) {
+            title = feeWaived
+                ? 'Owner accepted — complete the booking'
+                : 'Platform fee due — confirm the booking';
+            subtitle = feeWaived
+                ? 'No platform fee is due — tap Complete booking to activate '
+                      'the room.'
+                : 'Pay the $feeLabel platform fee through Razorpay within 24 '
+                      'hours of acceptance to confirm the booking. It is '
+                      'confirmed automatically once the payment is received.';
+          } else {
+            title = feeWaived
+                ? 'Accepted — waiting for the student to complete the booking'
+                : 'Accepted — waiting for the student to pay';
+            subtitle = feeWaived
+                ? 'No platform fee is due. The booking activates once the '
+                      'student completes it.'
+                : 'The student pays the $feeLabel platform fee through '
+                      'Razorpay within 24 hours of acceptance. The booking is '
+                      'confirmed automatically once the payment is received.';
+          }
         }
         break;
       case JoinRequestStatus.adminReviewed:
@@ -847,27 +859,16 @@ class _JoinRequestCard extends ConsumerWidget {
   /// once through Razorpay — afterwards the rent goes straight from the
   /// student to the owner. Pending, failed and refunded attempts keep the
   /// action available so the owner can retry.
-  bool get _canPayFee {
-    if (request.status != JoinRequestStatus.studentConfirmed) return false;
-    if (request.platformCutTaken) return false;
-    if (request.platformFeePayer != 'owner') return false;
-    if (request.advancePaid) return false;
-    if (request.advancePaymentStatus == PaymentStatus.verified) return false;
-    return true;
-  }
+  bool get _canPayFee => request.isAwaitingPayment && request.isOwnerPayer;
 
   /// Whether the payment sheet can be opened for this request.
   ///
   /// The sheet is available on **both** sides of a payable request: the owner
   /// sees who settles the fee and how much it is, even when the student is
-  /// the one who has to pay it. It opens only after student confirmation.
-  bool get _canShowFeeDetails {
-    if (request.status != JoinRequestStatus.studentConfirmed) return false;
-    if (request.platformCutTaken) return false;
-    if (request.advancePaid) return false;
-    if (request.advancePaymentStatus == PaymentStatus.verified) return false;
-    return true;
-  }
+  /// the one who has to pay it. It opens right after the owner accepted the
+  /// request — paying is the confirmation, there is no separate student
+  /// confirmation step any more.
+  bool get _canShowFeeDetails => request.isAwaitingPayment;
 
   /// One button of the action row.
   ///

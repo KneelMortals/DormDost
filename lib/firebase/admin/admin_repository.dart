@@ -706,7 +706,6 @@ class AdminRepository {
       roomsSnap,
       requestsSnap,
       invoicesSnap,
-      pendingRequestsSnap,
       pendingInvoicesSnap,
       joinedRoomsSnap,
     ] = await Future.wait([
@@ -714,10 +713,6 @@ class AdminRepository {
       _firestore.collection('rooms').get(),
       _firestore.collection('joinRequests').get(),
       _firestore.collection('commissionInvoices').get(),
-      _firestore
-          .collection('joinRequests')
-          .where('status', isEqualTo: JoinRequestStatus.ownerConfirmed.value)
-          .get(),
       _firestore
           .collection('commissionInvoices')
           .where('status', isEqualTo: InvoiceStatus.pending.value)
@@ -727,6 +722,18 @@ class AdminRepository {
           .where('status', isEqualTo: JoinRequestStatus.adminReviewed.value)
           .get(),
     ]);
+
+    // Accepted requests whose platform fee is still outstanding. Paying the
+    // fee confirms the booking directly, so both `ownerConfirmed` and the
+    // legacy `studentConfirmed` state count.
+    final pendingConfirmations = requestsSnap.docs.where((doc) {
+      try {
+        final request = JoinRequestModel.fromJson(doc.data());
+        return request.isAwaitingPayment;
+      } catch (_) {
+        return false;
+      }
+    }).length;
 
     final users = usersSnap.docs
         .map((d) {
@@ -777,7 +784,7 @@ class AdminRepository {
       totalRooms: roomsSnap.size,
       availableRooms: availableRooms,
       joinedRooms: joinedRoomsSnap.size,
-      pendingConfirmations: pendingRequestsSnap.size,
+      pendingConfirmations: pendingConfirmations,
       pendingInvoices: pendingInvoicesSnap.size,
       totalRevenue: totalRevenue,
     );
@@ -859,9 +866,10 @@ class AdminRepository {
   /// Who settles the platform fee of a booking — `owner` or `student`.
   ///
   /// The cut is taken **once**, on the first payment of a booking through
-  /// Razorpay Checkout. When the owner pays it, the owner is notified after
-  /// the student confirms the booking. When the student pays it, the student
-  /// pays after the owner accepts and the student confirms the booking.
+  /// Razorpay Checkout. When the owner pays it, the owner is notified as
+  /// soon as they accept the booking. When the student pays it, the student
+  /// pays after the owner accepts the request. Paying the fee confirms the
+  /// booking directly.
   Future<void> setFeePayer(String payer) async {
     if (payer != 'owner' && payer != 'student') {
       throw Exception('The fee payer has to be "owner" or "student"');

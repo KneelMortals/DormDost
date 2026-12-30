@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/index.dart';
+import '../../../../../models/join_request_model.dart';
 import '../../../../../models/room_model.dart';
 import '../../../../../services/user_location_provider.dart';
 import '../../../auth/presentation/providers/auth_provider.dart';
 import '../../../notifications/presentation/widgets/notification_bell.dart';
 import '../../../messaging/presentation/widgets/messages_button.dart';
+import '../../../payments/presentation/widgets/payment_due_card.dart';
 import '../providers/student_providers.dart';
 
 class StudentHomeScreen extends ConsumerWidget {
@@ -24,11 +26,29 @@ class StudentHomeScreen extends ConsumerWidget {
         ?.profile
         ?.name;
 
+    final requests = requestsAsync.valueOrNull ?? const <JoinRequestModel>[];
+
     // The number of requests that still need something from the student.
     // A request is "open" until it was rejected or cancelled.
-    final openRequests = (requestsAsync.valueOrNull ?? const [])
-        .where((request) => !request.isClosed)
-        .length;
+    final openRequests = requests.where((request) => !request.isClosed).length;
+
+    // Accepted requests whose platform fee the student has to pay. The
+    // earliest deadline is shown on the main screen so the payment prompt
+    // cannot be missed inside the notification list.
+    final duePayments =
+        requests
+            .where(
+              (request) => request.isAwaitingPayment && !request.isOwnerPayer,
+            )
+            .toList()
+          ..sort((a, b) {
+            final aDeadline =
+                a.paymentDeadline ?? DateTime.fromMillisecondsSinceEpoch(0);
+            final bDeadline =
+                b.paymentDeadline ?? DateTime.fromMillisecondsSinceEpoch(0);
+            return aDeadline.compareTo(bDeadline);
+          });
+    final paymentDue = duePayments.isEmpty ? null : duePayments.first;
 
     return Scaffold(
       appBar: AppBar(
@@ -56,11 +76,22 @@ class StudentHomeScreen extends ConsumerWidget {
         onRefresh: () async {
           ref.invalidate(roomsSearchProvider);
           ref.invalidate(myJoinedRoomsProvider);
+          ref.invalidate(myJoinRequestsProvider);
         },
         child: ListView(
           padding: const EdgeInsets.all(AppSpacing.md),
           children: [
             _buildGreeting(context, profileName),
+            if (paymentDue != null) ...[
+              const SizedBox(height: AppSpacing.md),
+              PaymentDueCard(
+                request: paymentDue,
+                dueRequestCount: duePayments.length,
+                sheetTitle: 'Pay Platform Fee',
+                detailsRoute: '/student/requests',
+                onPaymentChanged: () => ref.invalidate(myJoinRequestsProvider),
+              ),
+            ],
             const SizedBox(height: AppSpacing.md),
             _buildSearchBar(context),
             const SizedBox(height: AppSpacing.lg),

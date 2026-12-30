@@ -33,14 +33,22 @@ void main() {
       );
     });
 
-    test('a confirmed booking asks the student for the payment', () {
+    test('an accepted booking opens the home screen with the payment card', () {
       expect(
         notificationRouteFor(
           type: 'joinConfirmed',
           data: const {'requestId': 'JRQ-1'},
           role: UserRole.student,
         ),
-        '/student/requests',
+        '/student/home',
+      );
+      expect(
+        notificationRouteFor(
+          type: 'joinConfirmed',
+          data: const {'requestId': 'JRQ-1'},
+          role: UserRole.owner,
+        ),
+        '/owner/dashboard',
       );
     });
 

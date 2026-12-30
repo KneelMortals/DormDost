@@ -140,7 +140,6 @@ class _StudentRequestsViewState extends ConsumerState<StudentRequestsView> {
                     busyAction: _busyRequestId == request.requestId
                         ? _busyAction
                         : null,
-                    onConfirm: () => _confirmRequest(request),
                     onPay: () => _startPayment(request),
                     onCancel: () => _cancelRequest(request),
                     onOpenRoom: () => context.push('/room/${request.roomId}'),
@@ -157,32 +156,6 @@ class _StudentRequestsViewState extends ConsumerState<StudentRequestsView> {
         },
       ),
     );
-  }
-
-  /// Confirms the request after the owner accepted it.
-  ///
-  /// Student confirmation and payment submission are deliberately separate:
-  /// the platform fee becomes payable only after this transition succeeds.
-  Future<void> _confirmRequest(JoinRequestModel request) async {
-    _beginBusy(request.requestId, 'confirm');
-    try {
-      await ref
-          .read(studentJoinRequestProvider)
-          .studentConfirmJoin(request.requestId);
-      if (!mounted) return;
-      ref.invalidate(myJoinRequestsProvider);
-      _showSnack(
-        request.platformFeePayer == 'owner'
-            ? 'Request confirmed — waiting for the owner to pay the platform fee'
-            : 'Request confirmed — complete the platform fee payment to confirm your booking',
-        isError: false,
-      );
-    } catch (e) {
-      if (!mounted) return;
-      _showSnack(readableAuthError(e), isError: true);
-    } finally {
-      _endBusy();
-    }
   }
 
   Future<void> _startPayment(JoinRequestModel request) async {
@@ -361,7 +334,6 @@ class _StudentRequestCard extends ConsumerWidget {
   final JoinRequestModel request;
   final bool isBusy;
   final String? busyAction;
-  final VoidCallback onConfirm;
   final VoidCallback onPay;
   final VoidCallback onCancel;
   final VoidCallback onOpenRoom;
@@ -374,7 +346,6 @@ class _StudentRequestCard extends ConsumerWidget {
     required this.request,
     required this.isBusy,
     this.busyAction,
-    required this.onConfirm,
     required this.onPay,
     required this.onCancel,
     required this.onOpenRoom,
@@ -424,8 +395,8 @@ class _StudentRequestCard extends ConsumerWidget {
     final canPay = _canPay;
 
     // When the room owner settles the platform fee, the student does not
-    // pay anything to the platform — they only confirm the booking.
-    final ownerPaysFee = request.platformFeePayer == 'owner';
+    // pay anything to the platform.
+    final ownerPaysFee = request.isOwnerPayer;
 
     return AppCard(
       margin: EdgeInsets.zero,
@@ -581,19 +552,16 @@ class _StudentRequestCard extends ConsumerWidget {
                   ButtonType.danger,
                   action: 'block',
                 ),
-              // Once the owner accepted the request the student knows where
-              // the room is and may review it.
-              if (request.isOwnerAccepted) ...[
+              // The exact address and reviews unlock only once the booking
+              // is paid and active. An accepted but unpaid request can still
+              // be cancelled or expire, so it must not hand out the address.
+              if (request.isActiveBooking) ...[
                 _actionButton('Visit room', onVisit, ButtonType.primary),
                 _actionButton('Write a review', onReview, ButtonType.secondary),
               ],
-              if (request.status == JoinRequestStatus.ownerConfirmed)
-                _actionButton(
-                  'Confirm Request',
-                  isBusy || progressionBlocked ? null : onConfirm,
-                  ButtonType.primary,
-                  action: 'confirm',
-                ),
+              // Paying the platform fee is the student's confirmation, so
+              // the payment action is available right after the owner
+              // accepted the request — no separate confirmation step.
               if (canPay)
                 _actionButton(
                   request.commissionPercentageAtJoin <= 0
@@ -654,22 +622,33 @@ class _StudentRequestCard extends ConsumerWidget {
     );
   }
 
-  /// The fee can be paid only after the owner and the student have both
-  /// confirmed, and only when the student is the payer.
+  /// The fee can be paid once the owner accepted the request, and only
+  /// when the student is the payer.
   ///
-  /// Pending, failed and refunded attempts keep the payment action available:
-  /// the server reuses the pending order or creates a fresh one for retry.
-  bool get _canPay {
-    if (request.status != JoinRequestStatus.studentConfirmed) return false;
-    if (request.platformFeePayer == 'owner') return false;
-    if (request.advancePaid) return false;
-    if (request.platformCutTaken) return false;
-    if (request.advancePaymentStatus == PaymentStatus.verified) return false;
-    return true;
-  }
+  /// Paying confirms the booking directly — there is no separate student
+  /// confirmation step any more. The legacy `studentConfirmed` state stays
+  /// payable for older app versions. Pending, failed and refunded attempts
+  /// keep the payment action available: the server reuses the pending order
+  /// or creates a fresh one for retry.
+  bool get _canPay => request.isAwaitingPayment && !request.isOwnerPayer;
 
   Color _statusColor(BuildContext context, JoinRequestStatus status) =>
       statusColors(context, joinRequestTone(status)).onAccent;
+}
+
+/// A short sentence about the 24-hour payment window for the banner.
+String _paymentDeadlineHint(JoinRequestModel request) {
+  final deadline = request.paymentDeadline;
+  if (deadline == null) return '';
+  final remaining = deadline.difference(DateTime.now());
+  if (remaining.isNegative) {
+    return ' The 24-hour payment window has ended and the request may be '
+        'closed automatically.';
+  }
+  final hours = remaining.inHours;
+  final minutes = remaining.inMinutes % 60;
+  final left = hours > 0 ? '${hours}h ${minutes}m' : '${remaining.inMinutes}m';
+  return ' Time left: $left.';
 }
 
 /// Explains where the payment stands.
@@ -823,35 +802,25 @@ class _PaymentStatusBanner extends StatelessWidget {
       );
     }
 
-    if (request.status == JoinRequestStatus.ownerConfirmed) {
+    if (request.status == JoinRequestStatus.ownerConfirmed ||
+        request.status == JoinRequestStatus.studentConfirmed) {
+      final ownerPays = request.isOwnerPayer;
+      final feeWaived = request.commissionPercentageAtJoin <= 0;
       return _banner(
         context,
         icon: Icons.check_circle_outline,
-        color: Colors.green,
-        title: 'Owner accepted — your confirmation is required',
+        color: ownerPays ? Colors.blue : Colors.green,
+        title: request.status == JoinRequestStatus.ownerConfirmed
+            ? ownerPays
+                  ? 'Owner accepted — waiting for the owner to pay'
+                  : 'Owner accepted — payment required'
+            : 'Student confirmed — payment required',
         subtitle:
-            'The owner accepted your request. Confirm your request next. The '
-            'platform fee becomes payable only after your confirmation.',
-      );
-    }
-
-    if (request.status == JoinRequestStatus.studentConfirmed) {
-      return _banner(
-        context,
-        icon: Icons.check_circle_outline,
-        color: Colors.blue,
-        title: 'Student confirmed — payment required',
-        subtitle: request.platformFeePayer == 'owner'
-            ? 'The room owner must now pay the platform fee through Razorpay. '
-                  'The booking is confirmed automatically once the payment is '
-                  'received.'
-            : request.commissionPercentageAtJoin <= 0
-            ? 'No platform fee is due for this booking. Tap Complete booking '
-                  'to activate the room.'
-            : 'Pay the '
-                  '${AppFormatters.formatCurrency(request.commissionAmount)} '
-                  'platform fee through Razorpay. The booking is confirmed '
-                  'automatically once the payment is received.',
+            '${ownerPays
+                ? 'The room owner pays the platform fee. The booking is confirmed automatically once the payment is received.'
+                : feeWaived
+                ? 'No platform fee is due for this booking. Tap Complete booking to activate the room.'
+                : 'Pay the ${AppFormatters.formatCurrency(request.commissionAmount)} platform fee through Razorpay to confirm your booking. The booking is confirmed automatically once the payment is received.'}${_paymentDeadlineHint(request)}',
       );
     }
 

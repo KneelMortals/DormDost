@@ -8,7 +8,7 @@ import * as crypto from 'crypto';
 import './firebase';
 
 import {
-  OWNER_ACCEPTED_STATUSES,
+  ACTIVE_BOOKING_STATUSES,
   canActAsRoomOwner,
   canBookAsStudent,
 } from './bookingAccess';
@@ -24,14 +24,16 @@ const db = firestore.getFirestore();
 /**
  * Reviews.
  *
- * A student may review a room — but **only** when the owner has accepted
- * their booking request. Without that rule anybody could write a review for
- * a room they never even visited, and a room owner could be buried under
- * made-up reviews of people who never applied.
+ * A student may review a room — but **only** when they have a paid, active
+ * booking for it. An unpaid accepted request is not a booking yet: it can
+ * still be cancelled or expire without the platform fee ever being paid, so
+ * it must not unlock reviews. Without that rule anybody could write a review
+ * for a room they never actually booked, and a room owner could be buried
+ * under made-up reviews of people who never paid.
  *
  * The check is made **on the server**: the client sends the room and the
  * rating, and the server looks the booking request up itself. A modified
- * client therefore cannot review a room it was never accepted for.
+ * client therefore cannot review a room it never booked.
  *
  * The reviews themselves are written by the server too, so the room id, the
  * owner and the student cannot be forged.
@@ -506,7 +508,7 @@ export const submitRoomReview = callableHttps.onCall(async (data, context) => {
   const reviewId = reviewIdFor(roomId, uid);
   const reviewRef = db.collection('roomReviews').doc(reviewId);
 
-  // The live student profile, the room, the accepted request and the
+  // The live student profile, the room, the active booking and the
   // existing review are read in the same transaction as the write. A
   // cancellation or an account-deletion fence which commits first therefore
   // cannot be raced by a late review.
@@ -543,18 +545,18 @@ export const submitRoomReview = callableHttps.onCall(async (data, context) => {
       roomSnapshot.get('listingGeneration') || '',
     ).trim();
 
-    const acceptedSnapshot = await transaction.get(
+    const activeBookingSnapshot = await transaction.get(
       db
         .collection('joinRequests')
         .where('roomId', '==', roomId)
         .where('studentId', '==', uid)
-        .where('status', 'in', OWNER_ACCEPTED_STATUSES)
+        .where('status', 'in', ACTIVE_BOOKING_STATUSES)
         .limit(1),
     );
-    if (acceptedSnapshot.empty) {
+    if (activeBookingSnapshot.empty) {
       throw new functions.https.HttpsError(
         'failed-precondition',
-        'You can only review a room after the owner accepts your request',
+        'You can only review a room after your booking is paid and confirmed',
       );
     }
 
@@ -695,18 +697,18 @@ export const deleteRoomReview = callableHttps.onCall(async (data, context) => {
       );
     }
 
-    const acceptedSnapshot = await transaction.get(
+    const activeBookingSnapshot = await transaction.get(
       db
         .collection('joinRequests')
         .where('roomId', '==', roomId)
         .where('studentId', '==', uid)
-        .where('status', 'in', OWNER_ACCEPTED_STATUSES)
+        .where('status', 'in', ACTIVE_BOOKING_STATUSES)
         .limit(1),
     );
-    if (acceptedSnapshot.empty) {
+    if (activeBookingSnapshot.empty) {
       throw new functions.https.HttpsError(
         'failed-precondition',
-        'You can only change a review while your request for the room is accepted',
+        'You can only change a review while your booking for the room is active',
       );
     }
 

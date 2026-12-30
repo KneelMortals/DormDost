@@ -182,11 +182,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
   /// Who settles the platform fee.
   ///
   /// The cut is taken **once**, on the first payment of a booking. When the
-  /// owner pays it, the owner is notified after the student confirms the
-  /// booking and pays the fee through Razorpay Checkout. When the student
-  /// pays it, the student pays after the owner accepts and the student
-  /// confirms the booking. The booking is confirmed automatically once
-  /// Razorpay captures the payment.
+  /// owner pays it, the owner is notified as soon as they accept a booking
+  /// and pays the fee through Razorpay. When the student pays it, the
+  /// student pays after the owner accepts the request. Paying confirms the
+  /// booking automatically once Razorpay captures the payment.
   Widget _buildFeePayerSection(
     BuildContext context,
     WidgetRef ref,
@@ -256,14 +255,14 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             const SizedBox(height: AppSpacing.sm),
             Text(
               payer == 'owner'
-                  ? 'The room owner is notified when the student confirms a '
+                  ? 'The room owner is notified as soon as they accept a '
                         'booking and pays the fee securely through Razorpay '
                         'Checkout. The booking is confirmed automatically once '
                         'the payment is received.'
-                  : 'After the owner accepts and the student confirms the '
-                        'booking, the student pays the fee securely through '
-                        'Razorpay Checkout. The booking is confirmed '
-                        'automatically once the payment is received.',
+                  : 'After the owner accepts a booking, the student pays the '
+                        'fee securely through Razorpay Checkout. The booking '
+                        'is confirmed automatically once the payment is '
+                        'received.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),

@@ -177,16 +177,18 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
     final distanceKm = roomDistanceFromUser(room, location);
 
     // -------------------------------------------------------------------
-    // The owner may have accepted the request of this student.
+    // The student has a paid, active booking for this room.
     //
-    // That is the moment the student gets the location of the room: before
-    // it they only see the rough area (the city), after it they can see
-    // where the room is and how to get there.
+    // That is the moment the student gets the exact address of the room:
+    // before it — including after the owner accepted the request but before
+    // the platform fee was paid — they only see the rough area (the city).
+    // An unpaid accepted request could still be cancelled or expire, so it
+    // must not hand out the address.
     // -------------------------------------------------------------------
     final requests =
         ref.watch(myJoinRequestsProvider).valueOrNull ??
         const <JoinRequestModel>[];
-    final isAccepted = ownerAcceptedRequestFor(requests, room.roomId);
+    final hasActiveBooking = hasActiveBookingFor(requests, room.roomId);
 
     // -------------------------------------------------------------------
     // The request of this student for this room.
@@ -215,7 +217,7 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  _buildRoomInfo(context, room, distanceKm, isAccepted),
+                  _buildRoomInfo(context, room, distanceKm, hasActiveBooking),
                   const SizedBox(height: AppSpacing.lg),
                   _buildReviews(context, room),
                   const SizedBox(height: AppSpacing.lg),
@@ -239,7 +241,7 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
                     currentUserRole,
                     contactAsync,
                     isAvailable,
-                    isAccepted,
+                    hasActiveBooking,
                     activeRequest,
                     sentRequestWasClosed,
                   ),
@@ -458,7 +460,7 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
     BuildContext context,
     RoomModel room,
     double? distanceKm,
-    bool isAccepted,
+    bool hasActiveBooking,
   ) {
     final theme = Theme.of(context);
     return Column(
@@ -499,13 +501,14 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
           ],
         ),
         // -------------------------------------------------------------------
-        // The full address is only shown once the owner accepted the request.
+        // The full address is only shown once the booking is paid and active.
         //
-        // Before that the student only gets the rough area — the address is
-        // what the student needs to actually **visit** the room, and that is
-        // only fair once the owner agreed to the booking.
+        // Before that — including after the owner accepted the request but
+        // before the platform fee was paid — the student only gets the rough
+        // area. The exact address is what the owner accepted the booking for,
+        // and an unpaid request is not a booking yet.
         // -------------------------------------------------------------------
-        if (isAccepted) ...[
+        if (hasActiveBooking) ...[
           const SizedBox(height: AppSpacing.xs),
           Text(
             'The exact address is available from Visit details.',
@@ -517,7 +520,7 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
         ] else ...[
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'The exact address is shown once the owner accepts your request.',
+            'The exact address is shown once your booking is paid and confirmed.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               fontStyle: FontStyle.italic,
@@ -838,7 +841,7 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
     UserRole? currentUserRole,
     AsyncValue<RoomContactDetails>? contactAsync,
     bool isAvailable,
-    bool isAccepted,
+    bool hasActiveBooking,
     JoinRequestModel? activeRequest,
     bool sentRequestWasClosed,
   ) {
@@ -1017,9 +1020,9 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
             ),
             const SizedBox(height: AppSpacing.sm),
           ],
-          // The owner accepted the request — the student may now see where
+          // The booking is paid and active — the student may now see where
           // the room is and get there.
-          if (isAccepted) ...[
+          if (hasActiveBooking) ...[
             AppButton(
               label: 'Visit the room',
               icon: const Icon(Icons.location_on_outlined),
@@ -1320,8 +1323,8 @@ class _BookingDialogState extends ConsumerState<_BookingDialog> {
               const SizedBox(height: AppSpacing.xs),
               Text(
                 ownerPaysFee
-                    ? 'Paid once by the room owner after you confirm the booking — nothing is charged now.'
-                    : 'Paid once by you after the owner approves and you confirm the request — nothing is charged now.',
+                    ? 'Paid once by the room owner after the owner approves your request — nothing is charged now.'
+                    : 'Paid once by you after the owner approves your request — nothing is charged now.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -1360,15 +1363,11 @@ class _BookingDialogState extends ConsumerState<_BookingDialog> {
                       style: theme.textTheme.bodySmall,
                     ),
                     Text(
-                      '• You confirm the request to proceed',
-                      style: theme.textTheme.bodySmall,
-                    ),
-                    Text(
                       ownerPaysFee
                           ? '• The room owner then pays the ${feePercentage.toStringAsFixed(0)}% platform fee '
-                                '(${AppFormatters.formatCurrency(platformFee)}) securely through Razorpay'
+                                '(${AppFormatters.formatCurrency(platformFee)}) securely through Razorpay to confirm the booking'
                           : '• You then pay the ${feePercentage.toStringAsFixed(0)}% platform fee '
-                                '(${AppFormatters.formatCurrency(platformFee)}) securely through Razorpay',
+                                '(${AppFormatters.formatCurrency(platformFee)}) securely through Razorpay to confirm the booking',
                       style: theme.textTheme.bodySmall,
                     ),
                     Text(

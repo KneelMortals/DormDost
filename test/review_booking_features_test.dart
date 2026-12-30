@@ -123,26 +123,102 @@ void main() {
       expect(mayReviewRoom(requests, 'RM-1'), isFalse);
     });
 
-    test('a student with an accepted request may review', () {
+    test('an accepted but unpaid request may not review yet', () {
+      // The acceptance alone is not a booking: the exact address and the
+      // review form unlock only once the platform fee was paid.
       final requests = [
         request(status: JoinRequestStatus.pending),
         request(requestId: 'JRQ-2', status: JoinRequestStatus.ownerConfirmed),
+        request(requestId: 'JRQ-3', status: JoinRequestStatus.studentConfirmed),
+      ];
+
+      expect(mayReviewRoom(requests, 'RM-1'), isFalse);
+      expect(hasActiveBookingFor(requests, 'RM-1'), isFalse);
+    });
+
+    test('a student with a paid, active booking may review', () {
+      final requests = [
+        request(status: JoinRequestStatus.pending),
+        request(requestId: 'JRQ-2', status: JoinRequestStatus.adminReviewed),
       ];
 
       expect(mayReviewRoom(requests, 'RM-1'), isTrue);
+      expect(activeBookingRequestFor(requests, 'RM-1')?.requestId, 'JRQ-2');
     });
 
-    test('the acceptance of another room does not help', () {
+    test('the active booking of another room does not help', () {
       final requests = [
         request(
           requestId: 'JRQ-2',
           roomId: 'RM-2',
-          status: JoinRequestStatus.ownerConfirmed,
+          status: JoinRequestStatus.adminReviewed,
         ),
       ];
 
       expect(mayReviewRoom(requests, 'RM-1'), isFalse);
-      expect(ownerAcceptedRequestFor(requests, 'RM-2'), isTrue);
+      expect(hasActiveBookingFor(requests, 'RM-2'), isTrue);
+      expect(activeBookingRequestFor(requests, 'RM-2')?.requestId, 'JRQ-2');
+    });
+
+    test(
+      'an accepted and an active request use the same flags as the server',
+      () {
+        final accepted = request(status: JoinRequestStatus.ownerConfirmed);
+        expect(accepted.isAwaitingPayment, isTrue);
+        expect(accepted.isActiveBooking, isFalse);
+        expect(accepted.isPaymentSettled, isFalse);
+
+        final active = request(status: JoinRequestStatus.adminReviewed);
+        expect(active.isAwaitingPayment, isFalse);
+        expect(active.isActiveBooking, isTrue);
+
+        final paid = request(
+          status: JoinRequestStatus.ownerConfirmed,
+          advancePaid: true,
+        );
+        expect(paid.isAwaitingPayment, isFalse);
+      },
+    );
+
+    test('the payment window runs 24 hours from the owner acceptance', () {
+      final acceptedAt = DateTime(2026, 11, 14, 10);
+      final model = JoinRequestModel(
+        requestId: 'JRQ-1',
+        roomId: 'RM-1',
+        studentId: 'student-1',
+        ownerId: 'owner-1',
+        status: JoinRequestStatus.ownerConfirmed,
+        createdAt: DateTime(2026, 11, 13, 10),
+        ownerConfirmedAt: acceptedAt,
+        updatedAt: acceptedAt,
+        monthlyRentAtJoin: 10000,
+        commissionPercentageAtJoin: 30,
+        platformFeePayer: 'student',
+      );
+
+      expect(model.paymentDeadline, DateTime(2026, 11, 15, 10));
+      expect(model.isPaymentOverdue(DateTime(2026, 11, 15, 9, 59)), isFalse);
+      expect(model.isPaymentOverdue(DateTime(2026, 11, 15, 10)), isTrue);
+      expect(model.isOwnerPayer, isFalse);
+    });
+
+    test('a legacy accepted request falls back to its creation time', () {
+      final model = JoinRequestModel(
+        requestId: 'JRQ-1',
+        roomId: 'RM-1',
+        studentId: 'student-1',
+        ownerId: 'owner-1',
+        status: JoinRequestStatus.studentConfirmed,
+        createdAt: DateTime(2026, 11, 13, 10),
+        updatedAt: DateTime(2026, 11, 13, 10),
+        monthlyRentAtJoin: 10000,
+        commissionPercentageAtJoin: 30,
+        platformFeePayer: 'owner',
+      );
+
+      expect(model.paymentDeadline, DateTime(2026, 11, 14, 10));
+      expect(model.isOwnerPayer, isTrue);
+      expect(model.isAwaitingPayment, isTrue);
     });
 
     test('a student without any request may not review', () {

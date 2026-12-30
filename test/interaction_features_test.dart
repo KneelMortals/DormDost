@@ -793,7 +793,10 @@ void main() {
     testWidgets('an unavailable student interaction fails closed', (
       tester,
     ) async {
-      final request = _request(status: JoinRequestStatus.ownerConfirmed);
+      final request = _request(
+        status: JoinRequestStatus.ownerConfirmed,
+        platformFeePayer: 'student',
+      );
 
       await tester.pumpWidget(
         ProviderScope(
@@ -823,7 +826,7 @@ void main() {
       expect(
         tester
             .widget<AppButton>(
-              find.widgetWithText(AppButton, 'Confirm Request'),
+              find.widgetWithText(AppButton, 'Pay Platform Fee'),
             )
             .onPressed,
         isNull,
@@ -850,7 +853,10 @@ void main() {
             ),
             student.myJoinRequestsProvider.overrideWith(
               (ref) => Stream.value([
-                _request(status: JoinRequestStatus.ownerConfirmed),
+                _request(
+                  status: JoinRequestStatus.ownerConfirmed,
+                  platformFeePayer: 'student',
+                ),
               ]),
             ),
             bookingInteractionDetailsProvider.overrideWith((ref, requestId) {
@@ -880,7 +886,7 @@ void main() {
       expect(
         tester
             .widget<AppButton>(
-              find.widgetWithText(AppButton, 'Confirm Request'),
+              find.widgetWithText(AppButton, 'Pay Platform Fee'),
             )
             .onPressed,
         isNotNull,
@@ -897,7 +903,7 @@ void main() {
       expect(
         tester
             .widget<AppButton>(
-              find.widgetWithText(AppButton, 'Confirm Request'),
+              find.widgetWithText(AppButton, 'Pay Platform Fee'),
             )
             .onPressed,
         isNull,
@@ -925,7 +931,7 @@ void main() {
       expect(
         tester
             .widget<AppButton>(
-              find.widgetWithText(AppButton, 'Confirm Request'),
+              find.widgetWithText(AppButton, 'Pay Platform Fee'),
             )
             .onPressed,
         isNotNull,

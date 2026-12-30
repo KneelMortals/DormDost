@@ -13,10 +13,11 @@ import '../providers/review_providers.dart';
 ///
 /// ## Who may write a review?
 ///
-/// Only the students whose booking request the **owner accepted**. The
-/// button is shown to exactly those students, and the server makes the very
-/// same check — a modified client cannot review a room it was never
-/// accepted for.
+/// Only students with a **paid, active booking** for the room. An unpaid
+/// request — even one the owner accepted — is not a booking yet and cannot
+/// be reviewed. The button is shown to exactly those students, and the
+/// server makes the very same check — a modified client cannot review a
+/// room it never booked.
 class RoomReviewsScreen extends ConsumerStatefulWidget {
   final String roomId;
 
@@ -64,9 +65,7 @@ class _RoomReviewsScreenState extends ConsumerState<RoomReviewsScreen> {
       context.showSuccessSnackBar('The review was deleted.');
     } catch (error) {
       if (!mounted) return;
-      context.showErrorSnackBar(
-        readableAuthError(error),
-      );
+      context.showErrorSnackBar(readableAuthError(error));
     } finally {
       if (mounted) setState(() => _deletingReviewId = null);
     }
@@ -255,7 +254,7 @@ class _ReviewHintCard extends StatelessWidget {
           const SizedBox(width: AppSpacing.md),
           Expanded(
             child: Text(
-              'You can review this room once the owner accepts your request.',
+              'You can review this room once your booking is paid and confirmed.',
               style: theme.textTheme.bodyMedium,
             ),
           ),

@@ -1346,17 +1346,11 @@ class OwnerRepository {
     final pending = requests
         .where((r) => r.status == JoinRequestStatus.pending)
         .length;
-    // A payment may only be submitted after the student has confirmed the
-    // owner's acceptance. `ownerConfirmed` is still waiting for the student,
-    // so it is not an outstanding platform-fee payment.
-    final approved = requests
-        .where(
-          (r) =>
-              r.status == JoinRequestStatus.studentConfirmed &&
-              !r.advancePaid &&
-              r.advancePaymentStatus != PaymentStatus.submitted,
-        )
-        .length;
+    // The owner's acceptance creates the platform-fee obligation. Paying
+    // confirms the booking directly, so every accepted request whose fee is
+    // still outstanding counts — whether it is `ownerConfirmed` or the
+    // legacy `studentConfirmed` state written by older app versions.
+    final approved = requests.where((r) => r.isAwaitingPayment).length;
     final revenue = invoices
         .where((i) => i.status == InvoiceStatus.paid)
         .fold<double>(0, (total, invoice) => total + invoice.commissionAmount);

@@ -3489,7 +3489,7 @@ async function testPrivateLocationWriteIsOwnerOnlyAndAtomic() {
 }
 
 async function testVisitDetailsUseThePrivateLocation() {
-  section('visit details use the private location for an accepted student');
+  section('visit details use the private location only for a paid, active booking');
 
   const previousStage = process.env.ROOM_LOCATION_STAGE;
   process.env.ROOM_LOCATION_STAGE = 'dual';
@@ -3514,7 +3514,7 @@ async function testVisitDetailsUseThePrivateLocation() {
       roomId: 'RM-VISIT',
       studentId: 'student-1',
       ownerId: 'owner-1',
-      status: 'ownerConfirmed',
+      status: 'adminReviewed',
     });
 
     const details = await invoke(
@@ -3523,7 +3523,7 @@ async function testVisitDetailsUseThePrivateLocation() {
       'student-1',
     );
     check(
-      'the accepted student receives the private address',
+      'the actively booked student receives the private address',
       details.address,
       '99 Private Road',
     );
@@ -3562,6 +3562,53 @@ async function testVisitDetailsUseThePrivateLocation() {
     await expectDenied(
       'a student without an accepted request cannot read the address',
       () => invoke(getRoomVisitDetails, { roomId: 'RM-PENDING' }, 'student-1'),
+      'failed-precondition',
+    );
+
+    // The owner accepted the request but the platform fee has not been paid
+    // yet. An unpaid accepted request can still be cancelled or expire, so it
+    // must not hand out the exact address either — otherwise a student could
+    // read the address and walk away without ever paying the platform fee.
+    await seedRoom('RM-UNPAID-VISIT', 'owner-1');
+    await db.collection('roomPrivate').doc('RM-UNPAID-VISIT').set({
+      roomId: 'RM-UNPAID-VISIT',
+      ownerId: 'owner-1',
+      address: '7 Unpaid Lane',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      pincode: '560001',
+      latitude: 12.9716,
+      longitude: 77.5946,
+      updatedAt: firestore.Timestamp.now(),
+    });
+    await seedRequest('JRQ-OWNER-CONFIRMED-VISIT', {
+      roomId: 'RM-UNPAID-VISIT',
+      studentId: 'student-1',
+      ownerId: 'owner-1',
+      status: 'ownerConfirmed',
+    });
+    await expectDenied(
+      'an accepted but unpaid request cannot read the exact address',
+      () =>
+        invoke(
+          getRoomVisitDetails,
+          { roomId: 'RM-UNPAID-VISIT' },
+          'student-1',
+        ),
+      'failed-precondition',
+    );
+    await db
+      .collection('joinRequests')
+      .doc('JRQ-OWNER-CONFIRMED-VISIT')
+      .update({ status: 'studentConfirmed' });
+    await expectDenied(
+      'a legacy student-confirmed but unpaid request cannot read the address',
+      () =>
+        invoke(
+          getRoomVisitDetails,
+          { roomId: 'RM-UNPAID-VISIT' },
+          'student-1',
+        ),
       'failed-precondition',
     );
 
@@ -4758,6 +4805,105 @@ async function testRazorpayVerifyChecksSignatureAndCapturedStatus() {
   );
 }
 
+async function testOwnerConfirmedRequestIsPayableWithoutSeparateConfirmation() {
+  section('an owner-confirmed request is payable directly — paying confirms the booking');
+
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-DIRECT-STUDENT', 'owner-1');
+  await seedRequest('JRQ-DIRECT-STUDENT', {
+    roomId: 'RM-DIRECT-STUDENT',
+    status: 'ownerConfirmed',
+    platformFeePayer: 'student',
+    ownerConfirmedAt: firestore.Timestamp.now(),
+  });
+
+  // The student pays straight from ownerConfirmed; there is no separate
+  // student confirmation call in front of the payment.
+  const order = await invoke(
+    createRazorpayOrder,
+    { joinRequestId: 'JRQ-DIRECT-STUDENT' },
+    'student-1',
+  );
+  check('the student can open checkout right after owner acceptance', order.youPay, true);
+  check('the checkout charges the platform fee', order.amount, 1500);
+
+  const payment = seedCapturedPayment(order.razorpayOrderId);
+  const verified = await invoke(
+    verifyRazorpayPayment,
+    verificationData('JRQ-DIRECT-STUDENT', order.razorpayOrderId, payment.id),
+    'student-1',
+  );
+  check('paying from ownerConfirmed confirms the booking', verified.bookingConfirmed, true);
+  check('the verified payment is recorded', verified.status, 'verified');
+  const activated = await db
+    .collection('joinRequests')
+    .doc('JRQ-DIRECT-STUDENT')
+    .get();
+  check(
+    'the request is activated by the payment',
+    activated.get('status'),
+    'adminReviewed',
+  );
+  check(
+    'the request records the settled payment',
+    activated.get('advancePaymentStatus'),
+    'verified',
+  );
+  check(
+    'the room occupancy was incremented',
+    (await db.collection('rooms').doc('RM-DIRECT-STUDENT').get()).get('currentOccupancy'),
+    1,
+  );
+
+  // The owner payer takes the same shortcut through a Payment Link.
+  await seedRoom('RM-DIRECT-OWNER', 'owner-1');
+  await seedRequest('JRQ-DIRECT-OWNER', {
+    roomId: 'RM-DIRECT-OWNER',
+    status: 'ownerConfirmed',
+    platformFeePayer: 'owner',
+    ownerConfirmedAt: firestore.Timestamp.now(),
+  });
+  const session = await invoke(
+    createRazorpayPaymentLink,
+    { joinRequestId: 'JRQ-DIRECT-OWNER' },
+    'owner-1',
+  );
+  check('the owner can create a link right after accepting', Boolean(session.paymentLinkId), true);
+  mockRazorpay.payPaymentLink(session.paymentLinkId, { method: 'upi' });
+  const settled = await invoke(
+    checkRazorpayPaymentLink,
+    { requestId: 'JRQ-DIRECT-OWNER', linkId: session.paymentLinkId },
+    'owner-1',
+  );
+  check('the owner-paid link confirms the booking', settled.bookingConfirmed, true);
+  check(
+    'the owner-paid request is activated',
+    (await db.collection('joinRequests').doc('JRQ-DIRECT-OWNER').get()).get('status'),
+    'adminReviewed',
+  );
+
+  // A request that is still merely accepted by the owner and paid by nobody
+  // must refuse payment with a clear error once cancelled.
+  await seedRoom('RM-DIRECT-CANCELLED', 'owner-1');
+  await seedRequest('JRQ-DIRECT-CANCELLED', {
+    roomId: 'RM-DIRECT-CANCELLED',
+    status: 'cancelled',
+    platformFeePayer: 'student',
+  });
+  await expectPreconditionMessage(
+    'a cancelled request cannot be paid',
+    () =>
+      invoke(
+        createRazorpayOrder,
+        { joinRequestId: 'JRQ-DIRECT-CANCELLED' },
+        'student-1',
+      ),
+    'cancelled',
+  );
+}
+
 async function testCapturedPaymentWithMismatchedTermsIsRefunded() {
   section('a captured payment whose terms no longer match is refunded');
 
@@ -4895,7 +5041,7 @@ async function testVisitDetailsUseOneFreshTransactionSnapshot() {
     });
     await seedRequest('JRQ-VISIT-RACE', {
       roomId: 'RM-VISIT-RACE',
-      status: 'ownerConfirmed',
+      status: 'adminReviewed',
     });
 
     const requestRef = db.collection('joinRequests').doc('JRQ-VISIT-RACE');
@@ -4932,7 +5078,7 @@ async function testVisitDetailsUseOneFreshTransactionSnapshot() {
       'cancelled',
     );
 
-    await requestRef.update({ status: 'ownerConfirmed' });
+    await requestRef.update({ status: 'adminReviewed' });
     let demoted = false;
     db.runTransaction = async (updateFunction) => {
       if (!demoted) {
@@ -5525,7 +5671,7 @@ async function testReviewAndNotificationAuthorizationsAreTransactional() {
     roomId: 'RM-REVIEW',
     studentId: 'student-1',
     ownerId: 'owner-1',
-    status: 'ownerConfirmed',
+    status: 'adminReviewed',
   });
 
   const originalRunTransaction = db.runTransaction;
@@ -5568,7 +5714,7 @@ async function testReviewAndNotificationAuthorizationsAreTransactional() {
   await db
     .collection('joinRequests')
     .doc('JRQ-REVIEW')
-    .update({ status: 'ownerConfirmed' });
+    .update({ status: 'adminReviewed' });
   await db.collection('users').doc('student-1').update({ isActive: false });
   await expectDenied(
     'an inactive student cannot write a review',
@@ -5619,6 +5765,92 @@ async function testReviewAndNotificationAuthorizationsAreTransactional() {
     db.runTransaction = originalRunTransaction;
   }
   check('the inactive student kept the review', (await reviewRef.get()).exists, true);
+}
+
+async function testUnpaidAcceptedRequestCannotReview() {
+  section('an accepted but unpaid request cannot write or delete a review');
+
+  await reset();
+  await seedUser('owner-1', 'owner');
+  await seedUser('student-1', 'student');
+  await seedRoom('RM-UNPAID-REVIEW', 'owner-1');
+  await seedRequest('JRQ-UNPAID-REVIEW', {
+    roomId: 'RM-UNPAID-REVIEW',
+    studentId: 'student-1',
+    ownerId: 'owner-1',
+    status: 'ownerConfirmed',
+  });
+
+  await expectDenied(
+    'an owner-confirmed but unpaid request cannot write a review',
+    () =>
+      invoke(
+        submitRoomReview,
+        { roomId: 'RM-UNPAID-REVIEW', rating: 5, comment: 'Before paying' },
+        'student-1',
+      ),
+    'failed-precondition',
+  );
+  await db
+    .collection('joinRequests')
+    .doc('JRQ-UNPAID-REVIEW')
+    .update({ status: 'studentConfirmed' });
+  await expectDenied(
+    'a legacy student-confirmed but unpaid request cannot write a review',
+    () =>
+      invoke(
+        submitRoomReview,
+        { roomId: 'RM-UNPAID-REVIEW', rating: 5, comment: 'Still before paying' },
+        'student-1',
+      ),
+    'failed-precondition',
+  );
+  check(
+    'no review was written for the unpaid booking',
+    (await db
+      .collection('roomReviews')
+      .where('roomId', '==', 'RM-UNPAID-REVIEW')
+      .get()).size,
+    0,
+  );
+
+  await db
+    .collection('joinRequests')
+    .doc('JRQ-UNPAID-REVIEW')
+    .update({ status: 'adminReviewed' });
+  const review = await invoke(
+    submitRoomReview,
+    { roomId: 'RM-UNPAID-REVIEW', rating: 4, comment: 'After paying' },
+    'student-1',
+  );
+  check('the paid booking can be reviewed', review.success, true);
+
+  // Once the booking is no longer active, the review can no longer be changed.
+  await db
+    .collection('joinRequests')
+    .doc('JRQ-UNPAID-REVIEW')
+    .update({ status: 'ownerConfirmed' });
+  await expectDenied(
+    'a review cannot be deleted when the booking is no longer active',
+    () =>
+      invoke(
+        deleteRoomReview,
+        {
+          roomId: 'RM-UNPAID-REVIEW',
+          expectedReviewInstanceId: review.reviewInstanceId,
+        },
+        'student-1',
+      ),
+    'failed-precondition',
+  );
+  check(
+    'the review was kept while the booking is not active',
+    (await db
+      .collection('roomReviews')
+      .where('roomId', '==', 'RM-UNPAID-REVIEW')
+      .get()).size,
+    1,
+  );
 }
 
 async function testClientNotificationAuthorizationsAreTransactional() {
@@ -12297,7 +12529,7 @@ async function testReviewAndAdminMessagingEnforceLiveVerifiedPhone() {
     roomId: 'RM-LIVE-PHONE',
     studentId: 'student-1',
     ownerId: 'owner-1',
-    status: 'ownerConfirmed',
+    status: 'adminReviewed',
   });
 
   const originalGetUser = auth.getUser;
@@ -12422,7 +12654,7 @@ async function testDurableAdminNotificationsAndReviewLifecyclePrivacy() {
     roomId: 'RM-PRIVATE',
     studentId: 'student-1',
     ownerId: 'owner-1',
-    status: 'ownerConfirmed',
+    status: 'adminReviewed',
   });
 
   const reviewId = 'REV-RM-PRIVATE-student-1';
@@ -16569,6 +16801,7 @@ async function main() {
   await testApprovalAndConfirmationRevalidateTheRoom();
   await testAccountDeletionFenceBlocksBookingTransitions();
   await testRazorpayVerifyChecksSignatureAndCapturedStatus();
+  await testOwnerConfirmedRequestIsPayableWithoutSeparateConfirmation();
   await testCapturedPaymentWithMismatchedTermsIsRefunded();
   await testAutoCloseSweepClosesExpiredUnpaidRequests();
   await testExpiredRequestLazyAutoCloseGuards();
@@ -16576,6 +16809,7 @@ async function main() {
   await testAdminReviewAutoCloseAndNotificationSwitch();
   await testVisitDetailsUseOneFreshTransactionSnapshot();
   await testReviewAndNotificationAuthorizationsAreTransactional();
+  await testUnpaidAcceptedRequestCannotReview();
   await testClientNotificationAuthorizationsAreTransactional();
   await testAdminReviewChecksTheAdminInsideTheTransaction();
   await testPrivateLocationMigrationChecksTheAdminInsideTheTransaction();

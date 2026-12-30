@@ -358,22 +358,64 @@ class JoinRequestModel {
 
   /// Whether the **owner has accepted** this request.
   ///
-  /// The owner accepts a request by moving it to `ownerConfirmed`; the
-  /// student then confirms it (`studentConfirmed`) and the captured payment
-  /// activates the booking (`adminReviewed`, kept as the internal name of
-  /// the active state). All three mean the same thing for the features that
-  /// are built on top of the acceptance:
-  ///
-  ///  - the student may **review** the room, and
-  ///  - the student may see **where** the room is.
-  ///
-  /// The server makes the very same check (see `OWNER_ACCEPTED_STATUSES` in
-  /// `functions/src/bookingAccess.ts`), so the app and the server can never
-  /// disagree about who is allowed to do what.
+  /// The owner accepts a request by moving it to `ownerConfirmed`. Paying
+  /// the platform fee is the student's confirmation (`ownerConfirmed` →
+  /// `adminReviewed`); older app versions wrote a separate legacy
+  /// `studentConfirmed` state first. Acceptance alone is **not** a booking:
+  /// the exact address and reviews stay locked until the booking is paid and
+  /// active ([isActiveBooking]).
   bool get isOwnerAccepted =>
       status == JoinRequestStatus.ownerConfirmed ||
       status == JoinRequestStatus.studentConfirmed ||
       status == JoinRequestStatus.adminReviewed;
+
+  /// Whether the platform fee has already been settled for this booking.
+  ///
+  /// This mirrors `paymentAlreadyMade` on the server: a legacy verified
+  /// payment, a taken platform cut or a paid advance all count.
+  bool get isPaymentSettled =>
+      advancePaid ||
+      platformCutTaken ||
+      advancePaymentStatus == PaymentStatus.verified;
+
+  /// Whether the booking is paid and active — the only state in which the
+  /// student has joined the room and may see the exact address or write a
+  /// review. Matches `ACTIVE_BOOKING_STATUSES` on the server.
+  bool get isActiveBooking => status == JoinRequestStatus.adminReviewed;
+
+  /// Whether the owner is the one who settles the platform fee.
+  bool get isOwnerPayer => platformFeePayer == 'owner';
+
+  /// Whether the owner accepted the request and the platform fee is still
+  /// outstanding.
+  ///
+  /// The owner's acceptance creates the payment obligation. Both
+  /// `ownerConfirmed` and the legacy `studentConfirmed` state are payable:
+  /// paying **is** the student's confirmation, so there is no separate
+  /// confirmation step any more. The server makes the same check (see
+  /// `isAwaitingPaymentStatus` in `functions/src/bookingAccess.ts`).
+  bool get isAwaitingPayment =>
+      (status == JoinRequestStatus.ownerConfirmed ||
+          status == JoinRequestStatus.studentConfirmed) &&
+      !isPaymentSettled;
+
+  /// When the 24-hour payment window ends.
+  ///
+  /// The window starts when the owner accepted the request
+  /// (`ownerConfirmedAt`); a legacy document without that timestamp falls
+  /// back to its creation time, exactly like the server.
+  DateTime? get paymentDeadline {
+    final anchor =
+        ownerConfirmedAt ??
+        (createdAt.millisecondsSinceEpoch > 0 ? createdAt : null);
+    return anchor?.add(const Duration(hours: 24));
+  }
+
+  /// Whether the 24-hour payment window has already passed at [now].
+  bool isPaymentOverdue(DateTime now) {
+    final deadline = paymentDeadline;
+    return deadline != null && !now.isBefore(deadline);
+  }
 
   /// Whether the booking can still be walked away from.
   ///
@@ -386,12 +428,7 @@ class JoinRequestModel {
   ///
   /// A **rejected** request is over as well — it was declined, so there is
   /// nothing left to cancel. The server makes the very same check.
-  bool get canBeCancelled =>
-      !isAdminReviewed &&
-      !isClosed &&
-      !advancePaid &&
-      !platformCutTaken &&
-      advancePaymentStatus != PaymentStatus.verified;
+  bool get canBeCancelled => !isAdminReviewed && !isClosed && !isPaymentSettled;
 
   /// Whether the **student** may still withdraw this request.
   ///
@@ -406,9 +443,7 @@ class JoinRequestModel {
       (status == JoinRequestStatus.pending ||
           status == JoinRequestStatus.ownerConfirmed ||
           status == JoinRequestStatus.studentConfirmed) &&
-      !advancePaid &&
-      !platformCutTaken &&
-      advancePaymentStatus != PaymentStatus.verified;
+      !isPaymentSettled;
 
   /// The platform fee, rounded to the nearest rupee exactly like the server
   /// (`Math.round(rent * pct / 100)`).

@@ -64,7 +64,7 @@ void main() {
     expect(find.text('Write a review'), findsNothing);
     expect(
       find.text(
-        'You can review this room once the owner accepts your request.',
+        'You can review this room once your booking is paid and confirmed.',
       ),
       findsOneWidget,
     );
@@ -79,9 +79,31 @@ void main() {
     expect(find.text('Write a review'), findsNothing);
   });
 
-  testWidgets('the owner acceptance shows the review form', (tester) async {
+  testWidgets('an accepted but unpaid request does not show the review form', (
+    tester,
+  ) async {
     await tester.pumpWidget(
-      screen(requests: [request(status: JoinRequestStatus.ownerConfirmed)]),
+      screen(
+        requests: [
+          request(status: JoinRequestStatus.ownerConfirmed),
+          request(status: JoinRequestStatus.studentConfirmed),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Write a review'), findsNothing);
+    expect(
+      find.text(
+        'You can review this room once your booking is paid and confirmed.',
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a paid, active booking shows the review form', (tester) async {
+    await tester.pumpWidget(
+      screen(requests: [request(status: JoinRequestStatus.adminReviewed)]),
     );
     await tester.pumpAndSettle();
 
@@ -92,7 +114,7 @@ void main() {
   testWidgets('an owner never sees the student review form', (tester) async {
     await tester.pumpWidget(
       screen(
-        requests: [request(status: JoinRequestStatus.ownerConfirmed)],
+        requests: [request(status: JoinRequestStatus.adminReviewed)],
         role: UserRole.owner,
       ),
     );
@@ -107,7 +129,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       screen(
-        requests: [request(status: JoinRequestStatus.ownerConfirmed)],
+        requests: [request(status: JoinRequestStatus.adminReviewed)],
         role: UserRole.admin,
       ),
     );
@@ -117,24 +139,13 @@ void main() {
     expect(find.text('Publish review'), findsNothing);
   });
 
-  testWidgets('the confirmation of the student shows the review form too', (
-    tester,
-  ) async {
-    await tester.pumpWidget(
-      screen(requests: [request(status: JoinRequestStatus.studentConfirmed)]),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Write a review'), findsOneWidget);
-  });
-
-  testWidgets('the acceptance of another room does not show the form', (
+  testWidgets('the active booking of another room does not show the form', (
     tester,
   ) async {
     await tester.pumpWidget(
       screen(
         requests: [
-          request(status: JoinRequestStatus.ownerConfirmed, roomId: 'RM-2'),
+          request(status: JoinRequestStatus.adminReviewed, roomId: 'RM-2'),
         ],
       ),
     );
@@ -147,7 +158,7 @@ void main() {
     final now = DateTime(2026, 11, 14);
     await tester.pumpWidget(
       screen(
-        requests: [request(status: JoinRequestStatus.ownerConfirmed)],
+        requests: [request(status: JoinRequestStatus.adminReviewed)],
         reviews: [
           RoomReviewModel(
             reviewId: 'REV-1',
@@ -174,7 +185,7 @@ void main() {
 
   testWidgets('a room without reviews says so', (tester) async {
     await tester.pumpWidget(
-      screen(requests: [request(status: JoinRequestStatus.ownerConfirmed)]),
+      screen(requests: [request(status: JoinRequestStatus.adminReviewed)]),
     );
     await tester.pumpAndSettle();
 
