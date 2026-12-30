@@ -3,12 +3,12 @@
   "parameters": {
     "min_app_version": {
       "defaultValue": {
-        "value": "1.0.9"
+        "value": "1.0.10"
       }
     },
     "latest_version": {
       "defaultValue": {
-        "value": "1.0.9"
+        "value": "1.0.10"
       }
     },
     "force_update": {
@@ -18,7 +18,7 @@
     },
     "update_message": {
       "defaultValue": {
-        "value": "DormDost 1.0.9 makes paying the platform fee one tap from your home screen — the fee is due as soon as the owner accepts your request, and paying confirms your booking instantly. Please update to continue."
+        "value": "DormDost 1.0.10 shows every student request with room, student name and gender on the owner's home screen, and lists every platform fee due on the student's home screen. Please update to continue."
       }
     },
     "update_url_android": {
