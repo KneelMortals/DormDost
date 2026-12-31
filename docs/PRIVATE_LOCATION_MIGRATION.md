@@ -471,7 +471,7 @@ time of the rollout, 30 in `firestore.indexes.json` today), and the deployed
   and must not be inferred from the historical result above.
 
 The migration source diff was committed in the releases which followed
-(1.0.11+12 is the current release line) and the production room-location stage
+(1.0.12+13 is the current release line) and the production room-location stage
 remains `private`. Old clients are retired through the minimum-version /
 forced-update gate; the finalized switch must not be reopened to accommodate
 them.
