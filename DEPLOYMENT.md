@@ -424,9 +424,9 @@ before login:
 
 | Parameter | Example | Meaning |
 |---|---|---|
-| `min_app_version` | `1.0.12` | Plain dotted version (`x.y.z`). The update dialog appears when the installed app is older than this. |
+| `min_app_version` | `1.0.13` | Plain dotted version (`x.y.z`). The update dialog appears when the installed app is older than this. |
 | `force_update` | `true` | With `min_app_version`, turns the dialog into a non-dismissible **Update Required** gate (barrier tap and Android system back are blocked). |
-| `latest_version` | `1.0.12` | Informational latest version. |
+| `latest_version` | `1.0.13` | Informational latest version. |
 | `update_message` | `Please update…` | Text shown in the update dialog. |
 | `update_url_android` | `https://github.com/KneelMortals/DormDost/releases/latest` | Opened by **Update Now** on Android only. Never used on iOS. Switch to the Play Store URL once the Play listing exists. |
 | `update_url_ios` | `https://apps.apple.com/app/id…` | Opened by **Update Now** on iOS only. Never used on Android. |
@@ -439,13 +439,13 @@ crashing or locking users out. If `update_url_android` or `update_url_ios`
 is empty, the app shows a message naming the right store and does **not**
 open the other platform's link.
 
-**Active production setting (2026-12-31):** `min_app_version=1.0.12`,
-`latest_version=1.0.12`, `force_update=true`,
+**Active production setting (2026-12-31):** `min_app_version=1.0.13`,
+`latest_version=1.0.13`, `force_update=true`,
 `update_url_android=https://github.com/KneelMortals/DormDost/releases/latest`
 (the GitHub release page — switch it to the Play Store URL once that listing
 exists), `update_url_ios` empty until an iOS build is distributed, and
-`MIN_APP_VERSION=1.0.12` in `functions/.env`. The 1.0.12 client passes both
-gates; 1.0.11 and older clients get the forced-update dialog and their
+`MIN_APP_VERSION=1.0.13` in `functions/.env`. The 1.0.13 client passes both
+gates; 1.0.12 and older clients get the forced-update dialog and their
 callables are rejected with `failed-precondition`.
 
 **Turn a forced update on (client-side gate):**
@@ -453,7 +453,7 @@ callables are rejected with `failed-precondition`.
 1. Publish the new release first — users must have somewhere to download it.
 2. Edit Firebase Console → Remote Config (or `remoteconfig.json` and
    `firebase deploy --only remoteconfig`). Use a **plain dotted version**
-   such as `1.0.12`, not `v1.0.12` and not `1.0.12+13`.
+   such as `1.0.13`, not `v1.0.13` and not `1.0.13+14`.
 3. Set `min_app_version` to the new version, `force_update` to `true`,
    fill `update_url_android` (and `update_url_ios` once the iOS listing
    exists), and update `update_message`.
@@ -472,7 +472,7 @@ redeploy the functions:
 
 ```dotenv
 # functions/.env — only after the new version is downloadable
-MIN_APP_VERSION=1.0.12
+MIN_APP_VERSION=1.0.13
 ```
 
 Older versions — and raw callers with no version metadata — then receive
@@ -561,6 +561,29 @@ The phone provider keeps working while the integration is off. Turn it on only
 after the console has provisioned the keys, and check
 `GET identitytoolkit.googleapis.com/v2/recaptchaConfig?clientType=CLIENT_TYPE_WEB&version=RECAPTCHA_ENTERPRISE`
 for a `recaptchaKey` before a release.
+
+#### Sideloaded Android builds and Play Integrity
+
+Android Firebase Auth verifies phone-code requests with Play Integrity before
+it sends an SMS. An APK installed outside Google Play (for example the GitHub
+release) can receive a Play Integrity token whose app information Firebase
+rejects with status `17028` (`Invalid app info in play_integrity_token`),
+which Flutter reports as
+`FirebaseAuthException(code: 'app-not-authorized')`. The Android SDK does
+not fall back to reCAPTCHA for that error, so the user sees "This app is not
+authorized to use Firebase Authentication" and no code is sent.
+
+`PhoneVerificationScreen` handles this automatically. When the first
+`verifyPhoneNumber` attempt fails on Android with `app-not-authorized` and
+`play_integrity_token` in the message, it calls
+`AuthRepository.forcePhoneRecaptchaFlow()`
+(`FirebaseAuth.setSettings(forceRecaptchaFlow: true)`, Android-only) and
+retries the same number once. The retry opens the browser reCAPTCHA flow and
+then sends the SMS code; the setting stays on for the rest of the process. A
+Play Store build keeps Play Integrity because its first attempt succeeds.
+`phoneVerificationNeedsRecaptchaFallback` in
+`lib/firebase/auth/auth_service.dart` holds the detection rule, and
+`test/auth_identity_behavior_test.dart` covers the retry.
 
 #### The wording of the phone code
 
@@ -1441,16 +1464,16 @@ holds nothing else:
 ```bash
 cd build/app/outputs/flutter-apk
 rm -f ./*.sha1
-mv app-arm64-v8a-release.apk DormDost-1.0.12-arm64-v8a.apk
-mv app-armeabi-v7a-release.apk DormDost-1.0.12-armeabi-v7a.apk
-mv app-x86_64-release.apk DormDost-1.0.12-x86_64.apk
+mv app-arm64-v8a-release.apk DormDost-1.0.13-arm64-v8a.apk
+mv app-armeabi-v7a-release.apk DormDost-1.0.13-armeabi-v7a.apk
+mv app-x86_64-release.apk DormDost-1.0.13-x86_64.apk
 ```
 
 | File | Size | For |
 |---|---|---|
-| `DormDost-1.0.12-arm64-v8a.apk` | ~27.7 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
-| `DormDost-1.0.12-armeabi-v7a.apk` | ~26.1 MB | old phones (before ~2017) |
-| `DormDost-1.0.12-x86_64.apk` | ~29.2 MB | only the Android emulator on a computer with an Intel/AMD processor |
+| `DormDost-1.0.13-arm64-v8a.apk` | ~27.7 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
+| `DormDost-1.0.13-armeabi-v7a.apk` | ~26.1 MB | old phones (before ~2017) |
+| `DormDost-1.0.13-x86_64.apk` | ~29.2 MB | only the Android emulator on a computer with an Intel/AMD processor |
 
 Every one of them is below the limit of **40 MB per device**. A **universal**
 APK (one file for every processor) would be about 70 MB — it carries the
@@ -1461,7 +1484,7 @@ runs only its own part, so the space it takes on the phone is the same.
 phone: it is the file for Google Play (the Play Console splits it into the
 right file for every phone itself).
 
-The package name is `com.dormdost.dormdost`, the version is `1.0.12+13`, and
+The package name is `com.dormdost.dormdost`, the version is `1.0.13+14`, and
 the name on the home screen is **DormDost**.
 
 The application id is now `com.dormdost.dormdost`, so a phone with a

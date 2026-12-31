@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -142,7 +144,26 @@ class _PhoneVerificationScreenState
     if (!_formKey.currentState!.validate()) return;
     final normalized = normalizeFirebasePhoneNumber(_phoneController.text);
     if (normalized == null) return;
+    await _startPhoneVerification(
+      phoneNumber: normalized,
+      isResend: isResend,
+      allowRecaptchaFallback: true,
+    );
+  }
 
+  /// Starts Firebase phone verification for [phoneNumber].
+  ///
+  /// When [allowRecaptchaFallback] is true and Firebase refuses the request
+  /// because Play Integrity does not accept this sideloaded installation
+  /// (status 17028), the screen forces Firebase's browser reCAPTCHA flow and
+  /// repeats the request once with [allowRecaptchaFallback] disabled. That
+  /// recovers phone verification on devices which did not install the app
+  /// from Google Play.
+  Future<void> _startPhoneVerification({
+    required String phoneNumber,
+    required bool isResend,
+    required bool allowRecaptchaFallback,
+  }) async {
     setState(() {
       _isSending = true;
       _errorMessage = null;
@@ -155,13 +176,25 @@ class _PhoneVerificationScreenState
     try {
       final authRepository = ref.read(authRepositoryProvider);
       await authRepository.startPhoneVerification(
-        phoneNumber: normalized,
+        phoneNumber: phoneNumber,
         forceResendingToken: isResend ? _resendToken : null,
         onVerificationCompleted: (credential) {
-          unawaited(_completeCredential(credential, normalized));
+          unawaited(_completeCredential(credential, phoneNumber));
         },
         onVerificationFailed: (error) {
           if (!mounted) return;
+          if (allowRecaptchaFallback &&
+              !kIsWeb &&
+              defaultTargetPlatform == TargetPlatform.android &&
+              phoneVerificationNeedsRecaptchaFallback(error)) {
+            unawaited(
+              _retryWithRecaptchaFallback(
+                phoneNumber: phoneNumber,
+                isResend: isResend,
+              ),
+            );
+            return;
+          }
           setState(() {
             _isSending = false;
             _isVerifying = false;
@@ -195,6 +228,30 @@ class _PhoneVerificationScreenState
         _errorMessage = readableAuthError(error);
       });
     }
+  }
+
+  /// Switches Firebase to the reCAPTCHA flow and repeats the request once.
+  Future<void> _retryWithRecaptchaFallback({
+    required String phoneNumber,
+    required bool isResend,
+  }) async {
+    try {
+      await ref.read(authRepositoryProvider).forcePhoneRecaptchaFlow();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _isSending = false;
+        _isVerifying = false;
+        _errorMessage = readableAuthError(error);
+      });
+      return;
+    }
+    if (!mounted) return;
+    await _startPhoneVerification(
+      phoneNumber: phoneNumber,
+      isResend: isResend,
+      allowRecaptchaFallback: false,
+    );
   }
 
   Future<void> _verifyCode() async {

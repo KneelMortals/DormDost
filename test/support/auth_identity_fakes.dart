@@ -123,6 +123,14 @@ class RecordingAuthRepository implements AuthRepository {
   /// Whether [startPhoneVerification] should report that the code was sent.
   bool sendCode = true;
 
+  /// Verification failures which [startPhoneVerification] reports before it
+  /// sends a code. Each call removes the first error; once the list is empty
+  /// the call follows [sendCode].
+  final List<FirebaseAuthException> phoneVerificationErrors = [];
+
+  /// Whether the phone screen forced Firebase's browser reCAPTCHA flow.
+  bool phoneRecaptchaFlowForced = false;
+
   Object? linkPhoneError;
   Object? linkGoogleError;
   Object? linkVerifiedEmailError;
@@ -400,7 +408,17 @@ class RecordingAuthRepository implements AuthRepository {
   }) async {
     calls.add('startPhoneVerification');
     startedPhoneNumber = phoneNumber;
+    if (phoneVerificationErrors.isNotEmpty) {
+      onVerificationFailed(phoneVerificationErrors.removeAt(0));
+      return;
+    }
     if (sendCode) onCodeSent('verification-id', 0);
+  }
+
+  @override
+  Future<void> forcePhoneRecaptchaFlow() async {
+    calls.add('forcePhoneRecaptchaFlow');
+    phoneRecaptchaFlowForced = true;
   }
 
   @override

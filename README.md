@@ -7,7 +7,7 @@ manage their listings, accept requests and settle the platform fee. Admins
 manage users, listings and the platform fee; payments are confirmed
 automatically by Razorpay.
 
-**Live:** [dormdost.com](https://dormdost.com) · **Latest release:** [v1.0.12](https://github.com/KneelMortals/DormDost/releases/latest) — Android App Bundle and split APKs
+**Live:** [dormdost.com](https://dormdost.com) · **Latest release:** [v1.0.13](https://github.com/KneelMortals/DormDost/releases/latest) — Android App Bundle and split APKs
 
 ---
 

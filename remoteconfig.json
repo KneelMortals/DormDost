@@ -3,12 +3,12 @@
   "parameters": {
     "min_app_version": {
       "defaultValue": {
-        "value": "1.0.12"
+        "value": "1.0.13"
       }
     },
     "latest_version": {
       "defaultValue": {
-        "value": "1.0.12"
+        "value": "1.0.13"
       }
     },
     "force_update": {
@@ -18,7 +18,7 @@
     },
     "update_message": {
       "defaultValue": {
-        "value": "DormDost 1.0.12 makes chats, room details, notifications and booking updates faster, and includes other fixes. Please update to continue."
+        "value": "DormDost 1.0.13 fixes phone verification and OTP delivery on Android, and includes other fixes. Please update to continue."
       }
     },
     "update_url_android": {

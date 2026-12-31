@@ -3,7 +3,8 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart'
+    show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:cloud_functions/cloud_functions.dart';
@@ -34,6 +35,24 @@ bool authErrorMeansAccountIsGone(Object error) {
     return message.contains('no longer exists');
   }
   return false;
+}
+
+/// Whether Firebase rejected phone verification because Play Integrity did
+/// not accept this installation.
+///
+/// Android Firebase Auth verifies phone requests with Play Integrity before
+/// it sends an SMS. A build which is not distributed through Google Play —
+/// like our GitHub release APK — produces a token whose app information
+/// Firebase rejects with status 17028: the code `app-not-authorized` and
+/// `Invalid app info in play_integrity_token` in the message. The Android SDK
+/// does not retry through the browser reCAPTCHA flow on its own, so the
+/// phone screen has to force that flow and try again.
+bool phoneVerificationNeedsRecaptchaFallback(Object error) {
+  if (error is! FirebaseAuthException) return false;
+  if (error.code != 'app-not-authorized') return false;
+  final message = (error.message ?? '').toLowerCase();
+  return message.contains('play_integrity_token') ||
+      message.contains('play integrity');
 }
 
 /// Whether a failed read of the profile means that the **session** is dead.
@@ -288,6 +307,20 @@ class AuthRepository {
         .map((identity) => identity.normalizedEmail)
         .where((email) => email.isNotEmpty)
         .toSet();
+  }
+
+  /// Forces Firebase's Android phone verification to use the web reCAPTCHA
+  /// flow instead of Play Integrity.
+  ///
+  /// Play Integrity rejects builds which were not distributed through Google
+  /// Play with 17028 (`app-not-authorized`), and the Android SDK does not
+  /// retry those requests through reCAPTCHA by itself. The setting lives on
+  /// this Firebase Auth instance for the rest of the process, so every later
+  /// verification goes straight to the browser flow. It is Android-only; the
+  /// call is a no-op on every other platform.
+  Future<void> forcePhoneRecaptchaFlow() async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    await _auth.setSettings(forceRecaptchaFlow: true);
   }
 
   /// Starts Firebase's phone-number verification.

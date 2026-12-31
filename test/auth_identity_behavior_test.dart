@@ -1242,5 +1242,146 @@ void main() {
       expect(repository.startedPhoneNumber, isNull);
       expect(repository.calls, isNot(contains('startPhoneVerification')));
     });
+
+    testWidgets(
+      'falls back to the reCAPTCHA flow when Play Integrity rejects the '
+      'sideloaded app',
+      (tester) async {
+        final repository =
+            RecordingAuthRepository(currentUser: MockUser(uid: 'phone-user'))
+              ..phoneVerificationErrors.add(
+                FirebaseAuthException(
+                  code: 'app-not-authorized',
+                  message:
+                      'This app is not authorized to use Firebase Authentication. '
+                      'Please verify that the correct package name, SHA-1, and '
+                      'SHA-256 are configured in the Firebase Console. '
+                      '[ Invalid app info in play_integrity_token ]',
+                ),
+              );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authRepositoryProvider.overrideWithValue(repository),
+              pushNotificationRegistrarProvider.overrideWithValue(
+                _NoopPushNotificationRegistrar(),
+              ),
+            ],
+            child: const MaterialApp(
+              home: PhoneVerificationScreen(mode: PhoneVerificationMode.signIn),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final phoneField = tester
+            .widgetList<TextField>(find.byType(TextField))
+            .firstWhere(
+              (field) => field.decoration?.labelText == 'Phone number',
+            );
+        await tester.enterText(find.byWidget(phoneField), '9876543210');
+        await tester.tap(find.text('Send SMS Code'));
+        await tester.pumpAndSettle();
+
+        expect(
+          repository.calls.where((call) => call == 'startPhoneVerification'),
+          hasLength(2),
+        );
+        expect(repository.calls, contains('forcePhoneRecaptchaFlow'));
+        expect(repository.phoneRecaptchaFlowForced, isTrue);
+        expect(repository.startedPhoneNumber, '+919876543210');
+        expect(find.text('Verify Number'), findsOneWidget);
+        expect(find.textContaining('not authorized'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'does not retry a second time when the reCAPTCHA flow also fails',
+      (tester) async {
+        final repository = RecordingAuthRepository(
+          currentUser: MockUser(uid: 'phone-user'),
+        );
+        final rejection = FirebaseAuthException(
+          code: 'app-not-authorized',
+          message:
+              'This app is not authorized to use Firebase Authentication. '
+              '[ Invalid app info in play_integrity_token ]',
+        );
+        repository.phoneVerificationErrors.addAll([rejection, rejection]);
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              authRepositoryProvider.overrideWithValue(repository),
+              pushNotificationRegistrarProvider.overrideWithValue(
+                _NoopPushNotificationRegistrar(),
+              ),
+            ],
+            child: const MaterialApp(
+              home: PhoneVerificationScreen(mode: PhoneVerificationMode.signIn),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final phoneField = tester
+            .widgetList<TextField>(find.byType(TextField))
+            .firstWhere(
+              (field) => field.decoration?.labelText == 'Phone number',
+            );
+        await tester.enterText(find.byWidget(phoneField), '9876543210');
+        await tester.tap(find.text('Send SMS Code'));
+        await tester.pumpAndSettle();
+
+        expect(
+          repository.calls.where((call) => call == 'startPhoneVerification'),
+          hasLength(2),
+        );
+        expect(
+          repository.calls.where((call) => call == 'forcePhoneRecaptchaFlow'),
+          hasLength(1),
+        );
+        expect(find.textContaining('play_integrity_token'), findsOneWidget);
+      },
+    );
+  });
+
+  group('phone verification reCAPTCHA fallback detection', () {
+    test('recognizes the Play Integrity app-not-authorized rejection', () {
+      final error = FirebaseAuthException(
+        code: 'app-not-authorized',
+        message:
+            'This app is not authorized to use Firebase Authentication. '
+            '[ Invalid app info in play_integrity_token ]',
+      );
+      expect(phoneVerificationNeedsRecaptchaFallback(error), isTrue);
+    });
+
+    test('ignores unrelated phone verification failures', () {
+      expect(
+        phoneVerificationNeedsRecaptchaFallback(
+          FirebaseAuthException(
+            code: 'app-not-authorized',
+            message:
+                'This app is not authorized to use Firebase Authentication.',
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        phoneVerificationNeedsRecaptchaFallback(
+          FirebaseAuthException(
+            code: 'too-many-requests',
+            message: 'Invalid app info in play_integrity_token',
+          ),
+        ),
+        isFalse,
+      );
+      expect(
+        phoneVerificationNeedsRecaptchaFallback(
+          StateError('not a Firebase error'),
+        ),
+        isFalse,
+      );
+    });
   });
 }
