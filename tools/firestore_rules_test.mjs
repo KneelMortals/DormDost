@@ -540,6 +540,18 @@ async function seed() {
       deletionInProgress: bool(true),
     },
   });
+  // Fresh server-created conversations start with an empty unread map; the
+  // sender only writes the receiver's entry. This must stay allowed.
+  await call('owner', 'PATCH', '/conversations/conv-fresh', {
+    fields: {
+      conversationId: string('conv-fresh'),
+      participantIds: array(['student1', 'owner1']),
+      createdByServer: bool(true),
+      createdAt: timestamp(),
+      updatedAt: timestamp(),
+      unreadCount: map({}),
+    },
+  });
   await call('owner', 'PATCH', '/conversations/conv1/messages/msg1', {
     fields: {
       messageId: string('msg1'),
@@ -2423,6 +2435,33 @@ async function main() {
   check(
     'a stranger cannot read the messages',
     await call(TOKENS.stranger, 'GET', '/conversations/conv1/messages/msg1'),
+    false,
+  );
+  check(
+    'a sender may add only the receiver unread counter on a fresh conversation',
+    await update(TOKENS.student, 'conversations', 'conv-fresh', {
+      unreadCount: map({ owner1: integer(1) }),
+    }),
+    true,
+  );
+  check(
+    'the sender can write the first message of a fresh conversation',
+    await create(TOKENS.student, 'conversations/conv-fresh/messages', 'msg-first', {
+      messageId: string('msg-first'),
+      conversationId: string('conv-fresh'),
+      senderId: string('student1'),
+      receiverId: string('owner1'),
+      content: string('First message'),
+      type: string('text'),
+      createdAt: timestamp(),
+    }),
+    true,
+  );
+  check(
+    'a fresh conversation still refuses a third-party unread counter',
+    await update(TOKENS.student, 'conversations', 'conv-fresh', {
+      unreadCount: map({ owner1: integer(1), someoneelse: integer(1) }),
+    }),
     false,
   );
   check(

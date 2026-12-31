@@ -346,12 +346,21 @@ class ConversationRepository {
       // code wrote a *number* here while `openConversation` wrote a map,
       // which made the whole batch fail with "Cannot increment a non-numeric
       // value" — the message was never stored.
+      //
+      // A new conversation starts with no counters and a sender only raises
+      // the receiver's entry. Seed every participant with zero so the map
+      // always carries both participant keys; the first message of a fresh
+      // chat used to be refused by the conversation rules because the
+      // sender's zero entry was missing.
       final unread = <String, int>{};
       final rawUnread = existing?['unreadCount'];
       if (rawUnread is Map) {
         rawUnread.forEach((key, value) {
           if (value is num) unread[key.toString()] = value.toInt();
         });
+      }
+      for (final participantId in participants) {
+        unread.putIfAbsent(participantId, () => 0);
       }
       if (receiverId != uid) {
         unread[receiverId] = (unread[receiverId] ?? 0) + 1;

@@ -1075,6 +1075,11 @@ service cloud.firestore {
       // are bounded here so a participant cannot forge a huge or third-party
       // preview, backdate the conversation, or write a counter for somebody
       // outside the conversation.
+      //
+      // A conversation starts with an empty counter map and the sender only
+      // increments the receiver's entry; a missing participant key means
+      // zero. Requiring both keys here broke the first message of every new
+      // conversation, so only the keys that are present are validated.
       function conversationBookkeepingIsValid(participantIds) {
         let changed = request.resource.data.diff(resource.data).affectedKeys();
         let unread = request.resource.data.get('unreadCount', {});
@@ -1098,7 +1103,6 @@ service cloud.firestore {
           (
             unread is map &&
             unread.keys().hasOnly(participantIds) &&
-            unread.keys().hasAll(participantIds) &&
             unread.get(participantIds[0], 0) is int &&
             unread.get(participantIds[0], 0) >= 0 &&
             unread.get(participantIds[0], 0) <= 1000 &&

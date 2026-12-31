@@ -1324,6 +1324,71 @@ async function testConversationCreationIsServerVerified() {
     conversation.get('participantIds'),
     ['owner-1', 'student-1'],
   );
+  check(
+    'a new conversation starts with both unread counters at zero',
+    conversation.get('unreadCount'),
+    { 'owner-1': 0, 'student-1': 0 },
+  );
+
+  // A conversation created by an older server has an empty unread map.
+  // Reopening it must backfill the missing counter so the first message of
+  // an older client is not rejected by the conversation rules.
+  await db.collection('conversations').doc(conversationId).update({
+    unreadCount: {},
+  });
+  await invoke(
+    openConversation,
+    { otherUserId: 'owner-1', roomId: 'RM-1' },
+    'student-1',
+  );
+  const backfilled = await db
+    .collection('conversations')
+    .doc(conversationId)
+    .get();
+  check(
+    'reopening an older conversation backfills both unread counters',
+    backfilled.get('unreadCount'),
+    { 'owner-1': 0, 'student-1': 0 },
+  );
+
+  // An existing receiver count must survive the backfill untouched.
+  await db.collection('conversations').doc(conversationId).update({
+    unreadCount: { 'owner-1': 2 },
+  });
+  await invoke(
+    openConversation,
+    { otherUserId: 'owner-1', roomId: 'RM-1' },
+    'student-1',
+  );
+  const preserved = await db
+    .collection('conversations')
+    .doc(conversationId)
+    .get();
+  check(
+    'the unread backfill keeps an existing counter',
+    preserved.get('unreadCount'),
+    { 'owner-1': 2, 'student-1': 0 },
+  );
+
+  // A legacy map with a third-party key would be refused by the conversation
+  // rules on the next client message; reopening must clean it.
+  await db.collection('conversations').doc(conversationId).update({
+    unreadCount: { 'owner-1': 2, 'student-1': 0, intruder: 5 },
+  });
+  await invoke(
+    openConversation,
+    { otherUserId: 'owner-1', roomId: 'RM-1' },
+    'student-1',
+  );
+  const cleaned = await db
+    .collection('conversations')
+    .doc(conversationId)
+    .get();
+  check(
+    'the unread backfill drops third-party counters',
+    cleaned.get('unreadCount'),
+    { 'owner-1': 2, 'student-1': 0 },
+  );
 }
 
 async function testConversationCleanupMarksBeforeDeletingMessages() {

@@ -1952,11 +1952,53 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
 
       // An existing conversation stays readable after a block, but the
       // Firestore rules refuse every new message in either direction.
-      transaction.update(conversationRef, {
+      //
+      // New conversations used to be created with an empty unread map and
+      // the client only increments the receiver's entry. Backfill the two
+      // participant counters so a client which writes a partial map can
+      // still send its first message.
+      const existingUnread = conversationSnapshot.get('unreadCount');
+      const existingUnreadRecord =
+        existingUnread &&
+        typeof existingUnread === 'object' &&
+        !Array.isArray(existingUnread)
+          ? (existingUnread as Record<string, unknown>)
+          : null;
+      const normalizedUnread: Record<string, number> = {};
+      let unreadNeedsBackfill = false;
+      for (const participantId of participants) {
+        const value = existingUnreadRecord
+          ? existingUnreadRecord[participantId]
+          : undefined;
+        if (
+          typeof value === 'number' &&
+          Number.isInteger(value) &&
+          value >= 0 &&
+          value <= 1000
+        ) {
+          normalizedUnread[participantId] = value;
+        } else {
+          normalizedUnread[participantId] = 0;
+          unreadNeedsBackfill = true;
+        }
+      }
+      if (
+        existingUnreadRecord &&
+        Object.keys(existingUnreadRecord).some(
+          (participantId) => !participants.includes(participantId),
+        )
+      ) {
+        unreadNeedsBackfill = true;
+      }
+      const conversationUpdate: Record<string, any> = {
         participantNames,
         roomId: effectiveRoomId,
         roomTitle,
-      });
+      };
+      if (unreadNeedsBackfill) {
+        conversationUpdate.unreadCount = normalizedUnread;
+      }
+      transaction.update(conversationRef, conversationUpdate);
       result = {
         success: true,
         conversationId,
@@ -1990,7 +2032,10 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
       lastMessageAt: firestore.FieldValue.serverTimestamp(),
       createdAt: firestore.FieldValue.serverTimestamp(),
       updatedAt: firestore.FieldValue.serverTimestamp(),
-      unreadCount: {},
+      unreadCount: {
+        [participants[0]]: 0,
+        [participants[1]]: 0,
+      },
     });
     if (!contextSnapshot.exists) {
       transaction.set(contextRef, {
