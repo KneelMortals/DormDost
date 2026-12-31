@@ -35,8 +35,10 @@ import {
 } from './roomValidation';
 import {
   assertActiveAccount,
-  assertLiveVerifiedPhone,
+  assertLiveVerifiedPhoneWithUser,
   canActAsAdmin,
+  readLiveAuthUser,
+  readLiveParticipantProfile,
 } from './accounts';
 import {
   assertPairIsNotBlocked,
@@ -85,15 +87,6 @@ function participantRole(snapshot: firestore.DocumentSnapshot): string {
  * phone requirement. An invalid role is left to the transaction-time
  * role/registration/activity checks, which fail closed.
  */
-async function assertLiveParticipantPhone(
-  uid: string,
-  role: string,
-): Promise<void> {
-  if (role === 'student' || role === 'owner') {
-    await assertLiveVerifiedPhone(uid);
-  }
-}
-
 /**
  * Ensures that the participant still has the role which was checked against
  * live Firebase Auth before the transaction started.
@@ -302,12 +295,12 @@ export const createJoinRequest = callableHttps.onCall(async (data, context) => {
       'You cannot request to join your own room',
     );
   }
-  const expectedOwnerSnapshot = await db
-    .collection('users')
-    .doc(expectedOwnerId)
-    .get();
-  const expectedOwnerRole = participantRole(expectedOwnerSnapshot);
-  await assertLiveParticipantPhone(expectedOwnerId, expectedOwnerRole);
+  // The owner profile and its live Auth record are independent reads;
+  // running them together removes one sequential round trip before the
+  // transaction.
+  const expectedOwnerRole = (
+    await readLiveParticipantProfile(expectedOwnerId)
+  ).role;
 
   // ---------------------------------------------------------------------
   // The id of the request.
@@ -664,15 +657,9 @@ export const respondToJoinRequest = callableHttps.onCall(async (data, context) =
     if (approve && preliminaryData.ownerId === uid) {
       expectedStudentId = String(preliminaryData.studentId || '').trim();
       if (expectedStudentId) {
-        const preliminaryStudent = await db
-          .collection('users')
-          .doc(expectedStudentId)
-          .get();
-        expectedStudentRole = participantRole(preliminaryStudent);
-        await assertLiveParticipantPhone(
-          expectedStudentId,
-          expectedStudentRole,
-        );
+        expectedStudentRole = (
+          await readLiveParticipantProfile(expectedStudentId)
+        ).role;
       }
     }
   }
@@ -1000,36 +987,45 @@ export const confirmJoinAsStudent = callableHttps.onCall(async (data, context) =
     throw new functions.https.HttpsError('invalid-argument', 'Missing booking request');
   }
 
-  await assertActiveAccount(uid);
-
   const ref = db.collection('joinRequests').doc(requestId);
+
+  // The live account check and the preliminary request read are independent.
+  // Starting them together hides the Firestore read behind the live Auth
+  // lookup while the account error keeps its precedence.
+  const [accountOutcome, preliminaryOutcome] = await Promise.allSettled([
+    assertActiveAccount(uid),
+    ref.get(),
+  ]);
+  if (accountOutcome.status === 'rejected') throw accountOutcome.reason;
+  if (preliminaryOutcome.status === 'rejected') {
+    throw preliminaryOutcome.reason;
+  }
 
   // The owner is the other participant in this confirmation. Verify the
   // owner's live Firebase phone before the transaction, then re-check the
   // owner identity, role, registration and active state in the transaction.
   let expectedOwnerId = '';
   let expectedOwnerRole = '';
-  const preliminaryRequest = await ref.get();
+  const preliminaryRequest = preliminaryOutcome.value;
   if (preliminaryRequest.exists) {
     const preliminaryData = preliminaryRequest.data() as Record<string, any>;
     if (preliminaryData.studentId === uid) {
       expectedOwnerId = String(preliminaryData.ownerId || '').trim();
       if (expectedOwnerId) {
-        const preliminaryOwner = await db
-          .collection('users')
-          .doc(expectedOwnerId)
-          .get();
-        expectedOwnerRole = participantRole(preliminaryOwner);
-        await assertLiveParticipantPhone(
-          expectedOwnerId,
-          expectedOwnerRole,
-        );
+        expectedOwnerRole = (
+          await readLiveParticipantProfile(expectedOwnerId)
+        ).role;
       }
     }
   }
 
+  const paymentRef = db.collection('payments').doc(requestId);
+  const tenantRef = db.collection('users').doc(uid);
   const outcome = await db.runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(ref);
+    // The request, the live tenant profile and the payment document are
+    // read in one batch; the validation order below is unchanged.
+    const [snapshot, tenantSnapshot, paymentSnapshot] =
+      await transaction.getAll(ref, tenantRef, paymentRef);
     if (!snapshot.exists) {
       throw new functions.https.HttpsError(
         'not-found',
@@ -1053,9 +1049,6 @@ export const confirmJoinAsStudent = callableHttps.onCall(async (data, context) =
       );
     }
 
-    const tenantSnapshot = await transaction.get(
-      db.collection('users').doc(uid),
-    );
     if (
       !canBookAsStudent({
         exists: tenantSnapshot.exists,
@@ -1081,9 +1074,6 @@ export const confirmJoinAsStudent = callableHttps.onCall(async (data, context) =
     // The payment window runs from the owner's acceptance. An expired unpaid
     // request is closed here (and the caller is told after the commit)
     // instead of moving further into the payment flow.
-    const paymentSnapshot = await transaction.get(
-      db.collection('payments').doc(requestId),
-    );
     const payment = paymentSnapshot.exists
       ? (paymentSnapshot.data() as Record<string, any>)
       : null;
@@ -1120,8 +1110,19 @@ export const confirmJoinAsStudent = callableHttps.onCall(async (data, context) =
     // Both the owner profile and the listing are checked in the same
     // transaction as the confirmation. A deleted owner, a demoted owner or
     // an unavailable room cannot become payable through a stale request.
-    const ownerSnapshot = await transaction.get(
+    // The owner profile, the listing and both block documents are read
+    // together in one batch.
+    const ownerRoomPair = [uid, ownerId].sort();
+    const [
+      ownerSnapshot,
+      firstBlockSnapshot,
+      secondBlockSnapshot,
+      roomSnapshot,
+    ] = await transaction.getAll(
       db.collection('users').doc(ownerId),
+      blockedUserRef(ownerRoomPair[0], ownerRoomPair[1]),
+      blockedUserRef(ownerRoomPair[1], ownerRoomPair[0]),
+      db.collection('rooms').doc(roomId),
     );
     assertParticipantRoleUnchanged(
       ownerSnapshot,
@@ -1142,16 +1143,12 @@ export const confirmJoinAsStudent = callableHttps.onCall(async (data, context) =
       );
     }
 
-    const blockState = await readPairBlockStateInTransaction(
-      transaction,
-      uid,
-      ownerId,
-    );
+    const blockState = {
+      firstBlockedSecond: firstBlockSnapshot.exists,
+      secondBlockedFirst: secondBlockSnapshot.exists,
+    };
     assertPairIsNotBlocked(blockState);
 
-    const roomSnapshot = await transaction.get(
-      db.collection('rooms').doc(roomId),
-    );
     if (!roomSnapshot.exists) {
       throw new functions.https.HttpsError(
         'failed-precondition',
@@ -1260,7 +1257,14 @@ export const cancelJoinRequest = callableHttps.onCall(async (data, context) => {
   // The request is read inside the transaction, so the state that is
   // checked is the state the write is based on.
   const cancellation = await db.runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(ref);
+    // The request, the caller profile and the payment document are read in
+    // one batch; the validation order below is unchanged.
+    const [snapshot, callerSnapshot, paymentSnapshot] =
+      await transaction.getAll(
+        ref,
+        db.collection('users').doc(uid),
+        db.collection('payments').doc(requestId),
+      );
     if (!snapshot.exists) {
       throw new functions.https.HttpsError(
         'not-found',
@@ -1273,9 +1277,6 @@ export const cancelJoinRequest = callableHttps.onCall(async (data, context) => {
     // The caller is either one of the two booking parties or a live
     // administrator. The live administrator profile is read in this
     // transaction so a demotion or ban is serialized with the cancellation.
-    const callerSnapshot = await transaction.get(
-      db.collection('users').doc(uid),
-    );
     const callerIsOwner = data.ownerId === uid;
     const callerIsStudent = data.studentId === uid;
     const callerIsAdmin = canActAsAdmin({
@@ -1387,9 +1388,6 @@ export const cancelJoinRequest = callableHttps.onCall(async (data, context) => {
     // newly submitted payment always has a matching payment document. Both
     // sources therefore have to agree before a cancellation is allowed.
     // -------------------------------------------------------------------
-    const paymentSnapshot = await transaction.get(
-      db.collection('payments').doc(requestId),
-    );
     const paymentStatus = paymentSnapshot.exists
       ? String(paymentSnapshot.get('status') || '')
       : '';
@@ -1547,11 +1545,27 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
     );
   }
 
-  await assertActiveAccount(uid);
-
   const requestRef = requestId
     ? db.collection('joinRequests').doc(requestId)
     : null;
+  const requestedRoomRef = requestedRoomId
+    ? db.collection('rooms').doc(requestedRoomId)
+    : null;
+
+  // The live account check and the first Firestore read are independent.
+  // Starting them together removes one round-trip while the account error
+  // keeps its precedence over every later validation. When the route names
+  // the room, its read starts in the same round too; its result is only used
+  // after the request validation below has accepted the same room.
+  const [accountOutcome, requestOutcome, requestedRoomOutcome] =
+    await Promise.allSettled([
+      assertActiveAccount(uid),
+      requestRef ? requestRef.get() : Promise.resolve(null),
+      requestedRoomRef ? requestedRoomRef.get() : Promise.resolve(null),
+    ]);
+  if (accountOutcome.status === 'rejected') throw accountOutcome.reason;
+  if (requestOutcome.status === 'rejected') throw requestOutcome.reason;
+  const preliminaryRequest = requestOutcome.value;
 
   // Resolve the caller/peer relationship before checking the peer's live
   // phone. `otherUserId` is client supplied, so probing Firebase Auth first
@@ -1562,8 +1576,7 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
   let expectedRoomOwnerId = '';
   let requestCallerIsStudent = false;
   if (requestRef) {
-    const preliminaryRequest = await requestRef.get();
-    if (!preliminaryRequest.exists) {
+    if (!preliminaryRequest || !preliminaryRequest.exists) {
       throw new functions.https.HttpsError(
         'not-found',
         'That booking request no longer exists',
@@ -1608,10 +1621,18 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
     expectedRoomOwnerId = otherUserId;
   }
 
-  const preliminaryRoom = await db
-    .collection('rooms')
-    .doc(expectedRoomId)
-    .get();
+  let preliminaryRoom: firestore.DocumentSnapshot;
+  if (requestedRoomId && requestedRoomId === expectedRoomId) {
+    if (requestedRoomOutcome.status === 'rejected') {
+      throw requestedRoomOutcome.reason;
+    }
+    preliminaryRoom = requestedRoomOutcome.value as firestore.DocumentSnapshot;
+  } else {
+    preliminaryRoom = await db
+      .collection('rooms')
+      .doc(expectedRoomId)
+      .get();
+  }
   if (!preliminaryRoom.exists) {
     throw new functions.https.HttpsError(
       'not-found',
@@ -1634,9 +1655,18 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
     );
   }
 
-  const [preliminaryCaller, preliminaryPeer] = await Promise.all([
+  // The peer is now proven to be the other party in this exact booking or
+  // room interaction (the relationship and room-owner checks above ran
+  // first), so its live Auth record can be read together with the profiles
+  // instead of after them. A failed lookup is only surfaced when the live
+  // role turns out to be a student or owner.
+  const [preliminaryCaller, preliminaryPeer, peerAuth] = await Promise.all([
     db.collection('users').doc(uid).get(),
     db.collection('users').doc(otherUserId).get(),
+    readLiveAuthUser(otherUserId).then(
+      (user) => ({ ok: true as const, user }),
+      (error) => ({ ok: false as const, error }),
+    ),
   ]);
   const callerIsStudent = canBookAsStudent({
     exists: preliminaryCaller.exists,
@@ -1695,11 +1725,18 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
   }
 
   // The peer is now proven to be the other party in this exact booking or
-  // room interaction. Only then is its live Firebase phone checked. The
-  // transaction below re-reads the peer and refuses any changed identity or
-  // role.
+  // room interaction. Only then is its live Firebase phone decision applied;
+  // the transaction below re-reads the peer and refuses any changed identity
+  // or role.
   expectedPeerRole = participantRole(preliminaryPeer);
-  await assertLiveParticipantPhone(otherUserId, expectedPeerRole);
+  if (expectedPeerRole === 'student' || expectedPeerRole === 'owner') {
+    if (!peerAuth.ok) throw peerAuth.error;
+    await assertLiveVerifiedPhoneWithUser(
+      otherUserId,
+      peerAuth.user,
+      preliminaryPeer,
+    );
+  }
 
   const participants = [uid, otherUserId].sort();
   const conversationId = participants.join('_');
@@ -1711,11 +1748,50 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
     let requestSnapshot: firestore.DocumentSnapshot | null = null;
     let requestStatus = '';
 
+    // Every document the transaction reads is known from the validated
+    // inputs and the preliminary read, so the booking request (when
+    // present), the listing, both profiles, both block documents, the
+    // conversation and its create-once context are fetched in one batch.
+    // This replaces up to eight sequential transaction reads with one
+    // round-trip while every validation below keeps its exact order.
+    const sortedPair = [uid, otherUserId].sort();
+    const contextId = requestId || expectedRoomId;
+    const contextRef = conversationRef.collection('contexts').doc(contextId);
+    const batchRefs: firestore.DocumentReference[] = [];
+    let requestIndex = -1;
+    if (requestRef) {
+      requestIndex = batchRefs.length;
+      batchRefs.push(requestRef);
+    }
+    const roomIndex = batchRefs.length;
+    batchRefs.push(db.collection('rooms').doc(expectedRoomId));
+    const callerIndex = batchRefs.length;
+    batchRefs.push(db.collection('users').doc(uid));
+    const peerIndex = batchRefs.length;
+    batchRefs.push(db.collection('users').doc(otherUserId));
+    const firstBlockIndex = batchRefs.length;
+    batchRefs.push(blockedUserRef(sortedPair[0], sortedPair[1]));
+    const secondBlockIndex = batchRefs.length;
+    batchRefs.push(blockedUserRef(sortedPair[1], sortedPair[0]));
+    const conversationIndex = batchRefs.length;
+    batchRefs.push(conversationRef);
+    const contextIndex = batchRefs.length;
+    batchRefs.push(contextRef);
+    const batchSnapshots = await transaction.getAll(...batchRefs);
+
+    let roomSnapshot = batchSnapshots[roomIndex];
+    const callerSnapshot = batchSnapshots[callerIndex];
+    const peerSnapshot = batchSnapshots[peerIndex];
+    const conversationSnapshot = batchSnapshots[conversationIndex];
+    const contextSnapshot = batchSnapshots[contextIndex];
+    const sortedFirstBlock = batchSnapshots[firstBlockIndex];
+    const sortedSecondBlock = batchSnapshots[secondBlockIndex];
+
     // A booking request is the owner-side route into a conversation. The
     // request itself proves that the two accounts may talk, and its room is
     // the listing shown in the chat.
     if (requestRef) {
-      requestSnapshot = await transaction.get(requestRef);
+      requestSnapshot = batchSnapshots[requestIndex];
       if (!requestSnapshot.exists) {
         throw new functions.https.HttpsError(
           'not-found',
@@ -1755,16 +1831,13 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
         );
       }
       effectiveRoomId = requestRoomId;
+      if (effectiveRoomId !== expectedRoomId) {
+        roomSnapshot = await transaction.get(
+          db.collection('rooms').doc(effectiveRoomId),
+        );
+      }
     }
 
-    const roomRef = db.collection('rooms').doc(effectiveRoomId);
-    const roomSnapshot = await transaction.get(roomRef);
-    const callerSnapshot = await transaction.get(
-      db.collection('users').doc(uid),
-    );
-    const peerSnapshot = await transaction.get(
-      db.collection('users').doc(otherUserId),
-    );
     assertParticipantRoleUnchanged(
       peerSnapshot,
       expectedPeerRole,
@@ -1845,12 +1918,16 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
       }
     }
 
-    const blockState = await readPairBlockStateInTransaction(
-      transaction,
-      uid,
-      otherUserId,
-    );
-    const conversationSnapshot = await transaction.get(conversationRef);
+    const blockState =
+      sortedPair[0] === uid
+        ? {
+            firstBlockedSecond: sortedFirstBlock.exists,
+            secondBlockedFirst: sortedSecondBlock.exists,
+          }
+        : {
+            firstBlockedSecond: sortedSecondBlock.exists,
+            secondBlockedFirst: sortedFirstBlock.exists,
+          };
     if (conversationSnapshot.get('deletionInProgress') === true) {
       throw new functions.https.HttpsError(
         'failed-precondition',
@@ -1907,16 +1984,10 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
       safeRoomTitle(roomSnapshot.get('title') || '') ||
       safeRoomTitle(requestSnapshot?.get('roomTitle')) ||
       safeRoomTitle(requestSnapshot?.get('roomTitleAtRequest'));
-    const contextId = requestId || effectiveRoomId;
-    const contextRef = conversationRef
-      .collection('contexts')
-      .doc(contextId);
     // Context documents are create-once. The captured listing title and the
     // original capture time describe the context which opened this chat and
-    // must not be reset merely because the conversation is opened again.
-    // The context is read before either parent or child is written because a
-    // Firestore transaction cannot read a document after writing it.
-    const contextSnapshot = await transaction.get(contextRef);
+    // must not be reset merely because the conversation is opened again. The
+    // context was part of the single read batch above, before any write.
 
     if (conversationSnapshot.exists) {
       const existing = Array.from(
@@ -2083,48 +2154,61 @@ export const notifyUser = callableHttps.onCall(async (data, context) => {
   }
 
   const uid = context.auth.uid;
-  await assertActiveAccount(uid);
+  // The live account check is started before the synchronous argument
+  // validation and awaited together with the first Firestore read below. It
+  // still keeps its precedence over every argument and relationship error.
+  const accountCheck = assertActiveAccount(uid);
   const recipientId = String(data?.userId || '').trim();
   const type = String(data?.type || '').trim();
   const payload = (data?.data && typeof data.data === 'object'
     ? data.data
     : {}) as Record<string, unknown>;
 
+  const conversationId = String(payload.conversationId || '').trim();
+  const messageId = String(payload.messageId || '').trim();
+  let inputError: functions.https.HttpsError | null = null;
   if (!recipientId) {
-    throw new functions.https.HttpsError('invalid-argument', 'Missing recipient');
-  }
-  if (recipientId === uid) {
-    throw new functions.https.HttpsError(
+    inputError = new functions.https.HttpsError(
+      'invalid-argument',
+      'Missing recipient',
+    );
+  } else if (recipientId === uid) {
+    inputError = new functions.https.HttpsError(
       'invalid-argument',
       'You cannot send a notification to yourself',
     );
-  }
-  if (type !== 'newMessage') {
-    throw new functions.https.HttpsError(
+  } else if (type !== 'newMessage') {
+    inputError = new functions.https.HttpsError(
       'invalid-argument',
       'Only chat notifications may be sent by a client',
     );
-  }
-
-  const conversationId = String(payload.conversationId || '').trim();
-  const messageId = String(payload.messageId || '').trim();
-  if (!conversationId || !messageId) {
-    throw new functions.https.HttpsError(
+  } else if (!conversationId || !messageId) {
+    inputError = new functions.https.HttpsError(
       'invalid-argument',
       'Missing chat message',
     );
+  } else if (conversationId.length > 512 || messageId.length > 512) {
+    inputError = new functions.https.HttpsError(
+      'invalid-argument',
+      'Invalid chat message',
+    );
   }
-  if (conversationId.length > 512 || messageId.length > 512) {
-    throw new functions.https.HttpsError('invalid-argument', 'Invalid chat message');
+  if (inputError) {
+    await accountCheck;
+    throw inputError;
   }
 
   // Prove the caller/recipient relationship before looking up the recipient's
   // live phone. Both ids are client supplied; checking Firebase Auth first
   // would expose an arbitrary account's phone-verification state.
-  const preliminaryConversation = await db
-    .collection('conversations')
-    .doc(conversationId)
-    .get();
+  const conversationRef = db.collection('conversations').doc(conversationId);
+  const [accountOutcome, preliminaryConversationOutcome] =
+    await Promise.allSettled([accountCheck, conversationRef.get()]);
+  if (accountOutcome.status === 'rejected') throw accountOutcome.reason;
+  if (preliminaryConversationOutcome.status === 'rejected') {
+    throw preliminaryConversationOutcome.reason;
+  }
+  const preliminaryConversation = preliminaryConversationOutcome.value;
   if (!preliminaryConversation.exists) {
     throw new functions.https.HttpsError('not-found', 'Unknown conversation');
   }
@@ -2151,12 +2235,21 @@ export const notifyUser = callableHttps.onCall(async (data, context) => {
     );
   }
 
-  const preliminaryMessage = await db
-    .collection('conversations')
-    .doc(conversationId)
-    .collection('messages')
-    .doc(messageId)
-    .get();
+  const preliminaryIsSupport =
+    preliminaryConversation.get('conversationType') === 'adminSupport';
+  const messageRef = conversationRef.collection('messages').doc(messageId);
+  const supportOperationRef = db
+    .collection(ADMIN_SUPPORT_CONVERSATION_OPERATIONS)
+    .doc(conversationId);
+  const [preliminaryMessageOutcome, preliminarySupportOutcome] =
+    await Promise.allSettled([
+      messageRef.get(),
+      preliminaryIsSupport ? supportOperationRef.get() : Promise.resolve(null),
+    ]);
+  if (preliminaryMessageOutcome.status === 'rejected') {
+    throw preliminaryMessageOutcome.reason;
+  }
+  const preliminaryMessage = preliminaryMessageOutcome.value;
   if (!preliminaryMessage.exists) {
     throw new functions.https.HttpsError(
       'not-found',
@@ -2179,21 +2272,23 @@ export const notifyUser = callableHttps.onCall(async (data, context) => {
   // An opaque administrator support identity is only a routing label. Resolve
   // it through the server-only conversation operation so the notification is
   // delivered to the real administrator instead of the synthetic profile.
-  const preliminarySupportOperation = await db
-    .collection(ADMIN_SUPPORT_CONVERSATION_OPERATIONS)
-    .doc(conversationId)
-    .get();
+  // Ordinary conversations never read the support mapping.
+  let preliminarySupportOperation: firestore.DocumentSnapshot | null = null;
+  if (preliminaryIsSupport) {
+    if (preliminarySupportOutcome.status === 'rejected') {
+      throw preliminarySupportOutcome.reason;
+    }
+    preliminarySupportOperation = preliminarySupportOutcome.value;
+  }
   let notificationRecipientId = recipientId;
-  if (
-    preliminaryConversation.exists &&
-    preliminaryConversation.get('conversationType') === 'adminSupport'
-  ) {
+  if (preliminaryIsSupport) {
     const conversationAdminId = String(
       preliminaryConversation.get('adminId') || '',
     ).trim();
-    const operation = preliminarySupportOperation.exists
-      ? (preliminarySupportOperation.data() as Record<string, any>)
-      : null;
+    const operation =
+      preliminarySupportOperation && preliminarySupportOperation.exists
+        ? (preliminarySupportOperation.data() as Record<string, any>)
+        : null;
     if (conversationAdminId === ADMIN_SUPPORT_IDENTITY) {
       if (
         !operation ||
@@ -2230,15 +2325,9 @@ export const notifyUser = callableHttps.onCall(async (data, context) => {
   // therefore needs a live verified Firebase phone. Administrators remain
   // exempt. The transaction below re-reads the recipient and checks the same
   // role, registration and active state before writing the notification.
-  const preliminaryRecipient = await db
-    .collection('users')
-    .doc(notificationRecipientId)
-    .get();
-  const expectedRecipientRole = participantRole(preliminaryRecipient);
-  await assertLiveParticipantPhone(
-    notificationRecipientId,
-    expectedRecipientRole,
-  );
+  const expectedRecipientRole = (
+    await readLiveParticipantProfile(notificationRecipientId)
+  ).role;
 
   // The deterministic id makes the notification idempotent. One sent
   // message can therefore create at most one notification, no matter how
@@ -2249,14 +2338,45 @@ export const notifyUser = callableHttps.onCall(async (data, context) => {
     .digest('hex')}`;
   const notificationRef = db.collection('notifications').doc(notificationId);
 
+  // The transaction callback may run more than once; the recipient snapshot
+  // of the committed attempt is kept for the push below so FCM does not
+  // re-read the same profile a second time.
+  let notificationRecipientSnapshot: firestore.DocumentSnapshot | undefined;
+  // The block pair is checked against the conversation participant id
+  // (`recipientId`), exactly like the previous readPairBlockStateInTransaction
+  // call did; an administrator-support identity is not a blockable peer.
+  const sortedPair = [uid, recipientId].sort();
   const notification = await db.runTransaction(async (transaction) => {
-    // The live actor, recipient, conversation, exact message and existing
-    // notification are checked in one transaction. A ban, deletion fence or
-    // conversation cleanup which commits first therefore rejects the late
-    // notification.
-    const actorSnapshot = await transaction.get(
+    // The live actor, recipient, conversation, support mapping, exact
+    // message, existing notification and both block documents are read in a
+    // single batch. This replaces six sequential transaction read rounds
+    // while the validation order below stays identical, so a ban, deletion
+    // fence or conversation cleanup which commits first still rejects the
+    // late notification.
+    const [
+      actorSnapshot,
+      recipientSnapshot,
+      conversationSnapshot,
+      supportOperationSnapshot,
+      messageSnapshot,
+      existingNotification,
+      firstBlockSnapshot,
+      secondBlockSnapshot,
+    ] = await transaction.getAll(
       db.collection('users').doc(uid),
+      db.collection('users').doc(notificationRecipientId),
+      db.collection('conversations').doc(conversationId),
+      db.collection(ADMIN_SUPPORT_CONVERSATION_OPERATIONS).doc(conversationId),
+      db
+        .collection('conversations')
+        .doc(conversationId)
+        .collection('messages')
+        .doc(messageId),
+      notificationRef,
+      blockedUserRef(sortedPair[0], sortedPair[1]),
+      blockedUserRef(sortedPair[1], sortedPair[0]),
     );
+    notificationRecipientSnapshot = recipientSnapshot;
     const actorState = {
       exists: actorSnapshot.exists,
       registrationCompleted: actorSnapshot.get('registrationCompleted'),
@@ -2273,9 +2393,6 @@ export const notifyUser = callableHttps.onCall(async (data, context) => {
       );
     }
 
-    const recipientSnapshot = await transaction.get(
-      db.collection('users').doc(notificationRecipientId),
-    );
     if (!notificationRecipientAllows(recipientSnapshot, type)) {
       throw new functions.https.HttpsError(
         'failed-precondition',
@@ -2298,17 +2415,6 @@ export const notifyUser = callableHttps.onCall(async (data, context) => {
       );
     }
 
-    const [conversationSnapshot, supportOperationSnapshot] =
-      await Promise.all([
-        transaction.get(
-          db.collection('conversations').doc(conversationId),
-        ),
-        transaction.get(
-          db
-            .collection(ADMIN_SUPPORT_CONVERSATION_OPERATIONS)
-            .doc(conversationId),
-        ),
-      ]);
     if (!conversationSnapshot.exists) {
       throw new functions.https.HttpsError('not-found', 'Unknown conversation');
     }
@@ -2403,20 +2509,18 @@ export const notifyUser = callableHttps.onCall(async (data, context) => {
       );
     }
 
-    const blockState = await readPairBlockStateInTransaction(
-      transaction,
-      uid,
-      recipientId,
-    );
+    const blockState =
+      sortedPair[0] === uid
+        ? {
+            firstBlockedSecond: firstBlockSnapshot.exists,
+            secondBlockedFirst: secondBlockSnapshot.exists,
+          }
+        : {
+            firstBlockedSecond: secondBlockSnapshot.exists,
+            secondBlockedFirst: firstBlockSnapshot.exists,
+          };
     assertPairIsNotBlocked(blockState);
 
-    const messageSnapshot = await transaction.get(
-      db
-        .collection('conversations')
-        .doc(conversationId)
-        .collection('messages')
-        .doc(messageId),
-    );
     if (!messageSnapshot.exists) {
       throw new functions.https.HttpsError(
         'not-found',
@@ -2436,7 +2540,6 @@ export const notifyUser = callableHttps.onCall(async (data, context) => {
       );
     }
 
-    const existingNotification = await transaction.get(notificationRef);
     if (existingNotification.exists) {
       return { created: false, title: '', body: '' };
     }
@@ -2490,6 +2593,9 @@ export const notifyUser = callableHttps.onCall(async (data, context) => {
       notification.title,
       notification.body,
       { conversationId, messageId, type },
+      notificationRecipientSnapshot
+        ? { profileSnapshot: notificationRecipientSnapshot }
+        : {},
     );
   }
 

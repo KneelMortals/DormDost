@@ -15,37 +15,17 @@ import './firebase';
 const db = firestore.getFirestore();
 
 /**
- * Confirms that Firebase still has a verified phone linked to the account.
+ * Reads the live Firebase Auth record of one account.
  *
- * A non-empty Firebase `phoneNumber` is not enough: the Admin SDK can attach
- * a number without the SMS challenge, and the live record does not say which
- * of the two happened. The number is therefore only accepted when the server
- * holds a proof that the owner completed Firebase's phone challenge for
- * exactly this number. The proof is either the durable server-only document
- * or the signed `dormDostVerifiedPhone` claim, and both are bound to the
- * live number.
- *
- * The Firestore profile is a server-owned cache of that decision. It is
- * necessary for efficient rule evaluation, but it cannot by itself detect a
- * phone provider which a modified client unlinked without calling
- * `syncAuthProfile`. Firebase Auth has no provider-update trigger, so every
- * sensitive callable reads the live user record before it grants tenant
- * access. A failed lookup fails closed.
+ * The lookup fails closed with the same error mapping every authorization
+ * helper used before, and it is exported so a caller can start it in
+ * parallel with an independent Firestore profile read.
  */
-export async function assertLiveVerifiedPhone(
+export async function readLiveAuthUser(
   uid: string,
-  cachedProfile?: firestore.DocumentSnapshot,
-): Promise<void> {
-  if (!uid) {
-    throw new functions.https.HttpsError(
-      'permission-denied',
-      'Please sign in before using this feature.',
-    );
-  }
-
-  let user: authSdk.UserRecord;
+): Promise<authSdk.UserRecord> {
   try {
-    user = await authSdk.getAuth().getUser(uid);
+    return await authSdk.getAuth().getUser(uid);
   } catch (error) {
     const code = String((error as { code?: unknown })?.code || '').trim();
     console.error('Could not read the live Firebase Auth identity:', error);
@@ -54,6 +34,27 @@ export async function assertLiveVerifiedPhone(
       code === 'auth/user-not-found'
         ? 'Your authentication account no longer exists.'
         : 'The account state could not be verified. Please try again.',
+    );
+  }
+}
+
+/**
+ * Applies the live verified-phone decision to an already-read Auth record.
+ *
+ * Starting the Auth lookup and the Firestore profile read together saves a
+ * sequential round-trip on every sensitive callable. The decision itself is
+ * unchanged: the live Auth phone and its server-issued proof remain
+ * authoritative, and the rules-facing cache is updated only from that fact.
+ */
+export async function assertLiveVerifiedPhoneWithUser(
+  uid: string,
+  user: authSdk.UserRecord,
+  cachedProfile?: firestore.DocumentSnapshot,
+): Promise<void> {
+  if (!uid) {
+    throw new functions.https.HttpsError(
+      'permission-denied',
+      'Please sign in before using this feature.',
     );
   }
 
@@ -84,6 +85,120 @@ export async function assertLiveVerifiedPhone(
   // just read the profile pass that snapshot so the cache comparison does not
   // cost a second Firestore read.
   await cacheLivePhoneState(uid, verifiedPhone, true, cachedProfile);
+}
+
+/**
+ * Confirms that Firebase still has a verified phone linked to the account.
+ *
+ * A non-empty Firebase `phoneNumber` is not enough: the Admin SDK can attach
+ * a number without the SMS challenge, and the live record does not say which
+ * of the two happened. The number is therefore only accepted when the server
+ * holds a proof that the owner completed Firebase's phone challenge for
+ * exactly this number. The proof is either the durable server-only document
+ * or the signed `dormDostVerifiedPhone` claim, and both are bound to the
+ * live number.
+ *
+ * The Firestore profile is a server-owned cache of that decision. It is
+ * necessary for efficient rule evaluation, but it cannot by itself detect a
+ * phone provider which a modified client unlinked without calling
+ * `syncAuthProfile`. Firebase Auth has no provider-update trigger, so every
+ * sensitive callable reads the live user record before it grants tenant
+ * access. A failed lookup fails closed.
+ */
+export async function assertLiveVerifiedPhone(
+  uid: string,
+  cachedProfile?: firestore.DocumentSnapshot,
+): Promise<void> {
+  if (!uid) {
+    throw new functions.https.HttpsError(
+      'permission-denied',
+      'Please sign in before using this feature.',
+    );
+  }
+
+  const user = await readLiveAuthUser(uid);
+  await assertLiveVerifiedPhoneWithUser(uid, user, cachedProfile);
+}
+
+/**
+ * Starts the caller's Firestore profile read and live Auth lookup together.
+ *
+ * The two reads are independent: the profile decides whether the account is
+ * allowed to act at all, and the live Auth record is only consulted after the
+ * profile proves the account is a student or owner. Running them in parallel
+ * removes one sequential round trip from every authorized callable while
+ * `Promise.allSettled` keeps the error precedence unchanged.
+ */
+async function readProfileWithLiveAuth(uid: string): Promise<{
+  profile: PromiseSettledResult<firestore.DocumentSnapshot>;
+  auth: PromiseSettledResult<authSdk.UserRecord>;
+}> {
+  const [profile, auth] = await Promise.allSettled([
+    db.collection('users').doc(uid).get(),
+    readLiveAuthUser(uid),
+  ]);
+  return { profile, auth };
+}
+
+/**
+ * Unwraps a profile read which failed. A failed authorization lookup must
+ * **not** fail open: otherwise a banned account could keep using the API
+ * during a transient Firestore error.
+ */
+function requireProfileRead(
+  uid: string,
+  outcome: PromiseSettledResult<firestore.DocumentSnapshot>,
+): firestore.DocumentSnapshot {
+  if (outcome.status === 'rejected') {
+    console.error(`Could not read the profile of ${uid}:`, outcome.reason);
+    throw new functions.https.HttpsError(
+      'permission-denied',
+      'The account state could not be verified. Please try again.',
+    );
+  }
+  return outcome.value;
+}
+
+/** Applies the live verified-phone decision from the parallel Auth read. */
+async function assertVerifiedPhoneFromRead(
+  uid: string,
+  auth: PromiseSettledResult<authSdk.UserRecord>,
+  cachedProfile: firestore.DocumentSnapshot,
+): Promise<void> {
+  if (auth.status === 'rejected') throw auth.reason;
+  await assertLiveVerifiedPhoneWithUser(uid, auth.value, cachedProfile);
+}
+
+/**
+ * Reads an interaction participant's profile and its live Firebase Auth
+ * record in parallel and applies the live verified-phone check when the role
+ * is a student or owner.
+ *
+ * The two reads are independent, so starting them together removes one
+ * sequential round trip from every callable which verifies the other party.
+ * The profile read error keeps its precedence, and an administrator profile
+ * never consults the Auth result.
+ */
+export async function readLiveParticipantProfile(uid: string): Promise<{
+  snapshot: firestore.DocumentSnapshot;
+  role: string;
+}> {
+  const [profileOutcome, authOutcome] = await Promise.allSettled([
+    db.collection('users').doc(uid).get(),
+    readLiveAuthUser(uid),
+  ]);
+  if (profileOutcome.status === 'rejected') throw profileOutcome.reason;
+  const snapshot = profileOutcome.value;
+  const role = snapshot.exists
+    ? String(snapshot.get('role') || '')
+        .trim()
+        .toLowerCase()
+    : '';
+  if (role === 'student' || role === 'owner') {
+    if (authOutcome.status === 'rejected') throw authOutcome.reason;
+    await assertLiveVerifiedPhoneWithUser(uid, authOutcome.value, snapshot);
+  }
+  return { snapshot, role };
 }
 
 /**
@@ -190,19 +305,11 @@ export async function assertActiveAccount(uid: string): Promise<void> {
     );
   }
 
-  let snapshot: firestore.DocumentSnapshot;
-  try {
-    snapshot = await db.collection('users').doc(uid).get();
-  } catch (error) {
-    // A failed authorization lookup must **not** fail open. Otherwise a
-    // banned account can keep using the API during a transient Firestore
-    // error.
-    console.error(`Could not read the profile of ${uid}:`, error);
-    throw new functions.https.HttpsError(
-      'permission-denied',
-      'The account state could not be verified. Please try again.',
-    );
-  }
+  // Start the profile read and live Auth lookup together. The profile is
+  // checked first so a missing/incomplete/disabled account keeps its error
+  // precedence; only a live student or owner consults the Auth result.
+  const { profile, auth } = await readProfileWithLiveAuth(uid);
+  const snapshot = requireProfileRead(uid, profile);
 
   if (!snapshot.exists) {
     throw new functions.https.HttpsError(
@@ -247,7 +354,7 @@ export async function assertActiveAccount(uid: string): Promise<void> {
   }
 
   if (role === 'student' || role === 'owner') {
-    await assertLiveVerifiedPhone(uid, snapshot);
+    await assertVerifiedPhoneFromRead(uid, auth, snapshot);
     return;
   }
 
@@ -272,19 +379,12 @@ export async function assertLiveStudent(uid: string): Promise<void> {
     );
   }
 
-  let snapshot: firestore.DocumentSnapshot;
-  try {
-    // The role, registration state and active flag are read from the same
-    // snapshot. Reading them separately could combine values from two
-    // different versions of the profile.
-    snapshot = await db.collection('users').doc(uid).get();
-  } catch (error) {
-    console.error(`Could not read the profile of ${uid}:`, error);
-    throw new functions.https.HttpsError(
-      'permission-denied',
-      'The account state could not be verified. Please try again.',
-    );
-  }
+  // The role, registration state and active flag are read from the same
+  // snapshot. Reading them separately could combine values from two
+  // different versions of the profile. The live Auth lookup runs in parallel
+  // and is only consulted after the profile proves the caller is a student.
+  const { profile, auth } = await readProfileWithLiveAuth(uid);
+  const snapshot = requireProfileRead(uid, profile);
 
   if (!snapshot.exists || snapshot.get('registrationCompleted') !== true) {
     throw new functions.https.HttpsError(
@@ -310,7 +410,7 @@ export async function assertLiveStudent(uid: string): Promise<void> {
     );
   }
 
-  await assertLiveVerifiedPhone(uid);
+  await assertVerifiedPhoneFromRead(uid, auth, snapshot);
 }
 
 /**
@@ -406,19 +506,13 @@ export async function assertLiveOwner(uid: string): Promise<void> {
     );
   }
 
-  let snapshot: firestore.DocumentSnapshot;
-  try {
-    snapshot = await db.collection('users').doc(uid).get();
-  } catch (error) {
-    console.error(`Could not read the profile of ${uid}:`, error);
-    throw new functions.https.HttpsError(
-      'permission-denied',
-      'The account state could not be verified. Please try again.',
-    );
-  }
+  // The profile and live Auth record are independent; reading them together
+  // removes one sequential round trip from every owner-authorized callable.
+  const { profile, auth } = await readProfileWithLiveAuth(uid);
+  const snapshot = requireProfileRead(uid, profile);
 
   assertLiveOwnerProfileSnapshot(snapshot, uid);
-  await assertLiveVerifiedPhone(uid);
+  await assertVerifiedPhoneFromRead(uid, auth, snapshot);
 }
 
 /**
@@ -439,16 +533,8 @@ export async function assertLiveOwnerOrAdmin(
     );
   }
 
-  let snapshot: firestore.DocumentSnapshot;
-  try {
-    snapshot = await db.collection('users').doc(uid).get();
-  } catch (error) {
-    console.error(`Could not read the profile of ${uid}:`, error);
-    throw new functions.https.HttpsError(
-      'permission-denied',
-      'The account state could not be verified. Please try again.',
-    );
-  }
+  const { profile, auth } = await readProfileWithLiveAuth(uid);
+  const snapshot = requireProfileRead(uid, profile);
 
   const role = snapshot.exists
     ? String(snapshot.get('role') || '')
@@ -474,7 +560,7 @@ export async function assertLiveOwnerOrAdmin(
   }
 
   if (!callerIsAdmin) {
-    await assertLiveVerifiedPhone(uid);
+    await assertVerifiedPhoneFromRead(uid, auth, snapshot);
   }
 
   return role as 'owner' | 'admin';

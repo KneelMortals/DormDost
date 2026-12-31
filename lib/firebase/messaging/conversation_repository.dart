@@ -63,6 +63,21 @@ class AdminMessageRequestTracker {
       '$scope\u0000$canonicalContent';
 }
 
+/// A recently verified interaction snapshot handed over from
+/// [ConversationRepository.openConversation].
+///
+/// Opening a chat from a listing or a booking request already ran the full
+/// server verification (live account, peer phone, block state). Keeping that
+/// response for the immediately following chat route avoids running the same
+/// verification twice. The entry is one-shot and expires quickly; any later
+/// refresh still asks the server.
+class _SeededConversationDetails {
+  const _SeededConversationDetails({required this.at, required this.details});
+
+  final DateTime at;
+  final ConversationInteractionDetails details;
+}
+
 /// Data access for conversations and their messages.
 class ConversationRepository {
   static const Uuid _uuid = Uuid();
@@ -78,6 +93,24 @@ class ConversationRepository {
   /// one.
   final AdminMessageRequestTracker _supportReplyRequestTracker =
       AdminMessageRequestTracker(() => _uuid.v4());
+
+  /// One-shot interaction snapshots produced by [openConversation] and
+  /// consumed by the chat screen which opens right after it.
+  final Map<String, _SeededConversationDetails> _seededInteractionDetails = {};
+
+  static const Duration _seededDetailsLifetime = Duration(seconds: 10);
+
+  static String _interactionDetailsKey(
+    String conversationId,
+    String? roomId,
+    String? requestId,
+  ) {
+    return [
+      conversationId.trim(),
+      (roomId ?? '').trim(),
+      (requestId ?? '').trim(),
+    ].join('\u0000');
+  }
 
   ConversationRepository({
     required this._firestore,
@@ -383,19 +416,25 @@ class ConversationRepository {
     // The notification is written by the server, which checks that the
     // recipient really is the other participant of this conversation — a
     // client used to be able to push notifications into anybody's list.
-    try {
-      await _functions.callFunction(
-        'notifyUser',
-        parameters: {
-          'userId': receiverId,
-          'type': 'newMessage',
-          'data': {'conversationId': conversationId, 'messageId': messageId},
-        },
-      );
-    } catch (e) {
-      // A missing notification must never lose the message itself.
-      AppLogger.warning('Could not create the chat notification', error: e);
-    }
+    //
+    // The message and unread counters are already committed, so the server
+    // notification is started in the background instead of holding the send
+    // button busy for another function round-trip. Its failure never affects
+    // the message itself.
+    unawaited(() async {
+      try {
+        await _functions.callFunction(
+          'notifyUser',
+          parameters: {
+            'userId': receiverId,
+            'type': 'newMessage',
+            'data': {'conversationId': conversationId, 'messageId': messageId},
+          },
+        );
+      } catch (e) {
+        AppLogger.warning('Could not create the chat notification', error: e);
+      }
+    }());
   }
 
   /// Sends a reply to the administrator of a support channel.
@@ -599,7 +638,36 @@ class ConversationRepository {
     if (conversationId is! String || conversationId.isEmpty) {
       throw Exception('The server did not return a conversation id.');
     }
-    return ConversationOpenResult.fromJson(data);
+    final result = ConversationOpenResult.fromJson(data);
+
+    // The same server response already verified the live account, the peer
+    // phone and the block state for this exact conversation. Hand it to the
+    // chat route which opens next instead of running the same verification a
+    // second time. The seed is one-shot and short-lived.
+    final now = DateTime.now();
+    _seededInteractionDetails.removeWhere(
+      (_, seed) => now.difference(seed.at) > _seededDetailsLifetime,
+    );
+    _seededInteractionDetails[_interactionDetailsKey(
+      result.conversationId,
+      cleanRoomId,
+      cleanRequestId,
+    )] = _SeededConversationDetails(
+      at: now,
+      details: ConversationInteractionDetails(
+        conversationId: result.conversationId,
+        peerId: result.peerId,
+        peerName: result.peerName,
+        peerRole: result.peerRole,
+        roomId: result.roomId,
+        roomTitle: result.roomTitle,
+        requestId: result.requestId,
+        blockedByMe: result.blockedByMe,
+        blockedMe: result.blockedMe,
+        canSend: result.canSend,
+      ),
+    );
+    return result;
   }
 
   /// Loads the peer name, listing title and current block state of a chat.
@@ -608,6 +676,13 @@ class ConversationRepository {
     String? roomId,
     String? requestId,
   }) async {
+    final seeded = _seededInteractionDetails.remove(
+      _interactionDetailsKey(conversationId, roomId, requestId),
+    );
+    if (seeded != null &&
+        DateTime.now().difference(seeded.at) <= _seededDetailsLifetime) {
+      return seeded.details;
+    }
     final data = await _callInteraction(
       'getConversationInteractionDetails',
       parameters: {

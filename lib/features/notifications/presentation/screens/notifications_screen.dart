@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -99,15 +101,16 @@ class NotificationsScreen extends ConsumerWidget {
     NotificationModel notification,
   ) async {
     if (!notification.isRead) {
-      try {
-        await ref
-            .read(notificationsRepositoryProvider)
-            .markAsRead(notification.notificationId);
-      } catch (_) {
-        // Non fatal: the tile still opens.
-      }
+      // Start the read receipt without making navigation wait for the
+      // Firestore write. The tile and the badge update from their live
+      // streams; a failed write only leaves the notification unread.
+      final repository = ref.read(notificationsRepositoryProvider);
+      unawaited(
+        repository
+            .markAsRead(notification.notificationId)
+            .catchError((Object _) {}),
+      );
     }
-    if (!context.mounted) return;
 
     // The route depends on the role of the user — see [notificationRouteFor].
     final role = ref.read(userRoleProvider);

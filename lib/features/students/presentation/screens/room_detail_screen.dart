@@ -776,15 +776,14 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
       await ref.read(conversationRepositoryProvider).unblockUser(ownerId);
       if (!context.mounted) return;
       final currentUserId = ref.read(currentUserProvider)?.uid ?? '';
+      // The shared invalidation already clears every mounted interaction
+      // context and the whole metadata families, so no extra invalidation is
+      // needed here (a duplicate one would refetch every callable twice).
       invalidateParticipantInteractionProviders(
         ref,
         conversationId: conversationIdForParticipants(currentUserId, ownerId),
         roomId: widget.room.roomId,
       );
-      // The room screen does not know which request-backed chat variants are
-      // mounted, so clear the family caches as well.
-      ref.invalidate(conversationInteractionDetailsProvider);
-      ref.invalidate(bookingInteractionDetailsProvider);
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('The owner was unblocked.')));

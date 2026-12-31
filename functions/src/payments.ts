@@ -21,7 +21,7 @@ import {
 } from './bookings';
 import {
   assertActiveAccount,
-  assertLiveVerifiedPhone,
+  readLiveParticipantProfile,
 } from './accounts';
 import {
   AWAITING_PAYMENT_STATUSES,
@@ -168,15 +168,6 @@ function participantRole(snapshot: firestore.DocumentSnapshot): string {
  * phone requirement. An invalid role is left to the transaction-time
  * role/registration/activity checks, which fail closed.
  */
-async function assertLiveParticipantPhone(
-  uid: string,
-  role: string,
-): Promise<void> {
-  if (role === 'student' || role === 'owner') {
-    await assertLiveVerifiedPhone(uid);
-  }
-}
-
 /**
  * Ensures that the participant still has the role which was checked against
  * live Firebase Auth before the transaction started.
@@ -626,16 +617,23 @@ async function buildPaymentInspectionInput(
   requestId: string,
   callerUid: string,
 ): Promise<InspectionInput> {
-  await assertActiveAccount(callerUid);
+  // The live account check and the preliminary request read are
+  // independent; starting them together hides the Firestore read behind the
+  // live Auth lookup while the account error keeps its precedence.
+  const [accountOutcome, preliminaryOutcome] = await Promise.allSettled([
+    assertActiveAccount(callerUid),
+    db.collection('joinRequests').doc(requestId).get(),
+  ]);
+  if (accountOutcome.status === 'rejected') throw accountOutcome.reason;
+  if (preliminaryOutcome.status === 'rejected') {
+    throw preliminaryOutcome.reason;
+  }
 
   let expectedStudentId = '';
   let expectedOwnerId = '';
   let expectedPeerId = '';
   let expectedPeerRole = '';
-  const preliminaryRequest = await db
-    .collection('joinRequests')
-    .doc(requestId)
-    .get();
+  const preliminaryRequest = preliminaryOutcome.value;
   if (preliminaryRequest.exists) {
     const preliminaryData = preliminaryRequest.data() as Record<string, any>;
     expectedStudentId = String(preliminaryData.studentId || '').trim();
@@ -646,12 +644,9 @@ async function buildPaymentInspectionInput(
       expectedPeerId = expectedStudentId;
     }
     if (expectedPeerId) {
-      const preliminaryPeer = await db
-        .collection('users')
-        .doc(expectedPeerId)
-        .get();
-      expectedPeerRole = participantRole(preliminaryPeer);
-      await assertLiveParticipantPhone(expectedPeerId, expectedPeerRole);
+      expectedPeerRole = (
+        await readLiveParticipantProfile(expectedPeerId)
+      ).role;
     }
   }
 
@@ -3316,12 +3311,16 @@ export const checkRazorpayPaymentLink = callableHttps.onCall(
       );
     }
 
-    await assertActiveAccount(callerUid);
-
-    const linkSnapshot = await db
-      .collection(RAZORPAY_PAYMENT_LINKS_COLLECTION)
-      .doc(linkId)
-      .get();
+    // The live account check and the stored link read are independent;
+    // starting them together removes one round-trip while the account error
+    // keeps its precedence.
+    const [accountOutcome, linkOutcome] = await Promise.allSettled([
+      assertActiveAccount(callerUid),
+      db.collection(RAZORPAY_PAYMENT_LINKS_COLLECTION).doc(linkId).get(),
+    ]);
+    if (accountOutcome.status === 'rejected') throw accountOutcome.reason;
+    if (linkOutcome.status === 'rejected') throw linkOutcome.reason;
+    const linkSnapshot = linkOutcome.value;
     if (!linkSnapshot.exists) {
       throw new functions.https.HttpsError(
         'not-found',
@@ -3453,7 +3452,16 @@ export const verifyRazorpayPayment = callableHttps.onCall(async (data, context) 
     );
   }
 
-  await assertActiveAccount(callerUid);
+  // The live account check and the stored order read are independent.
+  // Starting them together removes one round-trip while every validation
+  // below keeps its exact order and error precedence.
+  const orderRef = db.collection(RAZORPAY_ORDERS_COLLECTION).doc(orderId);
+  const [accountOutcome, orderOutcome] = await Promise.allSettled([
+    assertActiveAccount(callerUid),
+    orderRef.get(),
+  ]);
+  if (accountOutcome.status === 'rejected') throw accountOutcome.reason;
+  if (orderOutcome.status === 'rejected') throw orderOutcome.reason;
 
   const credentials = readRazorpayCredentials();
   if (!credentials) {
@@ -3478,10 +3486,7 @@ export const verifyRazorpayPayment = callableHttps.onCall(async (data, context) 
     );
   }
 
-  const orderSnapshot = await db
-    .collection(RAZORPAY_ORDERS_COLLECTION)
-    .doc(orderId)
-    .get();
+  const orderSnapshot = orderOutcome.value;
   const order = orderSnapshot.exists
     ? (orderSnapshot.data() as Record<string, any>)
     : null;
@@ -3502,17 +3507,19 @@ export const verifyRazorpayPayment = callableHttps.onCall(async (data, context) 
 
   // Both participants of a booking must still have live verified phones when
   // the captured payment is about to activate the tenancy. The caller was
-  // checked above; the other party is checked here.
+  // checked above; the other party is checked here. The peer verification
+  // and the Razorpay payment lookup are independent, so they run together
+  // while the peer error keeps its precedence.
   const peerUid = callerUid === studentId ? ownerId : studentId;
-  if (peerUid) {
-    const peerSnapshot = await db.collection('users').doc(peerUid).get();
-    await assertLiveParticipantPhone(peerUid, participantRole(peerSnapshot));
-  }
+  const [peerOutcome, paymentOutcome] = await Promise.allSettled([
+    peerUid ? readLiveParticipantProfile(peerUid) : Promise.resolve(null),
+    fetchRazorpayPayment(paymentId),
+  ]);
+  if (peerOutcome.status === 'rejected') throw peerOutcome.reason;
 
   let payment: RazorpayPayment;
-  try {
-    payment = await fetchRazorpayPayment(paymentId);
-  } catch (error) {
+  if (paymentOutcome.status === 'rejected') {
+    const error = paymentOutcome.reason;
     console.error('Could not fetch the Razorpay payment:', error);
     if (error instanceof RazorpayNotConfiguredError) {
       throw new functions.https.HttpsError(
@@ -3525,6 +3532,7 @@ export const verifyRazorpayPayment = callableHttps.onCall(async (data, context) 
       'We could not confirm this payment with Razorpay. Please try again.',
     );
   }
+  payment = paymentOutcome.value;
 
   if (
     String(payment.id || '') !== paymentId ||

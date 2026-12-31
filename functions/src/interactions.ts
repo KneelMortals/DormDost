@@ -6,6 +6,7 @@ import {
   assertActiveAccount,
   assertLiveVerifiedPhone,
   canActAsAdmin,
+  readLiveParticipantProfile,
 } from './accounts';
 import {
   canActAsRoomOwner,
@@ -872,23 +873,20 @@ export const getConversationInteractionDetails = callableHttps.onCall(
       expectedPeerRole = participantRole(preliminaryPeer);
       await assertLiveSupportContact(expectedPeerId);
     } else {
-      const preliminaryPeer = await db
-        .collection('users')
-        .doc(expectedPeerId)
-        .get();
-      expectedPeerRole = participantRole(preliminaryPeer);
-      await assertLiveParticipantPhone(
-        expectedPeerId,
-        expectedPeerRole,
-        preliminaryPeer,
-      );
+      // The peer profile and its live Auth record are independent reads;
+      // running them together removes one sequential round trip before the
+      // transaction.
+      const preliminaryPeer = await readLiveParticipantProfile(expectedPeerId);
+      expectedPeerRole = preliminaryPeer.role;
     }
 
     const details = await db.runTransaction(async (transaction) => {
       // Every reference needed before the first validation is known from the
-      // inputs, so the conversation, its support mapping and the optional
-      // context/booking request are read in one batch. This replaces four
-      // sequential transaction round-trips with one.
+      // inputs and the preliminary read, so the conversation, its support
+      // mapping, the optional context/booking request, both participant
+      // profiles, both block documents and (when known) the listing are read
+      // in one batch. This leaves one read round-trip before the optional
+      // metadata backfill.
       const contextId = requestedRequestId || requestedRoomId;
       const contextRef = contextId
         ? conversationRef.collection('contexts').doc(contextId)
@@ -904,6 +902,41 @@ export const getConversationInteractionDetails = callableHttps.onCall(
       ];
       if (contextRef) phaseOneRefs.push(contextRef);
       if (requestedRequestRef) phaseOneRefs.push(requestedRequestRef);
+
+      // An ordinary conversation also needs the caller, the peer and the two
+      // block documents. They are keyed by the peer already validated from
+      // the preliminary read; the transaction still refuses a changed peer
+      // before any of these snapshots are used. Administrator support
+      // threads resolve their participants from the support mapping instead.
+      const preliminaryRoomId =
+        requestedRoomId || String(preliminaryData.roomId || '').trim();
+      const preliminaryPeerPair = normalizedInteractionPair(
+        uid,
+        expectedPeerId,
+      );
+      let callerIndex = -1;
+      let peerIndex = -1;
+      let firstBlockIndex = -1;
+      let secondBlockIndex = -1;
+      let roomIndex = -1;
+      if (!preliminaryIsSupport) {
+        callerIndex = phaseOneRefs.length;
+        phaseOneRefs.push(db.collection('users').doc(uid));
+        peerIndex = phaseOneRefs.length;
+        phaseOneRefs.push(db.collection('users').doc(expectedPeerId));
+        firstBlockIndex = phaseOneRefs.length;
+        phaseOneRefs.push(
+          blockedUserRef(preliminaryPeerPair[0], preliminaryPeerPair[1]),
+        );
+        secondBlockIndex = phaseOneRefs.length;
+        phaseOneRefs.push(
+          blockedUserRef(preliminaryPeerPair[1], preliminaryPeerPair[0]),
+        );
+        if (preliminaryRoomId) {
+          roomIndex = phaseOneRefs.length;
+          phaseOneRefs.push(db.collection('rooms').doc(preliminaryRoomId));
+        }
+      }
       const phaseOneSnapshots = await transaction.getAll(...phaseOneRefs);
       const conversationSnapshot = phaseOneSnapshots[0];
       const supportOperationSnapshot = phaseOneSnapshots[1];
@@ -1141,28 +1174,52 @@ export const getConversationInteractionDetails = callableHttps.onCall(
         requestedRoomId ||
         String(conversation.roomId || '').trim();
       const sortedPeerPair = normalizedInteractionPair(uid, peerId);
-      // The caller, peer, listing and both block documents are fetched in a
-      // single batch. This is the only remaining read round-trip before the
-      // optional metadata backfill.
-      const phaseThreeRefs: firestore.DocumentReference[] = [
-        db.collection('users').doc(uid),
-        db.collection('users').doc(peerId),
-        blockedUserRef(sortedPeerPair[0], sortedPeerPair[1]),
-        blockedUserRef(sortedPeerPair[1], sortedPeerPair[0]),
-      ];
-      if (roomId) {
-        phaseThreeRefs.push(db.collection('rooms').doc(roomId));
+      // The caller, peer, listing and both block documents were part of the
+      // single batch above for an ordinary conversation. The fallback only
+      // runs when the resolved listing was not the one read up front, or
+      // when the preliminary read saw an administrator support thread which
+      // the transaction now sees as an ordinary conversation.
+      let callerSnapshot: firestore.DocumentSnapshot;
+      let peerSnapshot: firestore.DocumentSnapshot;
+      let firstBlockSnapshot: firestore.DocumentSnapshot;
+      let secondBlockSnapshot: firestore.DocumentSnapshot;
+      let roomSnapshot: firestore.DocumentSnapshot | null = null;
+      if (callerIndex >= 0) {
+        callerSnapshot = phaseOneSnapshots[callerIndex];
+        peerSnapshot = phaseOneSnapshots[peerIndex];
+        firstBlockSnapshot = phaseOneSnapshots[firstBlockIndex];
+        secondBlockSnapshot = phaseOneSnapshots[secondBlockIndex];
+        if (roomId) {
+          roomSnapshot =
+            roomIndex >= 0 && preliminaryRoomId === roomId
+              ? phaseOneSnapshots[roomIndex]
+              : await transaction.get(db.collection('rooms').doc(roomId));
+        }
+      } else {
+        const phaseThreeRefs: firestore.DocumentReference[] = [
+          db.collection('users').doc(uid),
+          db.collection('users').doc(peerId),
+          blockedUserRef(sortedPeerPair[0], sortedPeerPair[1]),
+          blockedUserRef(sortedPeerPair[1], sortedPeerPair[0]),
+        ];
+        if (roomId) {
+          phaseThreeRefs.push(db.collection('rooms').doc(roomId));
+        }
+        const phaseThreeSnapshots = await transaction.getAll(
+          ...phaseThreeRefs,
+        );
+        callerSnapshot = phaseThreeSnapshots[0];
+        peerSnapshot = phaseThreeSnapshots[1];
+        firstBlockSnapshot = phaseThreeSnapshots[2];
+        secondBlockSnapshot = phaseThreeSnapshots[3];
+        roomSnapshot = roomId ? phaseThreeSnapshots[4] : null;
       }
-      const phaseThreeSnapshots = await transaction.getAll(...phaseThreeRefs);
-      const callerSnapshot = phaseThreeSnapshots[0];
-      const peerSnapshot = phaseThreeSnapshots[1];
       const blockState = pairBlockStateFromSnapshots(
         uid,
         peerId,
-        phaseThreeSnapshots[2],
-        phaseThreeSnapshots[3],
+        firstBlockSnapshot,
+        secondBlockSnapshot,
       );
-      const roomSnapshot = roomId ? phaseThreeSnapshots[4] : null;
 
       assertParticipantRoleUnchanged(
         peerSnapshot,
@@ -1442,16 +1499,11 @@ export const getBookingInteractionDetails = callableHttps.onCall(
       expectedPeerId = expectedStudentId;
     }
     if (expectedPeerId) {
-      const preliminaryPeer = await db
-        .collection('users')
-        .doc(expectedPeerId)
-        .get();
-      expectedPeerRole = participantRole(preliminaryPeer);
-      await assertLiveParticipantPhone(
-        expectedPeerId,
-        expectedPeerRole,
-        preliminaryPeer,
-      );
+      // The peer profile and its live Auth record are independent reads;
+      // running them together removes one sequential round trip before the
+      // transaction.
+      const preliminaryPeer = await readLiveParticipantProfile(expectedPeerId);
+      expectedPeerRole = preliminaryPeer.role;
     }
 
     return db.runTransaction(async (transaction) => {
@@ -1726,16 +1778,11 @@ export const getRoomContactDetails = callableHttps.onCall(
         'You cannot contact the owner of your own listing.',
       );
     }
-    const preliminaryOwner = await db
-      .collection('users')
-      .doc(expectedOwnerId)
-      .get();
-    const expectedOwnerRole = participantRole(preliminaryOwner);
-    await assertLiveParticipantPhone(
-      expectedOwnerId,
-      expectedOwnerRole,
-      preliminaryOwner,
-    );
+    // The owner profile and its live Auth record are independent reads;
+    // running them together removes one sequential round trip before the
+    // transaction.
+    const preliminaryOwner = await readLiveParticipantProfile(expectedOwnerId);
+    const expectedOwnerRole = preliminaryOwner.role;
 
     // The caller, listing, owner and block state are read in one transaction.
     // The student's live role is therefore checked against the same snapshot
@@ -1982,14 +2029,28 @@ export const blockUser = callableHttps.onCall(async (data, context) => {
   // conversation. Only then is its live Firebase phone checked. The
   // transaction below re-reads both profiles and the relationship.
   expectedPeerRole = participantRole(preliminaryPeer);
-  await assertLiveParticipantPhone(otherUserId, expectedPeerRole);
+  await assertLiveParticipantPhone(
+    otherUserId,
+    expectedPeerRole,
+    preliminaryPeer,
+  );
 
+  const sortedBlockPair = [uid, otherUserId].sort();
+  const lowerBlockRef = blockedUserRef(sortedBlockPair[0], sortedBlockPair[1]);
+  const upperBlockRef = blockedUserRef(sortedBlockPair[1], sortedBlockPair[0]);
   const result = await db.runTransaction(async (transaction) => {
-    const callerSnapshot = await transaction.get(
+    // Both profiles and both directional block documents are read in one
+    // batch; the validation order below is unchanged.
+    const [
+      callerSnapshot,
+      otherSnapshot,
+      lowerSnapshot,
+      upperSnapshot,
+    ] = await transaction.getAll(
       db.collection('users').doc(uid),
-    );
-    const otherSnapshot = await transaction.get(
       db.collection('users').doc(otherUserId),
+      lowerBlockRef,
+      upperBlockRef,
     );
     if (!isLiveInteractionAccount(callerSnapshot)) {
       throw new functions.https.HttpsError(
@@ -2036,17 +2097,11 @@ export const blockUser = callableHttps.onCall(async (data, context) => {
       );
     }
 
-    // Read the two directional documents in one global order. The caller's
-    // profile and the exact relationship are read in the same transaction,
-    // so an account ban, role change or deletion fence cannot race the
-    // block write.
-    const sortedIds = [uid, otherUserId].sort();
-    const lowerSnapshot = await transaction.get(
-      blockedUserRef(sortedIds[0], sortedIds[1]),
-    );
-    const upperSnapshot = await transaction.get(
-      blockedUserRef(sortedIds[1], sortedIds[0]),
-    );
+    // The two directional documents were read in one global order in the
+    // batch above. Every profile and relationship check in this transaction
+    // still uses the same consistent read set, so an account ban, role
+    // change or deletion fence cannot race the block write.
+    const sortedIds = sortedBlockPair;
     const firstBlockedSecond = lowerSnapshot.exists;
     const secondBlockedFirst = upperSnapshot.exists;
     const callerBlocked = uid === sortedIds[0]
@@ -2109,24 +2164,22 @@ export const unblockUser = callableHttps.onCall(async (data, context) => {
     );
   }
 
+  const sortedIds = [uid, otherUserId].sort();
   const result = await db.runTransaction(async (transaction) => {
-    const callerSnapshot = await transaction.get(
-      db.collection('users').doc(uid),
-    );
+    // The caller profile and both directional block documents are read in
+    // one batch; the validation order below is unchanged.
+    const [callerSnapshot, lowerSnapshot, upperSnapshot] =
+      await transaction.getAll(
+        db.collection('users').doc(uid),
+        blockedUserRef(sortedIds[0], sortedIds[1]),
+        blockedUserRef(sortedIds[1], sortedIds[0]),
+      );
     if (!isLiveInteractionAccount(callerSnapshot)) {
       throw new functions.https.HttpsError(
         'permission-denied',
         'Only a live student or owner account can unblock somebody.',
       );
     }
-
-    const sortedIds = [uid, otherUserId].sort();
-    const lowerSnapshot = await transaction.get(
-      blockedUserRef(sortedIds[0], sortedIds[1]),
-    );
-    const upperSnapshot = await transaction.get(
-      blockedUserRef(sortedIds[1], sortedIds[0]),
-    );
 
     const firstBlockedSecond = lowerSnapshot.exists;
     const secondBlockedFirst = upperSnapshot.exists;
