@@ -41,31 +41,10 @@ class StudentProfileScreen extends ConsumerWidget {
                   Center(
                     child: Column(
                       children: [
-                        CircleAvatar(
+                        AppAvatar(
+                          name: profile.name.isEmpty ? null : profile.name,
+                          imageUrl: profile.profileImage,
                           radius: 50,
-                          backgroundColor: Theme.of(
-                            context,
-                          ).colorScheme.primary.withValues(alpha: 0.1),
-                          backgroundImage:
-                              profile.profileImage != null &&
-                                  profile.profileImage!.isNotEmpty
-                              ? NetworkImage(profile.profileImage!)
-                              : null,
-                          child:
-                              profile.profileImage == null ||
-                                  profile.profileImage!.isEmpty
-                              ? Text(
-                                  // `profile.name[0]` threw a `RangeError`
-                                  // for a user whose name was empty.
-                                  profile.initials,
-                                  style: TextStyle(
-                                    fontSize: 32,
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.primary,
-                                  ),
-                                )
-                              : null,
                         ),
                         const SizedBox(height: 16),
                         Text(
@@ -75,7 +54,12 @@ class StudentProfileScreen extends ConsumerWidget {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          profile.email,
+                          profile.email.isNotEmpty
+                              ? profile.email
+                              : (profile.phone != null &&
+                                    profile.phone!.isNotEmpty)
+                              ? 'Signed in with your phone number'
+                              : 'Signed in',
                           style: Theme.of(context).textTheme.bodyMedium
                               ?.copyWith(
                                 color: Theme.of(
@@ -166,6 +150,27 @@ class StudentProfileScreen extends ConsumerWidget {
                         ),
                         const Divider(height: 1),
                         _ProfileActionTile(
+                          icon: Icons.lock_outline,
+                          title: 'Change Password',
+                          subtitle: 'We send you a reset link by email',
+                          onTap: () {
+                            if (profile.email.isEmpty) {
+                              InfoDialog.show(
+                                context,
+                                title: 'No password to change',
+                                message:
+                                    'This account signs in with your phone '
+                                    'number, so it has no password. Add an '
+                                    'email address in "Edit Profile" if you '
+                                    'want to use a password as well.',
+                              );
+                              return;
+                            }
+                            context.push('/forgot-password');
+                          },
+                        ),
+                        const Divider(height: 1),
+                        _ProfileActionTile(
                           icon: Icons.notifications_outlined,
                           title: 'Notifications',
                           subtitle: 'See what happened to your bookings',
@@ -223,6 +228,23 @@ class StudentProfileScreen extends ConsumerWidget {
                     label: 'Logout',
                     onPressed: () => signOutAndGoToLogin(context, ref),
                     type: ButtonType.danger,
+                  ),
+                  const SizedBox(height: 8),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: () => confirmAndDeleteAccount(context, ref),
+                      icon: Icon(
+                        Icons.delete_forever_outlined,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      label: Text(
+                        'Delete Account',
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ),

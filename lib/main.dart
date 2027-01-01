@@ -83,10 +83,11 @@ class DormDostApp extends ConsumerWidget {
       routerConfig: router,
       onNavigationNotification: handleNavigationNotification,
       builder: (context, child) {
+        final clampedScaler = MediaQuery.textScalerOf(
+          context,
+        ).clamp(minScaleFactor: 0.85, maxScaleFactor: 1.35);
         return MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(1.0)),
+          data: MediaQuery.of(context).copyWith(textScaler: clampedScaler),
           child: child!,
         );
       },

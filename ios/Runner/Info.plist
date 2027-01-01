@@ -109,8 +109,6 @@
 		</array>
 		<key>NSLocationWhenInUseUsageDescription</key>
 		<string>DormDost needs your location to check if service is available in your area and show nearby rooms.</string>
-		<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-		<string>DormDost needs your location to check if service is available in your area and show nearby rooms.</string>
 		<key>NSPhotoLibraryUsageDescription</key>
 		<string>DormDost needs access to your photos so you can choose a profile picture and the photos of your room listing.</string>
 		<key>UILaunchStoryboardName</key>

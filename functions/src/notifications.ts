@@ -177,6 +177,7 @@ export async function pushToDevice(
     profileSnapshot?: firestore.DocumentSnapshot;
   } = {},
 ): Promise<boolean> {
+  let attemptedToken = '';
   try {
     const snapshot =
       options.profileSnapshot ??
@@ -217,8 +218,9 @@ export async function pushToDevice(
       return false;
     }
 
+    attemptedToken = token.trim();
     await messaging.getMessaging().send({
-      token: token.trim(),
+      token: attemptedToken,
       notification: { title, body },
       data: {
         ...data,
@@ -236,12 +238,41 @@ export async function pushToDevice(
           clickAction: 'FLUTTER_NOTIFICATION_CLICK',
         },
       },
+      apns: {
+        payload: {
+          aps: {
+            sound: 'default',
+          },
+        },
+      },
     });
     return true;
   } catch (error) {
-    // A token that Firebase no longer knows about is normal — it happens
-    // every time an app is uninstalled. The in-app notification still
-    // reached the user, so this is only logged.
+    // When FCM reports that the device token is no longer registered (for
+    // example after an app uninstall), prune that exact stale token so future
+    // notifications do not repeatedly call FCM for a dead registration.
+    const errorCode = String((error as { code?: unknown })?.code || '');
+    if (
+      attemptedToken &&
+      (errorCode === 'messaging/registration-token-not-registered' ||
+        errorCode === 'messaging/invalid-registration-token')
+    ) {
+      try {
+        const userRef = db.collection('users').doc(userId);
+        await db.runTransaction(async (tx) => {
+          const fresh = await tx.get(userRef);
+          if (!fresh.exists) return;
+          const liveToken = String(fresh.get('fcmToken') || '').trim();
+          if (liveToken === attemptedToken) {
+            tx.update(userRef, {
+              fcmToken: firestore.FieldValue.delete(),
+            });
+          }
+        });
+      } catch (cleanupError) {
+        console.warn('Could not prune unregistered FCM token:', cleanupError);
+      }
+    }
     console.error('Failed to push notification:', error);
     return false;
   }

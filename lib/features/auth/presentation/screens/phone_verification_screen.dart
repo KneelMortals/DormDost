@@ -535,6 +535,18 @@ class _PhoneVerificationScreenState
                     textAlign: TextAlign.center,
                   ),
                 ],
+                if (_isLinking) ...[
+                  const SizedBox(height: AppSpacing.lg),
+                  Center(
+                    child: TextButton.icon(
+                      onPressed: busy
+                          ? null
+                          : () => signOutAndGoToLogin(context, ref),
+                      icon: const Icon(Icons.logout_outlined, size: 18),
+                      label: const Text('Use a different account'),
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

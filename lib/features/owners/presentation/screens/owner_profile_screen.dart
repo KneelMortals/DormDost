@@ -132,6 +132,23 @@ class OwnerProfileScreen extends ConsumerWidget {
             onPressed: () => signOutAndGoToLogin(context, ref),
             type: ButtonType.danger,
           ),
+          const SizedBox(height: AppSpacing.sm),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => confirmAndDeleteAccount(context, ref),
+              icon: Icon(
+                Icons.delete_forever_outlined,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              label: Text(
+                'Delete Account',
+                style: TextStyle(
+                  color: Theme.of(context).colorScheme.error,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -234,7 +251,7 @@ class OwnerProfileScreen extends ConsumerWidget {
               Text(
                 'DormDost charges a '
                 '$percent% '
-                'platform fee. It is taken **once** — on the first payment of '
+                'platform fee. It is taken once — on the first payment of '
                 'a booking. '
                 '${ownerPaysFee ? 'As the room owner, you pay this fee.' : 'The student pays this fee — you never pay it.'} '
                 'From the second payment on, the rent is settled directly '
@@ -243,15 +260,14 @@ class OwnerProfileScreen extends ConsumerWidget {
               const SizedBox(height: AppSpacing.sm),
               Text(
                 ownerPaysFee
-                    ? 'How it works: you accept the request → the student '
-                          'confirms → you pay the $percent% fee through '
-                          'Razorpay Checkout → the booking is confirmed '
-                          'automatically once the payment is received.'
-                    : 'How it works: you accept the request → the student '
-                          'confirms → the student pays the $percent% fee '
-                          'through Razorpay Checkout → the booking is '
-                          'confirmed automatically once the payment is '
-                          'received. You never have to collect the platform '
+                    ? 'How it works: you accept the request → you pay the '
+                          '$percent% fee through Razorpay Checkout → the '
+                          'booking is confirmed automatically once the payment '
+                          'is received.'
+                    : 'How it works: you accept the request → the student pays '
+                          'the $percent% fee through Razorpay Checkout → the '
+                          'booking is confirmed automatically once the payment '
+                          'is received. You never have to collect the platform '
                           'fee yourself.',
               ),
               const SizedBox(height: AppSpacing.md),

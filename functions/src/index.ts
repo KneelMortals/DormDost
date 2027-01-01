@@ -391,6 +391,7 @@ export {
   adminReviewRequest,
   scheduleUserDeletion,
   cancelUserDeletion,
+  deleteMyAccount,
   processScheduledDeletions,
   processAccountDeletionJobs,
   enqueueAccountDeletion,

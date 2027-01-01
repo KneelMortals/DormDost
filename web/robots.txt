@@ -6,8 +6,11 @@ Disallow: /splash
 Disallow: /login
 Disallow: /register
 Disallow: /forgot-password
+Disallow: /phone-auth
+Disallow: /verify-phone
 Disallow: /role-selection
 Disallow: /verify-otp
+Disallow: /support
 Disallow: /student/
 Disallow: /owner/
 Disallow: /admin/

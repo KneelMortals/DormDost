@@ -106,8 +106,12 @@ void main() {
 
     test('explains every permission the app asks for', () {
       final infoPlist = File('ios/Runner/Info.plist').readAsStringSync();
-      // The app reads the location and the photo library.
+      // The app reads the location only while in use and reads the photo library.
       expect(infoPlist, contains('NSLocationWhenInUseUsageDescription'));
+      expect(
+        infoPlist,
+        isNot(contains('NSLocationAlwaysAndWhenInUseUsageDescription')),
+      );
       expect(infoPlist, contains('NSPhotoLibraryUsageDescription'));
     });
 

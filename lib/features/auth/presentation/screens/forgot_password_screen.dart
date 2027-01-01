@@ -74,7 +74,7 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
           // otherwise be cut off at the bottom.
           child: SingleChildScrollView(
             child: _emailSent
-                ? _buildSuccessView(context)
+                ? _buildSuccessView(context, ref)
                 : _buildFormView(context, ref),
           ),
         ),
@@ -151,30 +151,47 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
           const SizedBox(height: AppSpacing.xl),
           // A `Wrap` and not a `Row`: on a narrow phone the row was 209
           // pixels too wide, so the words were drawn on top of each other.
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: AppSpacing.xs,
-            children: [
-              Text(
-                'Remember your password?',
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+          if (ownAccount)
+            Center(
+              child: TextButton(
+                onPressed: () {
+                  if (context.canPop()) {
+                    context.pop();
+                  } else {
+                    context.go('/');
+                  }
+                },
+                child: const Text('Back to Profile'),
+              ),
+            )
+          else
+            Wrap(
+              alignment: WrapAlignment.center,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.xs,
+              children: [
+                Text(
+                  'Remember your password?',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-              TextButton(
-                onPressed: () => context.go('/login'),
-                child: const Text('Sign In'),
-              ),
-            ],
-          ),
+                TextButton(
+                  onPressed: () => context.go('/login'),
+                  child: const Text('Sign In'),
+                ),
+              ],
+            ),
         ],
       ),
     );
   }
 
-  Widget _buildSuccessView(BuildContext context) {
+  Widget _buildSuccessView(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final signedInEmail =
+        ref.watch(authSessionProvider).valueOrNull?.profile?.email ?? '';
+    final ownAccount = signedInEmail.isNotEmpty;
     return Column(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
@@ -211,8 +228,18 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
         ),
         const SizedBox(height: AppSpacing.xl),
         AppButton(
-          label: 'Back to Sign In',
-          onPressed: () => context.go('/login'),
+          label: ownAccount ? 'Back to Profile' : 'Back to Sign In',
+          onPressed: () {
+            if (ownAccount) {
+              if (context.canPop()) {
+                context.pop();
+              } else {
+                context.go('/');
+              }
+            } else {
+              context.go('/login');
+            }
+          },
           isFullWidth: false,
         ),
       ],

@@ -361,15 +361,13 @@ class _AdminRoomCard extends ConsumerWidget {
                           context,
                           imageUrls: room.images,
                         ),
-                        child: ClipRRect(
+                        child: AppImage(
+                          imageUrl: room.primaryImage,
+                          fit: BoxFit.cover,
+                          width: 72,
+                          height: 72,
                           borderRadius: BorderRadius.circular(
                             AppBorderRadius.md,
-                          ),
-                          child: Image.network(
-                            room.primaryImage,
-                            fit: BoxFit.cover,
-                            width: 72,
-                            height: 72,
                           ),
                         ),
                       )

@@ -58,6 +58,12 @@ case "${1:-enable}" in
     session="$(launchctl getenv XCODE_XCCONFIG_FILE 2>/dev/null || true)"
     echo "the user default $KEY = ${current:-<not set>}"
     echo "the environment variable XCODE_XCCONFIG_FILE = ${session:-<not set>}"
+    if [ -n "${current:-}" ] && [ ! -f "$current" ]; then
+      echo "WARNING: $KEY points to a missing file ($current) and will fail Xcode builds. Re-run bash tools/enable_quiet_xcode_builds.sh to repair it."
+    fi
+    if [ -n "${session:-}" ] && [ ! -f "$session" ]; then
+      echo "WARNING: XCODE_XCCONFIG_FILE points to a missing file ($session) and will fail Xcode builds. Re-run bash tools/enable_quiet_xcode_builds.sh to repair it."
+    fi
     if [ "${current:-}" = "$XCCONFIG" ] || [ "${session:-}" = "$XCCONFIG" ]; then
       echo "the state is: switched on"
     else

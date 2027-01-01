@@ -558,17 +558,27 @@ class AuthRepository {
         '$random';
   }
 
-  /// Deletes the account of the signed-in user.
+  /// Deletes the account of the signed-in user through the server-owned
+  /// `deleteMyAccount` callable.
   ///
-  /// The Firestore profile is **not** deleted by the client: the rules deny
-  /// a client delete, because a profile-less Auth session would survive.
-  /// Deleting the Auth account triggers the `onUserDelete` function, which
-  /// removes the profile, the rooms, the requests, the payments and the
-  /// messages on the server.
+  /// A direct client `user.delete()` destroys the Firebase Auth credentials
+  /// **before** the server checks whether the account owns an occupied room
+  /// or has an active paid booking, stranding blocked accounts without a
+  /// login. The callable runs `assertAccountDeletionIsSafe` first and only
+  /// then fences, cleans up Firestore and Storage, and deletes the Auth user.
   Future<void> deleteAccount() async {
     final user = _auth.currentUser;
-    if (user != null) {
-      await user.delete();
+    if (user == null) {
+      throw StateError('You have to be signed in before deleting your account.');
+    }
+    final result = await _functions.callFunctionData('deleteMyAccount');
+    if (result['blocked'] == true) {
+      final message = (result['message'] as String?)?.trim();
+      throw StateError(
+        message != null && message.isNotEmpty
+            ? message
+            : 'Your account still has active bookings or occupied rooms.',
+      );
     }
   }
 }

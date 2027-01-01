@@ -701,27 +701,13 @@ class AdminRepository {
   // ============ STATISTICS ============
 
   Future<AdminStats> getStats() async {
-    final [
-      usersSnap,
-      roomsSnap,
-      requestsSnap,
-      invoicesSnap,
-      pendingInvoicesSnap,
-      joinedRoomsSnap,
-    ] = await Future.wait([
-      _firestore.collection('users').get(),
-      _firestore.collection('rooms').get(),
-      _firestore.collection('joinRequests').get(),
-      _firestore.collection('commissionInvoices').get(),
-      _firestore
-          .collection('commissionInvoices')
-          .where('status', isEqualTo: InvoiceStatus.pending.value)
-          .get(),
-      _firestore
-          .collection('joinRequests')
-          .where('status', isEqualTo: JoinRequestStatus.adminReviewed.value)
-          .get(),
-    ]);
+    final [usersSnap, roomsSnap, requestsSnap, invoicesSnap] =
+        await Future.wait([
+          _firestore.collection('users').get(),
+          _firestore.collection('rooms').get(),
+          _firestore.collection('joinRequests').get(),
+          _firestore.collection('commissionInvoices').get(),
+        ]);
 
     // Accepted requests whose platform fee is still outstanding. Paying the
     // fee confirms the booking directly, so both `ownerConfirmed` and the
@@ -777,15 +763,24 @@ class AdminRepository {
       }
     }).length;
 
+    final joinedRooms = requestsSnap.docs
+        .where(
+          (doc) => doc.data()['status'] == JoinRequestStatus.adminReviewed.value,
+        )
+        .length;
+    final pendingInvoices = invoicesSnap.docs
+        .where((doc) => doc.data()['status'] == InvoiceStatus.pending.value)
+        .length;
+
     return AdminStats(
       totalUsers: usersSnap.size,
       totalStudents: users.where((u) => u.isStudent).length,
       totalOwners: users.where((u) => u.isOwner).length,
       totalRooms: roomsSnap.size,
       availableRooms: availableRooms,
-      joinedRooms: joinedRoomsSnap.size,
+      joinedRooms: joinedRooms,
       pendingConfirmations: pendingConfirmations,
-      pendingInvoices: pendingInvoicesSnap.size,
+      pendingInvoices: pendingInvoices,
       totalRevenue: totalRevenue,
     );
   }

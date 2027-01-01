@@ -208,10 +208,10 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
             const SizedBox(height: AppSpacing.md),
             Text(
               'The platform fee is taken only once — on the first payment of a '
-              'booking, after the owner accepts the request and the student '
-              'confirms it. The room is confirmed automatically once the '
-              'payment is received through Razorpay. After that the rent is '
-              'settled directly between the student and the room owner.',
+              'booking, once the owner accepts the request. The room is '
+              'confirmed automatically once the payment is received through '
+              'Razorpay. After that the rent is settled directly between the '
+              'student and the room owner.',
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -446,8 +446,8 @@ class _AdminSettingsScreenState extends ConsumerState<AdminSettingsScreen> {
         const SizedBox(height: AppSpacing.sm),
         Text(
           'The ${feePayer == 'owner' ? 'room owner' : 'student'} pays this '
-          'amount once per booking through Razorpay, after the student '
-          'confirms.',
+          'amount once per booking through Razorpay, once the owner accepts '
+          'the request.',
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),

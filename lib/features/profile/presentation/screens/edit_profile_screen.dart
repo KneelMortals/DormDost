@@ -435,6 +435,27 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                       onPressed: _isSaving || profileBusy ? null : _save,
                       type: ButtonType.primary,
                     ),
+                    if (profile.role != UserRole.admin) ...[
+                      const SizedBox(height: AppSpacing.md),
+                      Center(
+                        child: TextButton.icon(
+                          onPressed: _isSaving || profileBusy
+                              ? null
+                              : () => confirmAndDeleteAccount(context, ref),
+                          icon: Icon(
+                            Icons.delete_forever_outlined,
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                          label: Text(
+                            'Delete Account',
+                            style: TextStyle(
+                              color: Theme.of(context).colorScheme.error,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),

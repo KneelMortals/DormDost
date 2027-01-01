@@ -787,6 +787,9 @@ class FakeAuthController extends AuthController {
   Future<void> signOut() async {}
 
   @override
+  Future<void> deleteAccount() async {}
+
+  @override
   Future<void> signInWithGoogle() async {}
 
   @override

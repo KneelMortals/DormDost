@@ -131,17 +131,29 @@ async function main() {
         `passwordRequired=${email?.passwordRequired !== false}`,
     );
     const google = config.signIn?.google;
+    let googleIdp = null;
+    try {
+      googleIdp = await identityToolkit(
+        token,
+        '/defaultSupportedIdpConfigs/google.com',
+      );
+    } catch {
+      googleIdp = null;
+    }
+    const googleEnabled =
+      google?.enabled === true || googleIdp?.enabled === true;
+    const googleHasClientId = Boolean(google?.clientId || googleIdp?.clientId);
     console.log(
-      `google: enabled=${google?.enabled === true} ` +
-        `clientId=${google?.clientId || '(none)'}`,
+      `google: enabled=${googleEnabled} ` +
+        `clientIdConfigured=${googleHasClientId}`,
     );
     // A provider which was configured with the Identity Platform lives in
-    // `defaultSupportedIdpConfigs` and not in the legacy `signIn` block.
+    // `defaultSupportedIdpConfigs` sub-resources and not in the legacy `signIn` block.
     const supportedIdps = config.defaultSupportedIdpConfigs || {};
     for (const [idp, value] of Object.entries(supportedIdps)) {
       console.log(
         `defaultSupportedIdpConfigs.${idp}: enabled=${value?.enabled === true} ` +
-          `clientId=${value?.clientId || '(none)'}`,
+          `clientIdConfigured=${Boolean(value?.clientId)}`,
       );
     }
     const regions = config.smsRegionConfig || {};

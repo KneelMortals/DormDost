@@ -71,6 +71,10 @@ void main() {
         await tester.ensureVisible(continueButton);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
+
+        // Users can escape the session and sign in with another account.
+        final switchAccountButton = find.text('Use a different account');
+        expect(switchAccountButton, findsOneWidget);
       });
     }
 

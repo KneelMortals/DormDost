@@ -278,7 +278,17 @@ class _RoleSelectionScreenState extends ConsumerState<RoleSelectionScreen> {
                         onTap: () =>
                             setState(() => _selectedRole = UserRole.owner),
                       ),
-                      const SizedBox(height: AppSpacing.lg),
+                      const SizedBox(height: AppSpacing.md),
+                      Center(
+                        child: TextButton.icon(
+                          onPressed: _isLoading
+                              ? null
+                              : () => signOutAndGoToLogin(context, ref),
+                          icon: const Icon(Icons.logout_outlined, size: 18),
+                          label: const Text('Use a different account'),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.sm),
                     ],
                   ),
                 ),

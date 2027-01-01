@@ -165,33 +165,14 @@ async function scanCollectionPages(
 }
 
 /**
- * Refuses to erase an account which still owns a live tenancy or has money
- * in flight.
+ * Read-only scan for active tenancies, occupied rooms, or unsettled payments
+ * that block erasing an account.
  *
- * The durable profile fence is committed first. Every booking and payment
- * transition reads the live profiles of both parties in its own
- * transaction, so a transition which committed before the fence is visible
- * in the scan below and one which starts later observes the inactive
- * profile and is refused.
- *
- * The scan itself runs in bounded pages instead of one unbounded
- * transaction. The fence — not the transaction snapshot — is what closes the
- * race.
+ * Used directly by self-service preflight checks so a blocked user's profile
+ * remains active, and called after committing the deletion fence inside
+ * `assertAccountDeletionIsSafe`.
  */
-async function assertAccountDeletionIsSafe(uid: string): Promise<void> {
-  const userRef = db.collection('users').doc(uid);
-  await db.runTransaction(async (transaction) => {
-    const userSnapshot = await transaction.get(userRef);
-    if (!userSnapshot.exists) return;
-
-    transaction.update(userRef, {
-      isActive: false,
-      deletionState: 'deleting',
-      deletionSafetyCheckedAt: firestore.FieldValue.serverTimestamp(),
-      updatedAt: firestore.FieldValue.serverTimestamp(),
-    });
-  });
-
+async function scanAccountDeletionBlockers(uid: string): Promise<void> {
   await scanCollectionPages(
     () =>
       db
@@ -246,6 +227,37 @@ async function assertAccountDeletionIsSafe(uid: string): Promise<void> {
       },
     );
   }
+}
+
+/**
+ * Refuses to erase an account which still owns a live tenancy or has money
+ * in flight.
+ *
+ * The durable profile fence is committed first. Every booking and payment
+ * transition reads the live profiles of both parties in its own
+ * transaction, so a transition which committed before the fence is visible
+ * in the scan below and one which starts later observes the inactive
+ * profile and is refused.
+ *
+ * The scan itself runs in bounded pages instead of one unbounded
+ * transaction. The fence — not the transaction snapshot — is what closes the
+ * race.
+ */
+async function assertAccountDeletionIsSafe(uid: string): Promise<void> {
+  const userRef = db.collection('users').doc(uid);
+  await db.runTransaction(async (transaction) => {
+    const userSnapshot = await transaction.get(userRef);
+    if (!userSnapshot.exists) return;
+
+    transaction.update(userRef, {
+      isActive: false,
+      deletionState: 'deleting',
+      deletionSafetyCheckedAt: firestore.FieldValue.serverTimestamp(),
+      updatedAt: firestore.FieldValue.serverTimestamp(),
+    });
+  });
+
+  await scanAccountDeletionBlockers(uid);
 }
 
 /**
@@ -3174,3 +3186,111 @@ export const processScheduledDeletions = functions.pubsub
     console.log(`Scheduled deletions: ${deleted} account(s) deleted.`);
     return null;
   });
+
+/**
+ * Self-service account deletion for the signed-in student or room owner.
+ *
+ * Unlike a direct client-side `FirebaseAuth.currentUser.delete()`, this
+ * callable verifies `assertAccountDeletionIsSafe(uid)` **before** fencing or
+ * disabling the account. If an owner still has an occupied room or a student
+ * still has an active paid booking / unsettled payment, the request is
+ * rejected cleanly with `failed-precondition` while keeping the user's
+ * Firebase Auth credentials intact.
+ */
+export const deleteMyAccount = callableHttps.onCall(async (_data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError(
+      'unauthenticated',
+      'Please sign in before deleting your account.',
+    );
+  }
+
+  const uid = context.auth.uid.trim();
+  if (!uid) {
+    throw new functions.https.HttpsError(
+      'unauthenticated',
+      'Please sign in before deleting your account.',
+    );
+  }
+
+  const userSnapshot = await db.collection('users').doc(uid).get();
+  if (userSnapshot.exists) {
+    const role = String(userSnapshot.get('role') || '')
+      .trim()
+      .toLowerCase();
+    if (role === 'admin') {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        'Administrator accounts cannot delete themselves.',
+      );
+    }
+  }
+
+  try {
+    await scanAccountDeletionBlockers(uid);
+  } catch (error) {
+    if (isAccountDeletionBlockedError(error)) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        String(
+          (error as Error)?.message ||
+            'Your account still has an active booking, occupied listing, or unsettled payment. Resolve it before deleting your account.',
+        ),
+      );
+    }
+    throw error;
+  }
+
+  let jobRef: firestore.DocumentReference;
+  try {
+    jobRef = await enqueueAccountDeletion(uid, {
+      source: 'self-service',
+      requestedBy: uid,
+    });
+  } catch (error) {
+    if (error instanceof functions.https.HttpsError) throw error;
+    console.error('Could not queue self-service account deletion:', error);
+    throw new functions.https.HttpsError(
+      'internal',
+      'Could not start account deletion. Please try again.',
+    );
+  }
+
+  try {
+    const completed = await processAccountDeletionJob(jobRef);
+    return {
+      success: true,
+      completed,
+      queued: !completed,
+      blocked: false,
+      retryable: !completed,
+      state: completed ? 'completed' : 'queued',
+      message: completed
+        ? 'Your DormDost account has been deleted.'
+        : 'Your account deletion has started and will finish shortly.',
+    };
+  } catch (error) {
+    if (isAccountDeletionBlockedError(error)) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        String(
+          (error as Error)?.message ||
+            'Your account still has an active booking, occupied listing, or unsettled payment.',
+        ),
+      );
+    }
+    console.error(
+      'Self-service account deletion could not finish immediately:',
+      error,
+    );
+    return {
+      success: true,
+      completed: false,
+      queued: true,
+      blocked: false,
+      retryable: true,
+      state: 'queued',
+      message: 'Your account deletion has started and will finish shortly.',
+    };
+  }
+});

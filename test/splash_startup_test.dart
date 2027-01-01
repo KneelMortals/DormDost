@@ -52,4 +52,21 @@ void main() {
       expect(find.text('Try again'), findsOneWidget);
     },
   );
+
+  test(
+    'resolveSignedOutEntryRoute preserves allowed signed-out entry paths and rejects protected routes',
+    () {
+      expect(resolveSignedOutEntryRoute('/register'), '/register');
+      expect(resolveSignedOutEntryRoute(' /login '), '/login');
+      expect(
+        resolveSignedOutEntryRoute('/forgot-password'),
+        '/forgot-password',
+      );
+      expect(resolveSignedOutEntryRoute('/phone-auth'), '/phone-auth');
+      expect(resolveSignedOutEntryRoute('/admin/dashboard'), '/login');
+      expect(resolveSignedOutEntryRoute('//evil.example'), '/login');
+      expect(resolveSignedOutEntryRoute(null), '/login');
+      expect(resolveSignedOutEntryRoute(''), '/login');
+    },
+  );
 }

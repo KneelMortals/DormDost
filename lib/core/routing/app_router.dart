@@ -108,12 +108,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/splash',
         name: 'splash',
-        builder: (context, state) => const BackToPreviousPage(
+        builder: (context, state) => BackToPreviousPage(
           // The splash screen is the way into the app, not a page of it —
           // going "back" to it would be meaningless.
           recordInHistory: false,
           location: '/splash',
-          child: SplashScreen(),
+          child: SplashScreen(
+            nextAuthRoute: state.uri.queryParameters['next'],
+          ),
         ),
       ),
       GoRoute(

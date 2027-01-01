@@ -164,6 +164,25 @@
   </noscript>
   <script>
     (() => {
+      // Bridge clean entry paths from the static landing page (/register,
+      // /login, /forgot-password, /phone-auth) into Flutter's hash router via
+      // /splash?next=... so update, maintenance, and launch-area gates run
+      // before opening the requested auth screen.
+      const allowedEntryPaths = new Set([
+        '/login',
+        '/register',
+        '/forgot-password',
+        '/phone-auth',
+      ]);
+      const normalizedPath = window.location.pathname.replace(/\/+$/, '') || '/';
+      if (!window.location.hash && allowedEntryPaths.has(normalizedPath)) {
+        window.history.replaceState(
+          null,
+          '',
+          '/#/splash?next=' + encodeURIComponent(normalizedPath),
+        );
+      }
+
       const loader = document.getElementById('dormdost-loader');
       if (!loader) return;
 

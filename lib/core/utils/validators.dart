@@ -24,12 +24,21 @@ class AppValidators {
     return null;
   }
 
+  static final RegExp _emailRegex = RegExp(
+    r"^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*\.[a-zA-Z]{2,63}$",
+  );
+
   static String? validateEmail(String? value) {
     if (value == null || value.trim().isEmpty) {
       return 'Email is required';
     }
-    final emailRegex = RegExp(r'^[\w-\.]+@([\w-]+\.)+[\w-]{2,4}$');
-    if (!emailRegex.hasMatch(value.trim())) {
+    final trimmed = value.trim();
+    final atIndex = trimmed.indexOf('@');
+    if (atIndex <= 0 ||
+        trimmed.startsWith('.') ||
+        trimmed[atIndex - 1] == '.' ||
+        trimmed.contains('..') ||
+        !_emailRegex.hasMatch(trimmed)) {
       return 'Enter a valid email address';
     }
     return null;

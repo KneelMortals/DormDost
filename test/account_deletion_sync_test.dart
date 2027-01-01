@@ -522,6 +522,61 @@ void main() {
 
       expect(find.text('Change picture'), findsOneWidget);
       expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+      expect(find.text('Delete Account'), findsOneWidget);
+    });
+
+    test('self-service account deletion uses the server deleteMyAccount callable', () async {
+      final functions = _RecordingFunctionsService({
+        'deleteMyAccount': {'success': true, 'completed': true, 'state': 'completed'},
+      });
+      final auth = MockFirebaseAuth(
+        signedIn: true,
+        mockUser: MockUser(uid: 'user-1', email: 'user-1@example.com'),
+      );
+      final repository = AuthRepository(auth, _FakeFirestore(), functions);
+
+      await repository.deleteAccount();
+
+      expect(functions.calls, hasLength(1));
+      expect(functions.calls.single.name, 'deleteMyAccount');
+    });
+
+    test('self-service account deletion refuses signed-out callers before RPC', () async {
+      final functions = _RecordingFunctionsService({});
+      final auth = MockFirebaseAuth(signedIn: false);
+      final repository = AuthRepository(auth, _FakeFirestore(), functions);
+
+      await expectLater(
+        repository.deleteAccount(),
+        throwsA(isA<StateError>()),
+      );
+      expect(functions.calls, isEmpty);
+    });
+
+    testWidgets('admin edit profile hides self-service account deletion', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(
+              MockUser(uid: 'admin-1', email: 'admin@example.com'),
+            ),
+            authSessionProvider.overrideWith(
+              (ref) => Stream.value(
+                AuthSession(
+                  user: MockUser(uid: 'admin-1', email: 'admin@example.com'),
+                  profile: _profile('admin-1', role: UserRole.admin),
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: EditProfileScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete Account'), findsNothing);
     });
   });
 }

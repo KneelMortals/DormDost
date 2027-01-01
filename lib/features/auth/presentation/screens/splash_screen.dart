@@ -29,8 +29,30 @@ enum _LaunchGateAction {
   openSettings,
 }
 
+/// Resolves the signed-out destination after [SplashScreen] completes its
+/// update, maintenance, and launch-area checks.
+///
+/// Only explicit signed-out authentication entry routes are accepted so an
+/// untrusted query parameter cannot redirect into an arbitrary or protected
+/// path.
+String resolveSignedOutEntryRoute(String? nextAuthRoute) {
+  final normalized = (nextAuthRoute ?? '').trim();
+  const allowedSignedOutRoutes = <String>{
+    '/login',
+    '/register',
+    '/forgot-password',
+    '/phone-auth',
+  };
+  if (allowedSignedOutRoutes.contains(normalized)) {
+    return normalized;
+  }
+  return '/login';
+}
+
 class SplashScreen extends ConsumerStatefulWidget {
-  const SplashScreen({super.key});
+  final String? nextAuthRoute;
+
+  const SplashScreen({this.nextAuthRoute, super.key});
 
   @override
   ConsumerState<SplashScreen> createState() => _SplashScreenState();
@@ -459,8 +481,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
         final pincode = result.pincode;
         AppLogger.info(
-          'Launch-area check: the device is in '
-          '${result.location!.latitude}, ${result.location!.longitude} '
+          'Launch-area check: location resolved '
           '(pincode: ${pincode ?? "unknown"})',
         );
         if (pincode != null && pincode.trim().isNotEmpty) {
@@ -620,8 +641,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
       if (!mounted) return;
       ref.read(userLocationProvider.notifier).setLocation(location);
       AppLogger.info(
-        'The position of the user was set from the pincode $pincode '
-        '(${location.latitude}, ${location.longitude})',
+        'The position of the user was set from the pincode $pincode',
       );
     } catch (e) {
       AppLogger.warning('Could not apply the manual pincode', error: e);
@@ -747,7 +767,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
 
     // Nobody is signed in — the route of a notification means nothing now.
     ref.read(pendingNotificationRouteProvider.notifier).state = null;
-    context.go('/login');
+    context.go(resolveSignedOutEntryRoute(widget.nextAuthRoute));
   }
 
   /// Shows the "we do not run here yet" dialog.
@@ -1046,7 +1066,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: theme.scaffoldBackgroundColor,
       // The page scrolls. On a short phone the words of the page would
       // otherwise be cut off at the bottom.
       body: LayoutBuilder(

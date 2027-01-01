@@ -566,11 +566,11 @@ export const createJoinRequest = callableHttps.onCall(async (data, context) => {
       createdOwnerId,
       'New Join Request',
       payer === 'owner'
-        ? `A student wants to join your room. After the student confirms the ` +
+        ? `A student wants to join your room. Once you approve the ` +
           `request, please pay the ${percentage}% DormDost platform fee ` +
           `(₹${feeAmount}) through Razorpay checkout in the app. It is ` +
           'charged only once — on the first payment of the booking.'
-        : `A student wants to join your room. After the student confirms the ` +
+        : `A student wants to join your room. Once you approve the ` +
           `request, the ${percentage}% DormDost platform fee (₹${feeAmount}) ` +
           'is paid by the student through Razorpay checkout in the app.',
       'joinRequest',

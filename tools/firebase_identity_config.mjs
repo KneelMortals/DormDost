@@ -13,11 +13,14 @@
 // which names every part, and it reads the configuration back afterwards —
 // the answer of the API is not proof.
 //
-// Check only (default):
+// Check only (default — production rules: no test phone numbers, no anonymous auth):
 //   node tools/firebase_identity_config.mjs
 //
-// Repair:
+// Repair (production default):
 //   node tools/firebase_identity_config.mjs --apply
+//
+// Optional non-production test phone numbers (requires DORMDOST_TEST_PHONE_CODE):
+//   DORMDOST_TEST_PHONE_CODE=<code> node tools/firebase_identity_config.mjs --apply --allow-test-phone-numbers
 
 import { createRequire } from 'node:module';
 
@@ -31,14 +34,33 @@ const PROJECT_ID =
 const IDENTITY_API = 'https://identitytoolkit.googleapis.com/v2';
 const SCOPE = 'https://www.googleapis.com/auth/cloud-platform';
 
-/** The numbers which sign in without a SIM. */
-const TEST_PHONE_NUMBERS = {
-  '+16505550100': '123456',
-  '+16505550101': '123456',
-  '+16505550102': '123456',
-  '+16505550103': '123456',
-  '+16505550104': '123456',
-};
+/**
+ * Optional fictional US numbers used only when `--allow-test-phone-numbers`
+ * is explicitly passed for disposable non-production testing.
+ *
+ * Production must keep zero test phone numbers: Firebase mints real
+ * `sign_in_provider: "phone"` tokens for configured test numbers without SMS
+ * or reCAPTCHA, which would otherwise bypass phone verification.
+ */
+const TEST_PHONE_NUMBER_LIST = [
+  '+16505550100',
+  '+16505550101',
+  '+16505550102',
+  '+16505550103',
+  '+16505550104',
+];
+
+function buildOptInTestPhoneNumbers() {
+  const code = String(process.env.DORMDOST_TEST_PHONE_CODE || '').trim();
+  if (!/^\d{6}$/.test(code)) {
+    fail(
+      '--allow-test-phone-numbers requires a 6-digit DORMDOST_TEST_PHONE_CODE environment variable.',
+    );
+  }
+  return Object.fromEntries(
+    TEST_PHONE_NUMBER_LIST.map((phoneNumber) => [phoneNumber, code]),
+  );
+}
 
 /**
  * The domains which may sign in.
@@ -88,8 +110,11 @@ async function request(url, options = {}) {
 }
 
 /** Everything which has to be in place, with the value it has to have. */
-function wanted(config) {
+function wanted(config, { allowTestPhoneNumbers = false } = {}) {
   const signIn = config?.signIn ?? {};
+  const configuredTestPhones = Object.keys(
+    signIn.phoneNumber?.testPhoneNumbers ?? {},
+  );
   return [
     {
       name: 'the email provider is enabled',
@@ -107,12 +132,18 @@ function wanted(config) {
       actual: String(signIn.phoneNumber?.enabled ?? 'missing'),
     },
     {
-      name: 'the test phone numbers are stored',
-      ok:
-        Object.keys(signIn.phoneNumber?.testPhoneNumbers ?? {}).length ===
-        Object.keys(TEST_PHONE_NUMBERS).length,
-      actual: Object.keys(signIn.phoneNumber?.testPhoneNumbers ?? {}).join(', ') ||
-        'missing',
+      name: 'the anonymous provider is disabled',
+      ok: signIn.anonymous?.enabled !== true,
+      actual: String(signIn.anonymous?.enabled ?? false),
+    },
+    {
+      name: allowTestPhoneNumbers
+        ? 'the opt-in test phone numbers are stored'
+        : 'no test phone numbers are stored in production',
+      ok: allowTestPhoneNumbers
+        ? configuredTestPhones.length === TEST_PHONE_NUMBER_LIST.length
+        : configuredTestPhones.length === 0,
+      actual: configuredTestPhones.join(', ') || 'none',
     },
     {
       name: 'the hash configuration is kept',
@@ -126,26 +157,17 @@ function wanted(config) {
         JSON.stringify([...AUTHORIZED_DOMAINS].sort()),
       actual: (config?.authorizedDomains ?? []).join(', ') || 'missing',
     },
-    {
-      name: 'the bot protection of the phone provider is off',
-      ok: config?.recaptchaConfig?.phoneEnforcementState === 'OFF',
-      actual: String(
-        config?.recaptchaConfig?.phoneEnforcementState ?? 'missing',
-      ),
-    },
-    {
-      name: 'the bot protection of the email provider is off',
-      ok:
-        config?.recaptchaConfig?.emailPasswordEnforcementState === 'OFF',
-      actual: String(
-        config?.recaptchaConfig?.emailPasswordEnforcementState ?? 'missing',
-      ),
-    },
   ];
 }
 
 async function main() {
   const apply = process.argv.includes('--apply');
+  const allowTestPhoneNumbers = process.argv.includes(
+    '--allow-test-phone-numbers',
+  );
+  const optInTestPhones = allowTestPhoneNumbers
+    ? buildOptInTestPhoneNumbers()
+    : {};
   const token = await accessToken();
   const auth = { Authorization: `Bearer ${token}` };
   const json = { 'Content-Type': 'application/json' };
@@ -162,10 +184,22 @@ async function main() {
     );
   }
 
-  const problems = wanted(current.body).filter((entry) => !entry.ok);
-  for (const entry of wanted(current.body)) {
+  const checks = wanted(current.body, { allowTestPhoneNumbers });
+  const problems = checks.filter((entry) => !entry.ok);
+  for (const entry of checks) {
     console.log(
       `  ${entry.ok ? 'ok  ' : 'WRONG'} ${entry.name}: ${entry.actual}`,
+    );
+  }
+  const recaptchaInfo = current.body?.recaptchaConfig ?? {};
+  if (
+    (recaptchaInfo.phoneEnforcementState ?? 'OFF') === 'OFF' ||
+    (recaptchaInfo.emailPasswordEnforcementState ?? 'OFF') === 'OFF'
+  ) {
+    console.log(
+      `  WARN bot protection state: phone=${recaptchaInfo.phoneEnforcementState ?? 'OFF'}, ` +
+        `email=${recaptchaInfo.emailPasswordEnforcementState ?? 'OFF'} ` +
+        '(enable reCAPTCHA / SMS toll-fraud protection in Firebase Console before high-traffic launch)',
     );
   }
 
@@ -191,7 +225,7 @@ async function main() {
       email: { enabled: true, passwordRequired: true },
       phoneNumber: {
         enabled: true,
-        testPhoneNumbers: TEST_PHONE_NUMBERS,
+        testPhoneNumbers: optInTestPhones,
       },
       anonymous: { enabled: false },
       hashConfig: signIn.hashConfig,
@@ -219,8 +253,9 @@ async function main() {
 
   console.log('--- the change ---');
   console.log(
-    `the phone provider: enabled, ${Object.keys(TEST_PHONE_NUMBERS).length} test numbers`,
+    `the phone provider: enabled, ${Object.keys(optInTestPhones).length} test numbers`,
   );
+  console.log('the anonymous provider: disabled');
   console.log(`the authorized domains: ${AUTHORIZED_DOMAINS.join(', ')}`);
 
   const patched = await request(
@@ -245,8 +280,9 @@ async function main() {
     headers: auth,
   });
   console.log('--- the result ---');
-  const remaining = wanted(after.body).filter((entry) => !entry.ok);
-  for (const entry of wanted(after.body)) {
+  const afterChecks = wanted(after.body, { allowTestPhoneNumbers });
+  const remaining = afterChecks.filter((entry) => !entry.ok);
+  for (const entry of afterChecks) {
     console.log(
       `  ${entry.ok ? 'ok  ' : 'WRONG'} ${entry.name}: ${entry.actual}`,
     );

@@ -11,6 +11,7 @@ import '../../../../../core/constants/enums.dart';
 import '../../../../../core/errors/failures.dart';
 import '../../../../../core/routing/navigation_history.dart';
 import '../../../../../core/utils/app_logger.dart';
+import '../../../../../core/widgets/common_widgets.dart';
 import '../../../../../firebase/auth/auth_service.dart';
 import '../../../../../firebase/messaging/messaging_service.dart';
 import '../../../../../firebase/otp/otp_service.dart';
@@ -671,6 +672,62 @@ Future<void> signOutAndGoToLogin(BuildContext context, WidgetRef ref) async {
   router.go('/login');
 }
 
+/// Asks for explicit confirmation and permanently deletes the signed-in
+/// account via the server-owned `deleteMyAccount` callable.
+///
+/// If the server refuses the deletion (for example because an active paid
+/// booking or occupied room must be resolved first), the user remains signed
+/// in and sees the exact reason.
+Future<void> confirmAndDeleteAccount(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final confirmed = await ConfirmationDialog.show(
+    context,
+    title: 'Delete Account?',
+    message:
+        'This permanently deletes your DormDost account, profile, room '
+        'listings, open requests, conversations, notifications, and uploaded '
+        'photos. Active paid bookings or occupied rooms must be ended first. '
+        'This action cannot be undone.',
+    confirmLabel: 'Delete Account',
+    cancelLabel: 'Keep Account',
+    isDestructive: true,
+  );
+  if (confirmed != true || !context.mounted) return;
+
+  final router = GoRouter.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  final errorColor = Theme.of(context).colorScheme.error;
+
+  ref.read(signingOutProvider.notifier).state = true;
+  try {
+    await ref.read(authControllerProvider.notifier).deleteAccount();
+  } catch (error) {
+    ref.read(signingOutProvider.notifier).state = false;
+    AppLogger.warning('Could not delete the account', error: error);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(readableAuthError(error)),
+          backgroundColor: errorColor,
+        ),
+      );
+    return;
+  }
+
+  router.go('/login');
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      const SnackBar(
+        content: Text('Your DormDost account has been deleted.'),
+        backgroundColor: Colors.green,
+      ),
+    );
+}
+
 class AuthController extends AsyncNotifier<void> {
   @override
   Future<void> build() async {}
@@ -1234,6 +1291,36 @@ class AuthController extends AsyncNotifier<void> {
       // The pages of the old session mean nothing to the next user.
       ref.read(navigationHistoryProvider).clear();
     });
+  }
+
+  /// Permanently deletes the signed-in account through the server-owned
+  /// deletion state machine and clears the local session.
+  ///
+  /// Throws if the server refuses the deletion (for example because of an
+  /// active paid booking or occupied room), leaving the local session intact.
+  Future<void> deleteAccount() async {
+    final authRepo = ref.read(authRepositoryProvider);
+    final uid =
+        authRepo.currentUser?.uid ?? ref.read(currentUserProvider)?.uid;
+
+    // Perform the server preflight + deletion first. Unregistering the push
+    // token beforehand would mutate the profile even when `deleteMyAccount`
+    // refuses the deletion due to an active booking; on success the server
+    // deletes `users/{uid}` (including `fcmToken`) completely anyway.
+    await authRepo.deleteAccount();
+
+    if (uid != null && authRepo.currentUser?.uid == uid) {
+      try {
+        await authRepo.signOut();
+      } catch (error) {
+        AppLogger.warning(
+          'Could not clear local Firebase session after account deletion',
+          error: error,
+        );
+      }
+    }
+    ref.read(authProfileTransitionProvider.notifier).state = null;
+    ref.read(navigationHistoryProvider).clear();
   }
 
   Future<void> sendPasswordResetEmail(String email) async {

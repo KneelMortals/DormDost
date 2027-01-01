@@ -1,7 +1,7 @@
 name: dormdost
 description: "DormDost - Room Finder Platform for Students"
 publish_to: 'none'
-version: 1.0.13+14
+version: 1.0.14+15
 
 environment:
   sdk: ^3.12.1
@@ -137,8 +137,6 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/images/logo.png
-    - assets/images/logo_minimal.png
     - assets/images/
 
 flutter_native_splash:

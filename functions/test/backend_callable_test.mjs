@@ -75,6 +75,7 @@ const {
   unbanUser,
   revokeUserTokens,
   deleteUserCompletely,
+  deleteMyAccount,
   runMaintenanceTask,
   onUserDelete,
   autoCloseStaleBookingRequests,
@@ -16981,6 +16982,84 @@ async function testDirectUpiQrFallbackAndImageContent() {
   check('raw QR image content does not close the QR', mockRazorpay.state.qrCodeCloseRequests.length, 0);
 }
 
+async function testSelfServiceAccountDeletion() {
+  section('self-service account deletion verifies safety before fencing or deleting');
+
+  await reset();
+  await seedUser('admin-1', 'admin');
+  await seedUser('student-1', 'student');
+
+  await expectDenied(
+    'an unauthenticated caller cannot invoke deleteMyAccount',
+    () => invoke(deleteMyAccount, {}, null),
+    'unauthenticated',
+  );
+  await expectDenied(
+    'an administrator cannot self-delete via deleteMyAccount',
+    () => invoke(deleteMyAccount, {}, 'admin-1'),
+    'failed-precondition',
+  );
+
+  await seedRequest('JRQ-SELF-ACTIVE', { status: 'adminReviewed' });
+  await expectDenied(
+    'a student with an active joined booking cannot self-delete',
+    () => invoke(deleteMyAccount, {}, 'student-1'),
+    'failed-precondition',
+  );
+  const blockedProfile = await db.collection('users').doc('student-1').get();
+  check(
+    'a blocked self-deletion leaves the user profile active',
+    blockedProfile.get('isActive'),
+    true,
+  );
+  check(
+    'a blocked self-deletion does not enqueue a deletion job',
+    (
+      await db
+        .collection('accountDeletionJobs')
+        .doc(accountDeletionJobId('student-1'))
+        .get()
+    ).exists,
+    false,
+  );
+
+  await reset();
+  await seedUser('student-1', 'student');
+
+  const originalUpdateUser = auth.updateUser;
+  const originalRevoke = auth.revokeRefreshTokens;
+  const originalDeleteUser = auth.deleteUser;
+  const originalGetStorage = storageSdk.getStorage;
+  let authDeletedUid = null;
+  auth.updateUser = async () => undefined;
+  auth.revokeRefreshTokens = async () => undefined;
+  auth.deleteUser = async (uid) => {
+    authDeletedUid = uid;
+  };
+  storageSdk.getStorage = () => ({
+    bucket: () => ({
+      getFiles: async () => [[]],
+    }),
+  });
+
+  try {
+    const deleted = await invoke(deleteMyAccount, {}, 'student-1');
+    check('a safe self-service deletion succeeds', deleted.success, true);
+    check('a safe self-service deletion completes immediately', deleted.completed, true);
+    check('a safe self-service deletion deletes the Auth user', authDeletedUid, 'student-1');
+    check(
+      'a safe self-service deletion removes the Firestore profile',
+      (await db.collection('users').doc('student-1').get()).exists,
+      false,
+    );
+  } finally {
+    auth.updateUser = originalUpdateUser;
+    auth.revokeRefreshTokens = originalRevoke;
+    auth.deleteUser = originalDeleteUser;
+    storageSdk.getStorage = originalGetStorage;
+  }
+}
+
 async function main() {
   mockRazorpay = await startMockRazorpay();
   await testPhoneAndGoogleRegistrationIdentities();
@@ -17115,6 +17194,7 @@ async function main() {
   await testOwnerAvailabilityReleaseEndsOnlyThisRoomsBookings();
   await testAvailabilityReleaseRejectsUnauthorizedCallers();
   await testAdminAvailabilityReleaseEndsBookings();
+  await testSelfServiceAccountDeletion();
   await testCallableEnvelopeAndVersionGate();
 
   await mockRazorpay.close();
