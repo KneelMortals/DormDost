@@ -1,7 +1,7 @@
 name: dormdost
 description: "DormDost - Room Finder Platform for Students"
 publish_to: 'none'
-version: 1.0.15+16
+version: 1.0.16+17
 
 environment:
   sdk: ^3.12.1

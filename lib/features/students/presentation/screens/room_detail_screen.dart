@@ -121,7 +121,8 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
 
   Future<void> _toggleSaved() async {
     final previous = _isSaved;
-    setState(() => _isSaved = !previous);
+    final saving = !previous;
+    setState(() => _isSaved = saving);
 
     try {
       await ref
@@ -130,10 +131,19 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
       // The widget may have been closed while the write was in flight.
       if (!mounted) return;
       ref.invalidate(savedRoomsProvider);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(saving ? 'Added in saved' : 'Removed from saved'),
+            duration: const Duration(seconds: 2),
+          ),
+        );
     } catch (e) {
       if (!mounted) return;
-      // Roll back the optimistic update.
-      setState(() => _isSaved = previous);
+      // Roll back the optimistic update unless a newer tap already changed
+      // the state again.
+      if (_isSaved == saving) setState(() => _isSaved = previous);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(readableAuthError(e)),

@@ -558,18 +558,19 @@ class AuthRepository {
         '$random';
   }
 
-  /// Deletes the account of the signed-in user through the server-owned
+  /// Schedules the deletion of the signed-in user through the server-owned
   /// `deleteMyAccount` callable.
   ///
-  /// A direct client `user.delete()` destroys the Firebase Auth credentials
-  /// **before** the server checks whether the account owns an occupied room
-  /// or has an active paid booking, stranding blocked accounts without a
-  /// login. The callable runs `assertAccountDeletionIsSafe` first and only
-  /// then fences, cleans up Firestore and Storage, and deletes the Auth user.
+  /// The server checks the account safety first (active paid bookings,
+  /// occupied rooms or unsettled payments block the request). A safe request
+  /// schedules the deletion for seven days later while keeping the account
+  /// able to sign in, so signing in again before the due date retains it.
   Future<void> deleteAccount() async {
     final user = _auth.currentUser;
     if (user == null) {
-      throw StateError('You have to be signed in before deleting your account.');
+      throw StateError(
+        'You have to be signed in before deleting your account.',
+      );
     }
     final result = await _functions.callFunctionData('deleteMyAccount');
     if (result['blocked'] == true) {
@@ -580,5 +581,18 @@ class AuthRepository {
             : 'Your account still has active bookings or occupied rooms.',
       );
     }
+  }
+
+  /// Cancels a self-service scheduled account deletion because the user
+  /// signed back in during the seven-day grace period.
+  ///
+  /// Returns the server result: `retained: true` when the account was kept,
+  /// otherwise `scheduled` and `message` explain why it could not be kept.
+  Future<Map<String, dynamic>> retainScheduledAccountDeletion() async {
+    final user = _auth.currentUser;
+    if (user == null) {
+      throw StateError('You have to be signed in to keep your account.');
+    }
+    return _functions.callFunctionData('retainMyAccount');
   }
 }

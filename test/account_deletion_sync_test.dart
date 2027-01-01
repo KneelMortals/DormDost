@@ -86,8 +86,34 @@ class _ControllableAuthRepository implements AuthRepository {
   @override
   Future<void> updateFCMToken(String uid, String token) async {}
 
+  /// Calls to the self-service deletion scheduler.
+  int deleteAccountCalls = 0;
+
+  /// An error which [deleteAccount] reports instead of succeeding.
+  Object? deleteAccountError;
+
+  /// Calls to the server-side retain endpoint.
+  int retainAccountCalls = 0;
+
+  /// The server result of [retainScheduledAccountDeletion].
+  Map<String, dynamic> retainResult = <String, dynamic>{
+    'success': true,
+    'retained': true,
+    'cancelled': true,
+  };
+
   @override
-  Future<void> deleteAccount() async {}
+  Future<void> deleteAccount() async {
+    deleteAccountCalls++;
+    final error = deleteAccountError;
+    if (error != null) throw error;
+  }
+
+  @override
+  Future<Map<String, dynamic>> retainScheduledAccountDeletion() async {
+    retainAccountCalls++;
+    return Map<String, dynamic>.from(retainResult);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => null;
@@ -117,8 +143,13 @@ class _NoopRegistrar extends PushNotificationRegistrar {
   @override
   Future<void> register(String uid) async {}
 
+  /// The accounts whose device token was removed.
+  final List<String> unregisteredUids = [];
+
   @override
-  Future<void> unregister(String uid) async {}
+  Future<void> unregister(String uid) async {
+    unregisteredUids.add(uid);
+  }
 }
 
 /// A functions service which records the calls and answers them from a map.
@@ -202,6 +233,7 @@ UserModel _profile(
   String uid, {
   bool isActive = true,
   UserRole role = UserRole.student,
+  bool deletionScheduled = false,
 }) {
   final now = DateTime.utc(2026, 1, 1);
   return UserModel(
@@ -210,6 +242,7 @@ UserModel _profile(
     email: '$uid@example.com',
     role: role,
     isActive: isActive,
+    deletionScheduled: deletionScheduled,
     createdAt: now,
     updatedAt: now,
   );
@@ -347,6 +380,51 @@ void main() {
 
       expect(repository.signedOutUids, isEmpty);
     });
+
+    test(
+      'a retainable scheduled deletion keeps the session until login',
+      () async {
+        final authEvents = StreamController<User?>.broadcast();
+        final profile = StreamController<UserModel?>.broadcast();
+        final user = MockUser(uid: 'user-4', email: 'user-4@example.com');
+        final repository = _ControllableAuthRepository(
+          authEvents.stream,
+          user: user,
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(repository),
+            userProfileStreamProvider.overrideWithValue((_) => profile.stream),
+            authSessionUserChangedProvider.overrideWithValue((_) async {}),
+            pushNotificationRegistrarProvider.overrideWithValue(
+              _NoopRegistrar(),
+            ),
+          ],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await authEvents.close();
+          await profile.close();
+        });
+
+        final subscription = container.listen(
+          authSessionProvider,
+          (previous, next) {},
+          fireImmediately: true,
+        );
+        addTearDown(subscription.close);
+
+        authEvents.add(user);
+        await pumpEventQueue();
+        profile.add(_profile(user.uid, deletionScheduled: true));
+        await pumpEventQueue();
+
+        // The account stays usable during the seven-day grace period. Signing
+        // in again is what retains it, not the profile snapshot alone.
+        expect(repository.signedOutUids, isEmpty);
+      },
+    );
   });
 
   group('the profile picture', () {
@@ -525,33 +603,43 @@ void main() {
       expect(find.text('Delete Account'), findsOneWidget);
     });
 
-    test('self-service account deletion uses the server deleteMyAccount callable', () async {
-      final functions = _RecordingFunctionsService({
-        'deleteMyAccount': {'success': true, 'completed': true, 'state': 'completed'},
-      });
-      final auth = MockFirebaseAuth(
-        signedIn: true,
-        mockUser: MockUser(uid: 'user-1', email: 'user-1@example.com'),
-      );
-      final repository = AuthRepository(auth, _FakeFirestore(), functions);
+    test(
+      'self-service account deletion uses the server deleteMyAccount callable',
+      () async {
+        final functions = _RecordingFunctionsService({
+          'deleteMyAccount': {
+            'success': true,
+            'completed': true,
+            'state': 'completed',
+          },
+        });
+        final auth = MockFirebaseAuth(
+          signedIn: true,
+          mockUser: MockUser(uid: 'user-1', email: 'user-1@example.com'),
+        );
+        final repository = AuthRepository(auth, _FakeFirestore(), functions);
 
-      await repository.deleteAccount();
+        await repository.deleteAccount();
 
-      expect(functions.calls, hasLength(1));
-      expect(functions.calls.single.name, 'deleteMyAccount');
-    });
+        expect(functions.calls, hasLength(1));
+        expect(functions.calls.single.name, 'deleteMyAccount');
+      },
+    );
 
-    test('self-service account deletion refuses signed-out callers before RPC', () async {
-      final functions = _RecordingFunctionsService({});
-      final auth = MockFirebaseAuth(signedIn: false);
-      final repository = AuthRepository(auth, _FakeFirestore(), functions);
+    test(
+      'self-service account deletion refuses signed-out callers before RPC',
+      () async {
+        final functions = _RecordingFunctionsService({});
+        final auth = MockFirebaseAuth(signedIn: false);
+        final repository = AuthRepository(auth, _FakeFirestore(), functions);
 
-      await expectLater(
-        repository.deleteAccount(),
-        throwsA(isA<StateError>()),
-      );
-      expect(functions.calls, isEmpty);
-    });
+        await expectLater(
+          repository.deleteAccount(),
+          throwsA(isA<StateError>()),
+        );
+        expect(functions.calls, isEmpty);
+      },
+    );
 
     testWidgets('admin edit profile hides self-service account deletion', (
       tester,
@@ -577,6 +665,147 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Delete Account'), findsNothing);
+    });
+
+    test(
+      'a scheduled account deletion signs out and removes the push token',
+      () async {
+        final user = MockUser(uid: 'user-1', email: 'user-1@example.com');
+        final repository = _ControllableAuthRepository(
+          Stream<User?>.value(user),
+          user: user,
+        );
+        final registrar = _NoopRegistrar();
+        final container = ProviderContainer(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(repository),
+            currentUserProvider.overrideWithValue(user),
+            pushNotificationRegistrarProvider.overrideWithValue(registrar),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(authControllerProvider.future);
+
+        await container.read(authControllerProvider.notifier).deleteAccount();
+
+        expect(repository.deleteAccountCalls, 1);
+        expect(registrar.unregisteredUids, ['user-1']);
+        expect(repository.signedOutUids, ['user-1']);
+      },
+    );
+
+    test(
+      'a refused account deletion keeps the session and push token',
+      () async {
+        final user = MockUser(uid: 'user-1', email: 'user-1@example.com');
+        final repository =
+            _ControllableAuthRepository(Stream<User?>.value(user), user: user)
+              ..deleteAccountError = Exception(
+                'Active booking must be resolved first.',
+              );
+        final registrar = _NoopRegistrar();
+        final container = ProviderContainer(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(repository),
+            currentUserProvider.overrideWithValue(user),
+            pushNotificationRegistrarProvider.overrideWithValue(registrar),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(authControllerProvider.future);
+
+        await expectLater(
+          container.read(authControllerProvider.notifier).deleteAccount(),
+          throwsA(isA<Exception>()),
+        );
+
+        expect(repository.deleteAccountCalls, 1);
+        expect(registrar.unregisteredUids, isEmpty);
+        expect(repository.signedOutUids, isEmpty);
+      },
+    );
+
+    test(
+      'retaining a scheduled deletion uses the server retainMyAccount callable',
+      () async {
+        final functions = _RecordingFunctionsService({
+          'retainMyAccount': {
+            'success': true,
+            'retained': true,
+            'cancelled': true,
+          },
+        });
+        final auth = MockFirebaseAuth(
+          signedIn: true,
+          mockUser: MockUser(uid: 'user-1', email: 'user-1@example.com'),
+        );
+        final repository = AuthRepository(auth, _FakeFirestore(), functions);
+
+        final result = await repository.retainScheduledAccountDeletion();
+
+        expect(result['retained'], isTrue);
+        expect(functions.calls, hasLength(1));
+        expect(functions.calls.single.name, 'retainMyAccount');
+      },
+    );
+
+    test(
+      'retaining a scheduled deletion refuses signed-out callers before RPC',
+      () async {
+        final functions = _RecordingFunctionsService({});
+        final auth = MockFirebaseAuth(signedIn: false);
+        final repository = AuthRepository(auth, _FakeFirestore(), functions);
+
+        await expectLater(
+          repository.retainScheduledAccountDeletion(),
+          throwsA(isA<StateError>()),
+        );
+        expect(functions.calls, isEmpty);
+      },
+    );
+
+    testWidgets('the delete account dialog explains the 7-day grace period', (
+      tester,
+    ) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(
+              MockUser(uid: 'user-1', email: 'user-1@example.com'),
+            ),
+            authSessionProvider.overrideWith(
+              (ref) => Stream.value(
+                AuthSession(
+                  user: MockUser(uid: 'user-1', email: 'user-1@example.com'),
+                  profile: _profile('user-1'),
+                ),
+              ),
+            ),
+          ],
+          child: const MaterialApp(home: EditProfileScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Delete Account'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete Account'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete Account?'), findsOneWidget);
+      expect(
+        find.textContaining('scheduled for deletion in 7 days'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('signing in again before then'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Keep Account'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete Account?'), findsNothing);
     });
   });
 }

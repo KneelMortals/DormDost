@@ -392,6 +392,7 @@ export {
   scheduleUserDeletion,
   cancelUserDeletion,
   deleteMyAccount,
+  retainMyAccount,
   processScheduledDeletions,
   processAccountDeletionJobs,
   enqueueAccountDeletion,

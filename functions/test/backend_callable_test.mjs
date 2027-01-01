@@ -76,6 +76,7 @@ const {
   revokeUserTokens,
   deleteUserCompletely,
   deleteMyAccount,
+  retainMyAccount,
   runMaintenanceTask,
   onUserDelete,
   autoCloseStaleBookingRequests,
@@ -17044,7 +17045,7 @@ async function testPaymentLinkCreationNeverRequestsQrCodes() {
 }
 
 async function testSelfServiceAccountDeletion() {
-  section('self-service account deletion verifies safety before fencing or deleting');
+  section('self-service account deletion verifies safety and schedules a seven-day grace period');
 
   await reset();
   await seedUser('admin-1', 'admin');
@@ -17090,9 +17091,92 @@ async function testSelfServiceAccountDeletion() {
   const originalUpdateUser = auth.updateUser;
   const originalRevoke = auth.revokeRefreshTokens;
   const originalDeleteUser = auth.deleteUser;
-  const originalGetStorage = storageSdk.getStorage;
+  const authDisabledFlags = [];
   let authDeletedUid = null;
-  auth.updateUser = async () => undefined;
+  let revokes = 0;
+  auth.updateUser = async (_uid, update) => {
+    authDisabledFlags.push(update?.disabled === true);
+  };
+  auth.revokeRefreshTokens = async () => {
+    revokes += 1;
+  };
+  auth.deleteUser = async (uid) => {
+    authDeletedUid = uid;
+  };
+
+  try {
+    const scheduledBefore = Date.now();
+    const scheduled = await invoke(deleteMyAccount, {}, 'student-1');
+    const scheduledAfter = Date.now();
+
+    check('a safe self-service deletion request succeeds', scheduled.success, true);
+    check('a safe self-service deletion is scheduled, not immediate', scheduled.scheduled, true);
+    check('a safe self-service deletion is not marked completed', scheduled.completed, false);
+    check('a safe self-service deletion reports the scheduled state', scheduled.state, 'scheduled');
+    check('a safe self-service deletion keeps the 7-day grace period', scheduled.graceDays, 7);
+    check(
+      'a safe self-service deletion message mentions the 7-day window',
+      String(scheduled.message || '').includes('7 days'),
+      true,
+    );
+    check('a safe self-service deletion never disables Auth', authDisabledFlags.some((disabled) => disabled), false);
+    check('a safe self-service deletion does not delete Auth immediately', authDeletedUid, null);
+    check('a safe self-service deletion revokes the other sessions', revokes, 1);
+
+    const deleteAfterMs = Date.parse(scheduled.deleteAfter);
+    const sevenDays = 7 * 24 * 60 * 60 * 1000;
+    check(
+      'the scheduled deleteAfter is seven days ahead',
+      deleteAfterMs >= scheduledBefore + sevenDays - 5000 &&
+        deleteAfterMs <= scheduledAfter + sevenDays + 5000,
+      true,
+    );
+
+    const profile = await db.collection('users').doc('student-1').get();
+    const jobRef = db
+      .collection('accountDeletionJobs')
+      .doc(accountDeletionJobId('student-1'));
+    const job = await jobRef.get();
+
+    check('the scheduled account stays active so the user can sign in', profile.get('isActive'), true);
+    check('the scheduled profile records deletionScheduled', profile.get('deletionScheduled'), true);
+    check('the scheduled profile records the scheduled state', profile.get('deletionState'), 'scheduled');
+    check('the scheduled profile records who requested it', profile.get('deletionRequestedBy'), 'student-1');
+    check('the scheduled profile remains retainable by login', profile.get('deletionRetainableByLogin'), true);
+    check('the scheduled profile stores the due date', profile.get('deleteAfter')?.toMillis?.(), deleteAfterMs);
+    check('the durable job is scheduled', job.get('status'), 'scheduled');
+    check('the durable job records the self-service grace source', job.get('source'), 'self-service-grace-period');
+    check('the durable job can be retained by login', job.get('retainableByLogin'), true);
+    check('the durable job does not queue an Auth disable', job.get('authDisablePending'), false);
+
+    // The 15-minute worker must not disable Auth while the grace period runs.
+    await processAccountDeletionJobs.run({});
+    check('the worker does not disable Auth during the grace period', authDisabledFlags.some((disabled) => disabled), false);
+    check('the worker leaves the scheduled job scheduled', (await jobRef.get()).get('status'), 'scheduled');
+    check(
+      'the worker leaves the account active during the grace period',
+      (await db.collection('users').doc('student-1').get()).get('isActive'),
+      true,
+    );
+  } finally {
+    auth.updateUser = originalUpdateUser;
+    auth.revokeRefreshTokens = originalRevoke;
+    auth.deleteUser = originalDeleteUser;
+  }
+}
+
+async function testSelfServiceDeletionRetainedOnLogin() {
+  section('a self-service scheduled deletion is retained by signing in again');
+
+  const originalUpdateUser = auth.updateUser;
+  const originalRevoke = auth.revokeRefreshTokens;
+  const originalDeleteUser = auth.deleteUser;
+  const originalGetStorage = storageSdk.getStorage;
+  const disabledCalls = [];
+  let authDeletedUid = null;
+  auth.updateUser = async (_uid, update) => {
+    disabledCalls.push(update?.disabled === true);
+  };
   auth.revokeRefreshTokens = async () => undefined;
   auth.deleteUser = async (uid) => {
     authDeletedUid = uid;
@@ -17104,15 +17188,121 @@ async function testSelfServiceAccountDeletion() {
   });
 
   try {
-    const deleted = await invoke(deleteMyAccount, {}, 'student-1');
-    check('a safe self-service deletion succeeds', deleted.success, true);
-    check('a safe self-service deletion completes immediately', deleted.completed, true);
-    check('a safe self-service deletion deletes the Auth user', authDeletedUid, 'student-1');
+    await reset();
+    await seedUser('student-1', 'student');
+    const normal = await invoke(retainMyAccount, {}, 'student-1');
+    check('retaining without a scheduled deletion is a no-op', normal.retained, false);
+    check('retaining without a scheduled deletion reports no schedule', normal.scheduled, false);
     check(
-      'a safe self-service deletion removes the Firestore profile',
-      (await db.collection('users').doc('student-1').get()).exists,
+      'retaining without a scheduled deletion leaves the profile untouched',
+      (await db.collection('users').doc('student-1').get()).get('deletionScheduled') == null,
+      true,
+    );
+
+    await expectDenied(
+      'an unauthenticated caller cannot invoke retainMyAccount',
+      () => invoke(retainMyAccount, {}, null),
+      'unauthenticated',
+    );
+
+    await reset();
+    await seedUser('student-1', 'student');
+    const scheduled = await invoke(deleteMyAccount, {}, 'student-1');
+    check('the self-service deletion is scheduled first', scheduled.scheduled, true);
+    const retained = await invoke(retainMyAccount, {}, 'student-1');
+    check('signing in retains the scheduled account', retained.retained, true);
+    check('signing in marks the deletion cancelled', retained.cancelled, true);
+    const profile = await db.collection('users').doc('student-1').get();
+    const job = await db
+      .collection('accountDeletionJobs')
+      .doc(accountDeletionJobId('student-1'))
+      .get();
+    check('the retained profile is active', profile.get('isActive'), true);
+    check('the retained profile is no longer scheduled', profile.get('deletionScheduled'), false);
+    check('the retained profile deleteAfter is cleared', profile.get('deleteAfter'), null);
+    check('the retained profile deletionState is cleared', profile.get('deletionState'), null);
+    check(
+      'the retained profile no longer carries the retain marker',
+      profile.get('deletionRetainableByLogin') == null,
+      true,
+    );
+    check('the retained deletion job is removed', job.exists, false);
+    check('signing in never disabled Auth', disabledCalls.includes(true), false);
+    check('signing in never deleted Auth', authDeletedUid, null);
+
+    await reset();
+    await seedUser('admin-1', 'admin');
+    await seedUser('target-1', 'student');
+    await invoke(scheduleUserDeletion, { uid: 'target-1', days: 7 }, 'admin-1');
+    const adminScheduled = await invoke(retainMyAccount, {}, 'target-1');
+    check('an administrator-scheduled deletion cannot be retained by login', adminScheduled.retained, false);
+    check('an administrator-scheduled deletion stays scheduled', adminScheduled.scheduled, true);
+    check(
+      'an administrator-scheduled deletion reports why it cannot be retained',
+      adminScheduled.reason,
+      'disabled',
+    );
+    const adminProfile = await db.collection('users').doc('target-1').get();
+    check('the administrator-scheduled profile stays marked for deletion', adminProfile.get('deletionScheduled'), true);
+    check('the administrator-scheduled profile stays inactive', adminProfile.get('isActive'), false);
+    check(
+      'the administrator-scheduled job remains scheduled',
+      (
+        await db
+          .collection('accountDeletionJobs')
+          .doc(accountDeletionJobId('target-1'))
+          .get()
+      ).get('status'),
+      'scheduled',
+    );
+
+    await expectDenied(
+      'an administrator-scheduled account cannot schedule a retainable self-service deletion',
+      () => invoke(deleteMyAccount, {}, 'target-1'),
+      'failed-precondition',
+    );
+    const adminStillDisabled = await db
+      .collection('users')
+      .doc('target-1')
+      .get();
+    check(
+      'the refused self-service request leaves the administrator schedule inactive',
+      adminStillDisabled.get('isActive'),
       false,
     );
+    check(
+      'the refused self-service request does not make the administrator schedule retainable',
+      adminStillDisabled.get('deletionRetainableByLogin') == null,
+      true,
+    );
+
+    await reset();
+    await seedUser('student-1', 'student');
+    const beforeDue = await invoke(deleteMyAccount, {}, 'student-1');
+    check('the grace-period account was scheduled', beforeDue.scheduled, true);
+    const userRef = db.collection('users').doc('student-1');
+    const jobRef = db
+      .collection('accountDeletionJobs')
+      .doc(accountDeletionJobId('student-1'));
+    const past = firestore.Timestamp.fromMillis(Date.now() - 1000);
+    await userRef.update({ deleteAfter: past });
+    await jobRef.update({ deleteAfter: past });
+    const expired = await invoke(retainMyAccount, {}, 'student-1');
+    check('a sign-in after the seven days cannot retain the account', expired.retained, false);
+    check('a sign-in after the seven days reports the expiry', expired.expired, true);
+    check('the expired profile is still scheduled for deletion', (await userRef.get()).get('deletionScheduled'), true);
+
+    const claimed = await claimScheduledAccountDeletion(jobRef, 'student-1', Date.now());
+    check('the due-date worker can claim the expired self-service job', claimed, true);
+    await expectDenied(
+      'a claim blocks the last-moment retain call',
+      () => invoke(retainMyAccount, {}, 'student-1'),
+      'failed-precondition',
+    );
+    check('the claimed self-service job is deleted by the worker', await processAccountDeletionJob(jobRef), true);
+    check('the expired account Auth user is deleted', authDeletedUid, 'student-1');
+    check('the expired account profile is removed', (await userRef.get()).exists, false);
+    check('the completed self-service job is tombstoned', (await jobRef.get()).get('status'), 'completed');
   } finally {
     auth.updateUser = originalUpdateUser;
     auth.revokeRefreshTokens = originalRevoke;
@@ -17256,6 +17446,7 @@ async function main() {
   await testAvailabilityReleaseRejectsUnauthorizedCallers();
   await testAdminAvailabilityReleaseEndsBookings();
   await testSelfServiceAccountDeletion();
+  await testSelfServiceDeletionRetainedOnLogin();
   await testCallableEnvelopeAndVersionGate();
 
   await mockRazorpay.close();

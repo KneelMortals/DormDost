@@ -567,6 +567,13 @@ class RegistrationConfirmationException implements Exception {
 /// showed its "Page Not Found" page instead of the login screen.
 final signingOutProvider = StateProvider<bool>((ref) => false);
 
+/// A one-time notice shown after signing in retains a scheduled deletion.
+///
+/// The auth controller sets this while validating a sign-in. The app root
+/// listens and presents it once even though the login screen is replaced by
+/// the dashboard right afterwards.
+final accountRetentionNoticeProvider = StateProvider<String?>((ref) => null);
+
 /// A server-confirmed profile update which has not reached the Firestore
 /// snapshot yet.
 ///
@@ -672,12 +679,14 @@ Future<void> signOutAndGoToLogin(BuildContext context, WidgetRef ref) async {
   router.go('/login');
 }
 
-/// Asks for explicit confirmation and permanently deletes the signed-in
+/// Asks for explicit confirmation and schedules deletion of the signed-in
 /// account via the server-owned `deleteMyAccount` callable.
 ///
-/// If the server refuses the deletion (for example because an active paid
-/// booking or occupied room must be resolved first), the user remains signed
-/// in and sees the exact reason.
+/// The account is deleted after seven days. Until then the user keeps it
+/// simply by signing in again, which cancels the scheduled deletion. If the
+/// server refuses the request (for example because an active paid booking or
+/// occupied room must be resolved first), the user remains signed in and
+/// sees the exact reason.
 Future<void> confirmAndDeleteAccount(
   BuildContext context,
   WidgetRef ref,
@@ -686,10 +695,11 @@ Future<void> confirmAndDeleteAccount(
     context,
     title: 'Delete Account?',
     message:
-        'This permanently deletes your DormDost account, profile, room '
-        'listings, open requests, conversations, notifications, and uploaded '
-        'photos. Active paid bookings or occupied rooms must be ended first. '
-        'This action cannot be undone.',
+        'Your DormDost account is scheduled for deletion in 7 days. Your '
+        'profile, room listings, open requests, conversations, notifications, '
+        'and uploaded photos will be permanently deleted after 7 days. You '
+        'can keep your account simply by signing in again before then. '
+        'Active paid bookings or occupied rooms must be ended first.',
     confirmLabel: 'Delete Account',
     cancelLabel: 'Keep Account',
     isDestructive: true,
@@ -705,7 +715,7 @@ Future<void> confirmAndDeleteAccount(
     await ref.read(authControllerProvider.notifier).deleteAccount();
   } catch (error) {
     ref.read(signingOutProvider.notifier).state = false;
-    AppLogger.warning('Could not delete the account', error: error);
+    AppLogger.warning('Could not schedule account deletion', error: error);
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -722,7 +732,10 @@ Future<void> confirmAndDeleteAccount(
     ..hideCurrentSnackBar()
     ..showSnackBar(
       const SnackBar(
-        content: Text('Your DormDost account has been deleted.'),
+        content: Text(
+          'Your account is scheduled for deletion in 7 days. '
+          'Sign in again before then to keep your account.',
+        ),
         backgroundColor: Colors.green,
       ),
     );
@@ -1253,6 +1266,12 @@ class AuthController extends AsyncNotifier<void> {
   /// post-authentication check fails, the authentication is rolled back so
   /// the UI cannot show a failed login while Firebase still considers the
   /// user signed in.
+  ///
+  /// A self-service scheduled deletion is cancelled here because signing in
+  /// during the seven-day grace period retains the account. The server
+  /// decides atomically whether the deletion can still be cancelled; a
+  /// deletion which has already started or whose grace period has ended
+  /// rejects the sign-in.
   Future<void> _validateActiveProfile(UserCredential credential) async {
     final user = credential.user;
     if (user == null) return;
@@ -1261,6 +1280,26 @@ class AuthController extends AsyncNotifier<void> {
       final profile = await authRepo.getUserProfile(user.uid);
       if (profile != null && !profile.isActive) {
         throw Exception('Account has been disabled. Please contact support.');
+      }
+      if (profile != null && profile.deletionScheduled) {
+        final result = await authRepo.retainScheduledAccountDeletion();
+        if (result['retained'] == true) {
+          final message = (result['message'] as String?)?.trim();
+          ref
+              .read(accountRetentionNoticeProvider.notifier)
+              .state = message != null && message.isNotEmpty
+              ? message
+              : 'Welcome back! Your scheduled account deletion was '
+                    'cancelled and your account is active again.';
+        } else if (result['scheduled'] == true) {
+          final message = (result['message'] as String?)?.trim();
+          throw Exception(
+            message != null && message.isNotEmpty
+                ? message
+                : 'This account is scheduled for deletion and can no longer '
+                      'be kept by signing in.',
+          );
+        }
       }
     } catch (_) {
       await authRepo.signOut();
@@ -1287,39 +1326,53 @@ class AuthController extends AsyncNotifier<void> {
 
       await authRepo.signOut();
       ref.read(authProfileTransitionProvider.notifier).state = null;
+      ref.read(accountRetentionNoticeProvider.notifier).state = null;
 
       // The pages of the old session mean nothing to the next user.
       ref.read(navigationHistoryProvider).clear();
     });
   }
 
-  /// Permanently deletes the signed-in account through the server-owned
+  /// Schedules deletion of the signed-in account through the server-owned
   /// deletion state machine and clears the local session.
   ///
-  /// Throws if the server refuses the deletion (for example because of an
-  /// active paid booking or occupied room), leaving the local session intact.
+  /// The account is deleted after seven days unless the user signs in again
+  /// before then. Throws if the server refuses the request (for example
+  /// because of an active paid booking or occupied room), leaving the local
+  /// session intact.
   Future<void> deleteAccount() async {
     final authRepo = ref.read(authRepositoryProvider);
-    final uid =
-        authRepo.currentUser?.uid ?? ref.read(currentUserProvider)?.uid;
+    final uid = authRepo.currentUser?.uid ?? ref.read(currentUserProvider)?.uid;
 
-    // Perform the server preflight + deletion first. Unregistering the push
-    // token beforehand would mutate the profile even when `deleteMyAccount`
-    // refuses the deletion due to an active booking; on success the server
-    // deletes `users/{uid}` (including `fcmToken`) completely anyway.
+    // Perform the server preflight + scheduling first. The profile is not
+    // removed at this point, so the device push token is unregistered only
+    // after the request succeeded; otherwise a blocked deletion would leave
+    // the profile without its token.
     await authRepo.deleteAccount();
+
+    if (uid != null) {
+      try {
+        await ref.read(pushNotificationRegistrarProvider).unregister(uid);
+      } catch (error) {
+        AppLogger.warning(
+          'Could not remove the push token after scheduling account deletion',
+          error: error,
+        );
+      }
+    }
 
     if (uid != null && authRepo.currentUser?.uid == uid) {
       try {
         await authRepo.signOut();
       } catch (error) {
         AppLogger.warning(
-          'Could not clear local Firebase session after account deletion',
+          'Could not clear local Firebase session after scheduling account deletion',
           error: error,
         );
       }
     }
     ref.read(authProfileTransitionProvider.notifier).state = null;
+    ref.read(accountRetentionNoticeProvider.notifier).state = null;
     ref.read(navigationHistoryProvider).clear();
   }
 

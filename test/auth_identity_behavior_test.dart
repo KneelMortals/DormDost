@@ -71,6 +71,7 @@ UserModel _profile({
   bool registrationCompleted = true,
   bool phoneVerified = true,
   bool isActive = true,
+  bool deletionScheduled = false,
   List<String> authProviders = const ['password'],
   String email = 'student@example.test',
 }) {
@@ -87,6 +88,7 @@ UserModel _profile({
     roleClaimed: registrationCompleted,
     authProviders: authProviders,
     isActive: isActive,
+    deletionScheduled: deletionScheduled,
     createdAt: now,
     updatedAt: now,
   );
@@ -915,6 +917,147 @@ void main() {
         expect(repository.calls, contains('signOut'));
       },
     );
+
+    test('a scheduled deletion is retained by email sign-in', () async {
+      final repository = RecordingAuthRepository(
+        profile: _profile(deletionScheduled: true),
+      );
+      final container = ProviderContainer(
+        overrides: [authRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+
+      await container
+          .read(authControllerProvider.notifier)
+          .signIn(email: 'student@example.test', password: 'secret123');
+
+      expect(container.read(authControllerProvider).hasError, isFalse);
+      expect(repository.retainAccountCalls, 1);
+      expect(repository.calls, contains('retainAccount'));
+      expect(repository.calls, isNot(contains('signOut')));
+      expect(
+        container.read(accountRetentionNoticeProvider),
+        'Welcome back! Your scheduled account deletion was cancelled and your account is active again.',
+      );
+    });
+
+    test('a scheduled deletion is retained by Google sign-in', () async {
+      final repository = RecordingAuthRepository(
+        profile: _profile(deletionScheduled: true),
+      );
+      final container = ProviderContainer(
+        overrides: [authRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+
+      await container.read(authControllerProvider.notifier).signInWithGoogle();
+
+      expect(container.read(authControllerProvider).hasError, isFalse);
+      expect(repository.retainAccountCalls, 1);
+      expect(repository.calls, contains('retainAccount'));
+      expect(repository.calls, isNot(contains('signOut')));
+      expect(container.read(accountRetentionNoticeProvider), isNotNull);
+    });
+
+    test('a scheduled deletion is retained by phone sign-in', () async {
+      final repository = RecordingAuthRepository(
+        currentUser: MockUser(uid: 'user-1', phoneNumber: '+919876543210'),
+        profile: _profile(deletionScheduled: true),
+      );
+      final container = ProviderContainer(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(repository),
+          pushNotificationRegistrarProvider.overrideWithValue(
+            _NoopPushNotificationRegistrar(),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+
+      await container
+          .read(authControllerProvider.notifier)
+          .signInWithPhoneCredential(_phoneCredential());
+
+      expect(container.read(authControllerProvider).hasError, isFalse);
+      expect(repository.retainAccountCalls, 1);
+      expect(repository.calls, contains('retainAccount'));
+      expect(repository.calls, isNot(contains('signOut')));
+      expect(container.read(accountRetentionNoticeProvider), isNotNull);
+    });
+
+    test(
+      'a scheduled deletion past its grace period signs the user out',
+      () async {
+        final repository =
+            RecordingAuthRepository(profile: _profile(deletionScheduled: true))
+              ..retainResult = <String, dynamic>{
+                'success': true,
+                'retained': false,
+                'scheduled': true,
+                'expired': true,
+                'message':
+                    'The 7-day period to keep your account has ended, so it can no longer be restored by signing in.',
+              };
+        final container = ProviderContainer(
+          overrides: [authRepositoryProvider.overrideWithValue(repository)],
+        );
+        addTearDown(container.dispose);
+        await container.read(authControllerProvider.future);
+
+        await container
+            .read(authControllerProvider.notifier)
+            .signIn(email: 'student@example.test', password: 'secret123');
+
+        expect(container.read(authControllerProvider).hasError, isTrue);
+        expect(
+          container.read(authControllerProvider).error.toString(),
+          contains('7-day period'),
+        );
+        expect(repository.retainAccountCalls, 1);
+        expect(repository.calls, contains('signOut'));
+        expect(container.read(accountRetentionNoticeProvider), isNull);
+      },
+    );
+
+    test('a failed retain request signs the user out', () async {
+      final repository = RecordingAuthRepository(
+        profile: _profile(deletionScheduled: true),
+      )..retainError = Exception('The server is unreachable.');
+      final container = ProviderContainer(
+        overrides: [authRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+
+      await container
+          .read(authControllerProvider.notifier)
+          .signIn(email: 'student@example.test', password: 'secret123');
+
+      expect(container.read(authControllerProvider).hasError, isTrue);
+      expect(repository.retainAccountCalls, 1);
+      expect(repository.calls, contains('signOut'));
+      expect(container.read(accountRetentionNoticeProvider), isNull);
+    });
+
+    test('a normal sign-in does not call the retain endpoint', () async {
+      final repository = RecordingAuthRepository(profile: _profile());
+      final container = ProviderContainer(
+        overrides: [authRepositoryProvider.overrideWithValue(repository)],
+      );
+      addTearDown(container.dispose);
+      await container.read(authControllerProvider.future);
+
+      await container
+          .read(authControllerProvider.notifier)
+          .signIn(email: 'student@example.test', password: 'secret123');
+
+      expect(container.read(authControllerProvider).hasError, isFalse);
+      expect(repository.retainAccountCalls, 0);
+      expect(container.read(accountRetentionNoticeProvider), isNull);
+    });
   });
 
   test(

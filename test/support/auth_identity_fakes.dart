@@ -180,6 +180,21 @@ class RecordingAuthRepository implements AuthRepository {
   /// Direct client-side account deletions.
   int deleteAccountCalls = 0;
 
+  /// Calls to the server-side retain endpoint.
+  int retainAccountCalls = 0;
+
+  /// The answer which [retainScheduledAccountDeletion] returns.
+  Map<String, dynamic> retainResult = <String, dynamic>{
+    'success': true,
+    'retained': true,
+    'cancelled': true,
+    'message':
+        'Welcome back! Your scheduled account deletion was cancelled and your account is active again.',
+  };
+
+  /// The error which [retainScheduledAccountDeletion] reports.
+  Object? retainError;
+
   /// The result returned by [rollbackIncompleteRegistration].
   Map<String, dynamic> rollbackResult = <String, dynamic>{
     'success': true,
@@ -225,6 +240,28 @@ class RecordingAuthRepository implements AuthRepository {
     calls.add('signUpEmail');
     currentUser = MockUser(uid: 'signup-user', email: email);
     return TestUserCredential(currentUser!);
+  }
+
+  @override
+  Future<UserCredential> signInWithEmailAndPassword({
+    required String email,
+    required String password,
+  }) async {
+    calls.add('signInEmail');
+    final user = MockUser(uid: currentUser?.uid ?? 'user-1', email: email);
+    currentUser = user;
+    return TestUserCredential(user);
+  }
+
+  @override
+  Future<UserCredential> signInWithGoogle() async {
+    calls.add('signInGoogle');
+    final user = MockUser(
+      uid: currentUser?.uid ?? 'user-1',
+      email: 'student@example.test',
+    );
+    currentUser = user;
+    return TestUserCredential(user);
   }
 
   @override
@@ -351,6 +388,15 @@ class RecordingAuthRepository implements AuthRepository {
     deleteAccountCalls++;
     calls.add('deleteAccount');
     currentUser = null;
+  }
+
+  @override
+  Future<Map<String, dynamic>> retainScheduledAccountDeletion() async {
+    retainAccountCalls++;
+    calls.add('retainAccount');
+    final error = retainError;
+    if (error != null) throw error;
+    return Map<String, dynamic>.from(retainResult);
   }
 
   @override

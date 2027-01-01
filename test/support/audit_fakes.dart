@@ -588,6 +588,10 @@ class FakeAuthRepository implements AuthRepository {
   Future<void> deleteAccount() async {}
 
   @override
+  Future<Map<String, dynamic>> retainScheduledAccountDeletion() async =>
+      <String, dynamic>{'success': true, 'retained': false, 'scheduled': false};
+
+  @override
   Future<UserCredential> signUpWithEmailAndPassword({
     required String email,
     required String password,

@@ -12,6 +12,7 @@ import 'package:go_router/go_router.dart';
 import 'package:dormdost/core/constants/enums.dart';
 import 'package:dormdost/core/routing/app_router.dart';
 import 'package:dormdost/core/routing/back_to_dashboard.dart';
+import 'package:dormdost/core/motion/liquid_heart.dart';
 import 'package:dormdost/core/widgets/common_widgets.dart';
 import 'package:dormdost/features/auth/presentation/providers/auth_provider.dart';
 import 'package:dormdost/features/messaging/presentation/providers/messaging_providers.dart';
@@ -41,8 +42,19 @@ class _FakeStudentRepository extends StudentRepository {
   _FakeStudentRepository()
     : super(firestore: _FakeFirestore(), auth: MockFirebaseAuth());
 
+  bool saved = false;
+  int toggleCalls = 0;
+  final List<String> toggledRoomIds = [];
+
   @override
-  Future<bool> isRoomSaved(String roomId) async => false;
+  Future<bool> isRoomSaved(String roomId) async => saved;
+
+  @override
+  Future<void> toggleSavedRoom(String roomId) async {
+    toggleCalls++;
+    toggledRoomIds.add(roomId);
+    saved = !saved;
+  }
 }
 
 class _FakeLocationNotifier extends UserLocationNotifier {
@@ -571,6 +583,52 @@ void main() {
             .onPressed,
         isNotNull,
       );
+    });
+
+    testWidgets('saving a room shows the Added in saved popup', (tester) async {
+      final user = MockUser(uid: 'student-1', email: 'student@example.com');
+      final repository = _FakeStudentRepository();
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            currentUserProvider.overrideWithValue(user),
+            currentUserRoleProvider.overrideWithValue(UserRole.student),
+            authStateProvider.overrideWith((ref) => Stream.value(user)),
+            roomProvider.overrideWith(
+              (ref, roomId) => Stream.value(_room(ownerId: 'owner-1')),
+            ),
+            myJoinRequestsProvider.overrideWith(
+              (ref) => Stream.value(const []),
+            ),
+            roomContactDetailsProvider.overrideWith(
+              (ref, roomId) async => const RoomContactDetails(
+                roomId: 'room-1',
+                roomTitle: 'Test room',
+                ownerId: 'owner-1',
+                ownerName: 'Meera Nair',
+              ),
+            ),
+            userLocationProvider.overrideWith(_FakeLocationNotifier.new),
+            studentRepositoryProvider.overrideWithValue(repository),
+          ],
+          child: const MaterialApp(home: RoomDetailScreen(roomId: 'room-1')),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(LiquidHeart));
+      await tester.pumpAndSettle();
+
+      expect(repository.toggleCalls, 1);
+      expect(repository.toggledRoomIds, ['room-1']);
+      expect(find.text('Added in saved'), findsOneWidget);
+
+      await tester.tap(find.byType(LiquidHeart));
+      await tester.pumpAndSettle();
+
+      expect(repository.toggleCalls, 2);
+      expect(find.text('Removed from saved'), findsOneWidget);
     });
   });
 

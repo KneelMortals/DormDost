@@ -8,10 +8,15 @@ import 'core/theme/theme_controller.dart';
 import 'core/motion/app_scroll_behavior.dart';
 import 'core/routing/app_router.dart';
 import 'core/routing/back_to_dashboard.dart';
+import 'features/auth/presentation/providers/auth_provider.dart';
 import 'features/notifications/presentation/providers/notification_tap_handler.dart';
 import 'firebase/firebase_config.dart';
 import 'firebase/app_check/app_check_service.dart';
 import 'firebase/auth/auth_service.dart';
+
+/// Root messenger used for notices which outlive the screen that triggered
+/// them (for example an account retained by signing in again).
+final rootScaffoldMessengerKey = GlobalKey<ScaffoldMessengerState>();
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -73,8 +78,25 @@ class DormDostApp extends ConsumerWidget {
     // the tap did nothing at all.
     ref.watch(notificationTapHandlerProvider);
 
+    // Signing in during the seven-day grace period retains the account. The
+    // login screen is replaced by the dashboard right after sign-in, so the
+    // one-time notice is shown through the root messenger.
+    ref.listen<String?>(accountRetentionNoticeProvider, (previous, next) {
+      final message = next?.trim();
+      if (message == null || message.isEmpty) return;
+      ref.read(accountRetentionNoticeProvider.notifier).state = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        rootScaffoldMessengerKey.currentState
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(message), backgroundColor: Colors.green),
+          );
+      });
+    });
+
     return MaterialApp.router(
       title: AppConstants.appName,
+      scaffoldMessengerKey: rootScaffoldMessengerKey,
       debugShowCheckedModeBanner: false,
       theme: lightTheme,
       darkTheme: darkTheme,

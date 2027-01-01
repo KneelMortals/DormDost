@@ -3,12 +3,12 @@
   "parameters": {
     "min_app_version": {
       "defaultValue": {
-        "value": "1.0.15"
+        "value": "1.0.16"
       }
     },
     "latest_version": {
       "defaultValue": {
-        "value": "1.0.15"
+        "value": "1.0.16"
       }
     },
     "force_update": {
@@ -18,7 +18,7 @@
     },
     "update_message": {
       "defaultValue": {
-        "value": "DormDost 1.0.15 makes Razorpay Checkout the only in-app payment option, removes the unavailable QR code flow, and includes reliability and security updates. Please update to continue."
+        "value": "DormDost 1.0.16 adds a confirmation popup when you save a room and makes account deletion a 7-day scheduled deletion you can cancel by signing in again. Please update to continue."
       }
     },
     "update_url_android": {

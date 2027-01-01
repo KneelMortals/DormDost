@@ -1669,12 +1669,15 @@ export async function enqueueAccountDeletion(
       patch.authDisablePending = true;
       patch.authEnablePending = firestore.FieldValue.delete();
       patch.restoreToken = firestore.FieldValue.delete();
+      // An immediate deletion can never be retained by signing in.
+      patch.retainableByLogin = firestore.FieldValue.delete();
     }
 
     if (userSnapshot.exists) {
       transaction.update(userSnapshot.ref, {
         isActive: false,
         deletionState: status === 'processing' ? 'deleting' : 'pending',
+        deletionRetainableByLogin: firestore.FieldValue.delete(),
         updatedAt: firestore.FieldValue.serverTimestamp(),
       });
     }
@@ -1788,6 +1791,9 @@ export async function scheduleAccountDeletionJob(
       isActive: false,
       deletionState: 'scheduled',
       deletionPreviousIsActive: previousIsActive,
+      // An administrator-scheduled deletion disables the account at once;
+      // signing in cannot retain it.
+      deletionRetainableByLogin: firestore.FieldValue.delete(),
       updatedAt: firestore.FieldValue.serverTimestamp(),
     });
 
@@ -1806,6 +1812,149 @@ export async function scheduleAccountDeletionJob(
         restoreToken: firestore.FieldValue.delete(),
         workerToken: firestore.FieldValue.delete(),
         leaseUntil: firestore.FieldValue.delete(),
+        retainableByLogin: firestore.FieldValue.delete(),
+        previousIsActive,
+        authStateRevision: nextAccountAuthStateRevision(jobSnapshot),
+        attempts: jobSnapshot.exists
+          ? Number(jobSnapshot.get('attempts') || 0)
+          : 0,
+        createdAt:
+          jobSnapshot.exists &&
+          jobSnapshot.get('createdAt') !== undefined
+            ? jobSnapshot.get('createdAt')
+            : firestore.FieldValue.serverTimestamp(),
+        updatedAt: firestore.FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+  });
+
+  return jobRef;
+}
+
+/**
+ * Schedules a self-service deletion with the seven-day grace period.
+ *
+ * Unlike an administrator-scheduled deletion, a self-service account stays
+ * active and its Firebase Auth account stays enabled so the user can sign in
+ * again and retain it. The job is marked `retainableByLogin` and queues no
+ * Auth disable. Everything is committed in one transaction so a login-retain
+ * and the due-date worker compete on the same documents and cannot both win.
+ */
+export async function scheduleSelfServiceAccountDeletionJob(
+  uid: string,
+  deleteAfter: firestore.Timestamp,
+): Promise<firestore.DocumentReference> {
+  const trimmedUid = uid.trim();
+  if (!trimmedUid) throw new Error('The scheduled deletion needs a uid');
+
+  const userRef = db.collection('users').doc(trimmedUid);
+  const jobRef = db
+    .collection('accountDeletionJobs')
+    .doc(accountDeletionJobId(trimmedUid));
+
+  await db.runTransaction(async (transaction) => {
+    // The deletion job is always read before the user profiles. Every
+    // account-deletion transaction uses the same order.
+    const jobSnapshot = await transaction.get(jobRef);
+    const profiles = await readUserProfilesInPathOrder(transaction, [
+      trimmedUid,
+    ]);
+    const userSnapshot = profiles.get(trimmedUid)!;
+
+    if (!userSnapshot.exists) {
+      throw new functions.https.HttpsError(
+        'not-found',
+        'That account no longer exists.',
+      );
+    }
+    // Only a currently active account can ask for a retainable self-service
+    // deletion. This also stops an administrator-scheduled or banned account
+    // from replacing its own non-retainable deletion with a retainable one.
+    if (userSnapshot.get('isActive') !== true) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        'This account is not active and cannot be scheduled for self-service deletion.',
+      );
+    }
+    const role = String(userSnapshot.get('role') || '')
+      .trim()
+      .toLowerCase();
+    if (role === 'admin') {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        'Administrator accounts cannot delete themselves.',
+      );
+    }
+    const jobStatus = jobSnapshot.exists
+      ? String(jobSnapshot.get('status') || '')
+      : '';
+    if (jobStatus === 'completed') {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        'That account was already deleted',
+      );
+    }
+    if (
+      jobSnapshot.get('deletionClaimed') === true ||
+      jobStatus === 'pending' ||
+      jobStatus === 'processing'
+    ) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        'The account deletion has already started and can no longer be scheduled.',
+      );
+    }
+    if (jobStatus === 'cancelled' && jobSnapshot.get('restoreToken')) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        'The account restoration is still being finalized. Please try again shortly.',
+      );
+    }
+
+    const hasAdministrativeDisableMarker =
+      accountHasAdministrativeDisableMarker(userSnapshot);
+    // The account is active right now (checked above). It may only be
+    // retained by signing in when no administrative disable marker is set.
+    // An administratively flagged account stays non-retainable.
+    const previousIsActive = !hasAdministrativeDisableMarker;
+    const retainableByLogin = previousIsActive;
+
+    transaction.update(userRef, {
+      deletionScheduled: true,
+      deletionScheduledAt: firestore.FieldValue.serverTimestamp(),
+      deletionRequestedBy: trimmedUid,
+      deleteAfter,
+      // The account stays usable during the grace period so the user can
+      // sign in again and keep it.
+      isActive: previousIsActive,
+      deletionState: 'scheduled',
+      deletionPreviousIsActive: previousIsActive,
+      deletionRetainableByLogin: retainableByLogin,
+      updatedAt: firestore.FieldValue.serverTimestamp(),
+    });
+
+    transaction.set(
+      jobRef,
+      {
+        type: ACCOUNT_DELETION_JOB_TYPE,
+        uid: trimmedUid,
+        status: 'scheduled',
+        source: 'self-service-grace-period',
+        requestedBy: trimmedUid,
+        deleteAfter,
+        deletionClaimed: false,
+        // No Auth disable is queued when the deletion can be retained by
+        // signing in. Auth is only disabled when deletion actually starts.
+        authDisablePending: !previousIsActive,
+        authEnablePending: firestore.FieldValue.delete(),
+        authRevokePending: firestore.FieldValue.delete(),
+        restoreToken: firestore.FieldValue.delete(),
+        workerToken: firestore.FieldValue.delete(),
+        leaseUntil: firestore.FieldValue.delete(),
+        nextAttemptAt: firestore.FieldValue.delete(),
+        lastError: firestore.FieldValue.delete(),
+        retainableByLogin,
         previousIsActive,
         authStateRevision: nextAccountAuthStateRevision(jobSnapshot),
         attempts: jobSnapshot.exists
@@ -1909,6 +2058,8 @@ export async function claimScheduledAccountDeletion(
         restoreToken: firestore.FieldValue.delete(),
         workerToken: firestore.FieldValue.delete(),
         leaseUntil: firestore.FieldValue.delete(),
+        // The grace period is over; signing in can no longer retain it.
+        retainableByLogin: firestore.FieldValue.delete(),
         claimedAt: firestore.FieldValue.serverTimestamp(),
         createdAt:
           jobExists && jobSnapshot.get('createdAt') !== undefined
@@ -2077,6 +2228,7 @@ export async function completeAccountDeletionJob(
         authEnablePending: firestore.FieldValue.delete(),
         restoreToken: firestore.FieldValue.delete(),
         previousIsActive: firestore.FieldValue.delete(),
+        retainableByLogin: firestore.FieldValue.delete(),
         nextAttemptAt: firestore.FieldValue.delete(),
         lastError: firestore.FieldValue.delete(),
       },
@@ -2310,6 +2462,7 @@ export async function finishCancelledAccountDeletion(
           deleteAfter: null,
           deletionState: null,
           deletionPreviousIsActive: firestore.FieldValue.delete(),
+          deletionRetainableByLogin: firestore.FieldValue.delete(),
           updatedAt: firestore.FieldValue.serverTimestamp(),
         });
       }
@@ -3038,6 +3191,7 @@ export const cancelUserDeletion = callableHttps.onCall(async (data, context) => 
       deleteAfter: null,
       deletionState: 'restoring',
       deletionPreviousIsActive: previousIsActive,
+      deletionRetainableByLogin: firestore.FieldValue.delete(),
       updatedAt: firestore.FieldValue.serverTimestamp(),
     });
 
@@ -3053,6 +3207,7 @@ export const cancelUserDeletion = callableHttps.onCall(async (data, context) => 
         deleteAfter: firestore.FieldValue.delete(),
         authEnablePending: previousIsActive,
         authDisablePending: !previousIsActive,
+        retainableByLogin: firestore.FieldValue.delete(),
         previousIsActive,
         authStateRevision: nextAccountAuthStateRevision(jobSnapshot),
         restoreToken,
@@ -3110,6 +3265,148 @@ export const cancelUserDeletion = callableHttps.onCall(async (data, context) => 
   );
 
   return { success: true, uid, isActive: accountIsActive };
+});
+
+/**
+ * Retains a self-service account when its owner signs in during the
+ * seven-day grace period.
+ *
+ * Only a self-service deletion scheduled by `scheduleSelfServiceAccountDeletionJob`
+ * can be cancelled this way. An administrator-scheduled deletion disables
+ * Auth immediately and is never retainable by signing in. The cancellation
+ * clears the profile markers and removes the durable job in one transaction,
+ * so a concurrent due-date claim either wins completely or is refused.
+ */
+export const retainMyAccount = callableHttps.onCall(async (_data, context) => {
+  if (!context.auth) {
+    throw new functions.https.HttpsError(
+      'unauthenticated',
+      'Please sign in first.',
+    );
+  }
+
+  const uid = context.auth.uid.trim();
+  if (!uid) {
+    throw new functions.https.HttpsError(
+      'unauthenticated',
+      'Please sign in first.',
+    );
+  }
+
+  const userRef = db.collection('users').doc(uid);
+  const jobRef = db
+    .collection('accountDeletionJobs')
+    .doc(accountDeletionJobId(uid));
+
+  return db.runTransaction(async (transaction) => {
+    // The deletion job is always read before the user profile. Every
+    // account-deletion transaction uses the same lock order.
+    const jobSnapshot = await transaction.get(jobRef);
+    const userSnapshot = await transaction.get(userRef);
+
+    if (!userSnapshot.exists) {
+      return {
+        success: true,
+        retained: false,
+        scheduled: false,
+        reason: 'missing',
+        message: 'No account profile was found for this sign-in.',
+      };
+    }
+
+    const deletionScheduled = userSnapshot.get('deletionScheduled') === true;
+    const jobStatus = jobSnapshot.exists
+      ? String(jobSnapshot.get('status') || '').trim()
+      : '';
+    const deletionInProgress =
+      jobSnapshot.get('deletionClaimed') === true ||
+      jobStatus === 'pending' ||
+      jobStatus === 'processing';
+
+    if (!deletionScheduled && !deletionInProgress) {
+      return {
+        success: true,
+        retained: false,
+        scheduled: false,
+        message: 'There is no scheduled account deletion to cancel.',
+      };
+    }
+
+    if (deletionInProgress) {
+      throw new functions.https.HttpsError(
+        'failed-precondition',
+        'The account deletion has already started and can no longer be cancelled.',
+      );
+    }
+
+    // A sign-in can only retain an account which is active right now and
+    // carries no administrative disable marker. An administrator-scheduled
+    // or banned account must never be re-activated by this callable.
+    const profileIsActive = userSnapshot.get('isActive') === true;
+    const hasAdministrativeDisableMarker =
+      accountHasAdministrativeDisableMarker(userSnapshot);
+    const accountDisabled = !profileIsActive || hasAdministrativeDisableMarker;
+    const retainableByLogin =
+      !accountDisabled &&
+      deletionScheduled &&
+      jobSnapshot.exists &&
+      jobStatus === 'scheduled' &&
+      jobSnapshot.get('retainableByLogin') === true &&
+      userSnapshot.get('deletionRetainableByLogin') === true;
+
+    if (!retainableByLogin) {
+      return {
+        success: true,
+        retained: false,
+        scheduled: true,
+        reason: accountDisabled ? 'disabled' : 'not-retainable',
+        message: accountDisabled
+          ? 'This account has been disabled by an administrator.'
+          : 'This scheduled account deletion cannot be cancelled by signing in.',
+      };
+    }
+
+    const deleteAfter =
+      jobSnapshot.get('deleteAfter') ?? userSnapshot.get('deleteAfter');
+    const now = Date.now();
+    if (
+      !deleteAfter ||
+      typeof deleteAfter.toMillis !== 'function' ||
+      deleteAfter.toMillis() <= now
+    ) {
+      return {
+        success: true,
+        retained: false,
+        scheduled: true,
+        expired: true,
+        reason: 'expired',
+        message:
+          'The 7-day period to keep your account has ended, so it can no longer be restored by signing in.',
+      };
+    }
+
+    transaction.update(userRef, {
+      isActive: true,
+      deletionScheduled: false,
+      deletionScheduledAt: null,
+      deletionRequestedBy: null,
+      deleteAfter: null,
+      deletionState: null,
+      deletionPreviousIsActive: firestore.FieldValue.delete(),
+      deletionRetainableByLogin: firestore.FieldValue.delete(),
+      updatedAt: firestore.FieldValue.serverTimestamp(),
+    });
+    transaction.delete(jobRef);
+
+    return {
+      success: true,
+      retained: true,
+      cancelled: true,
+      scheduled: false,
+      message:
+        'Welcome back! Your scheduled account deletion was cancelled and your account is active again.',
+    };
+  });
 });
 
 /**
@@ -3190,12 +3487,14 @@ export const processScheduledDeletions = functions.pubsub
 /**
  * Self-service account deletion for the signed-in student or room owner.
  *
- * Unlike a direct client-side `FirebaseAuth.currentUser.delete()`, this
- * callable verifies `assertAccountDeletionIsSafe(uid)` **before** fencing or
- * disabling the account. If an owner still has an occupied room or a student
- * still has an active paid booking / unsettled payment, the request is
- * rejected cleanly with `failed-precondition` while keeping the user's
- * Firebase Auth credentials intact.
+ * The request does not delete the account immediately. It first verifies
+ * `scanAccountDeletionBlockers(uid)` so an owner still owning an occupied
+ * room or a student with an active paid booking or unsettled payment is
+ * refused cleanly with `failed-precondition`. A safe request schedules the
+ * deletion seven days later, keeps the account active and Firebase Auth
+ * enabled, and lets the user retain the account simply by signing in before
+ * the due date. The daily and 15-minute workers delete the account once the
+ * seven days are over.
  */
 export const deleteMyAccount = callableHttps.onCall(async (_data, context) => {
   if (!context.auth) {
@@ -3241,56 +3540,45 @@ export const deleteMyAccount = callableHttps.onCall(async (_data, context) => {
     throw error;
   }
 
-  let jobRef: firestore.DocumentReference;
+  const deleteAfter = firestore.Timestamp.fromMillis(
+    Date.now() + DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000,
+  );
+
   try {
-    jobRef = await enqueueAccountDeletion(uid, {
-      source: 'self-service',
-      requestedBy: uid,
-    });
+    await scheduleSelfServiceAccountDeletionJob(uid, deleteAfter);
   } catch (error) {
     if (error instanceof functions.https.HttpsError) throw error;
-    console.error('Could not queue self-service account deletion:', error);
+    console.error('Could not schedule self-service account deletion:', error);
     throw new functions.https.HttpsError(
       'internal',
-      'Could not start account deletion. Please try again.',
+      'Could not schedule account deletion. Please try again.',
     );
   }
 
+  // Sign out the other sessions with a refresh-token revoke. Auth stays
+  // enabled so the user can sign in again and retain the account during the
+  // grace period. A failure here never undoes the durable schedule.
   try {
-    const completed = await processAccountDeletionJob(jobRef);
-    return {
-      success: true,
-      completed,
-      queued: !completed,
-      blocked: false,
-      retryable: !completed,
-      state: completed ? 'completed' : 'queued',
-      message: completed
-        ? 'Your DormDost account has been deleted.'
-        : 'Your account deletion has started and will finish shortly.',
-    };
+    await auth.revokeRefreshTokens(uid);
   } catch (error) {
-    if (isAccountDeletionBlockedError(error)) {
-      throw new functions.https.HttpsError(
-        'failed-precondition',
-        String(
-          (error as Error)?.message ||
-            'Your account still has an active booking, occupied listing, or unsettled payment.',
-        ),
+    if (!isUserNotFound(error)) {
+      console.error(
+        'Could not revoke refresh tokens after scheduling deletion:',
+        error,
       );
     }
-    console.error(
-      'Self-service account deletion could not finish immediately:',
-      error,
-    );
-    return {
-      success: true,
-      completed: false,
-      queued: true,
-      blocked: false,
-      retryable: true,
-      state: 'queued',
-      message: 'Your account deletion has started and will finish shortly.',
-    };
   }
+
+  return {
+    success: true,
+    scheduled: true,
+    completed: false,
+    queued: true,
+    blocked: false,
+    state: 'scheduled',
+    graceDays: DELETION_GRACE_DAYS,
+    deleteAfter: deleteAfter.toDate().toISOString(),
+    message:
+      `Your DormDost account is scheduled for deletion in ${DELETION_GRACE_DAYS} days. Sign in again before then to keep your account.`,
+  };
 });
