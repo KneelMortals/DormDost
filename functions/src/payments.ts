@@ -63,7 +63,6 @@ import {
   closeRazorpayQrCode,
   createRazorpayOrder as createRazorpayOrderApi,
   createRazorpayPaymentLink as createRazorpayPaymentLinkApi,
-  createRazorpayQrCode,
   fetchRazorpayOrder,
   fetchRazorpayPayment,
   fetchRazorpayPaymentLink,
@@ -75,12 +74,6 @@ import {
   verifyRazorpayCheckoutSignature,
   verifyRazorpayWebhookSignature,
 } from './razorpay';
-import {
-  fetchAndDecodeUpiQr,
-  isDirectUpiUri,
-  upiUriMatchesAmount,
-} from './qrDecode';
-
 const db = firestore.getFirestore();
 
 /**
@@ -2041,16 +2034,17 @@ function settlementResponse(result: SettlementResult, requestId: string) {
 }
 
 // ---------------------------------------------------------------------------
-// Payment Links (QR code payments)
+// Payment Links and legacy QR code records
 // ---------------------------------------------------------------------------
 //
-// A QR code payment is a Razorpay Standard Payment Link: the server creates
-// the link for the agreed platform fee, the app renders its `short_url` as a
-// QR code (and offers to open it), and the booking is settled automatically as
-// soon as Razorpay reports the link as paid — either from the app's status
-// call, the `payment_link.paid` / `payment.captured` webhook, or the periodic
-// reconciliation sweep. There is no administrator verification step here
-// either.
+// A payment request is a Razorpay Standard Payment Link: the server creates
+// the link for the agreed platform fee and the booking is settled
+// automatically as soon as Razorpay reports the link as paid — either from
+// the app's status call, the `payment_link.paid` / `payment.captured` webhook,
+// or the periodic reconciliation sweep. Older app versions rendered the link
+// (or a direct UPI QR Code) as a QR code and polled the status call; those
+// legacy `kind: 'qr'` records remain payable and reconcile through the same
+// paths. There is no administrator verification step here either.
 
 type PaymentLinkRefresh =
   | { kind: 'missing' }
@@ -2163,88 +2157,6 @@ function pickCapturedQrPayment(
     captured[0] ||
     null
   );
-}
-
-type DirectUpiQrCreation = {
-  kind: 'qr';
-  id: string;
-  shortUrl: string;
-  expiresAtSeconds: number;
-  imageUrl: string | null;
-};
-
-/**
- * Creates a Razorpay direct UPI QR Code and returns the `upi://pay?...`
- * intent encoded in it. Scanning that QR with any UPI app opens the pay
- * screen directly (no Razorpay page in between). The QR is single-use,
- * fixed-amount and expires with the payment window.
- */
-async function createDirectUpiQrPayment(params: {
-  amountPaise: number;
-  description: string;
-  expireBy: number;
-  requestId: string;
-  referenceId: string;
-}): Promise<DirectUpiQrCreation> {
-  const qr = await createRazorpayQrCode({
-    amountPaise: params.amountPaise,
-    description: params.description,
-    name: PAYMENT_BUSINESS_NAME,
-    expireBy: params.expireBy,
-    notes: {
-      requestId: params.requestId,
-      purpose: 'platform_fee',
-      linkRef: params.referenceId,
-    },
-  });
-  try {
-    if (
-      !qr ||
-      !String(qr.id || '').startsWith('qr_') ||
-      Number(qr.payment_amount) !== params.amountPaise ||
-      (qr.currency &&
-        String(qr.currency).toUpperCase() !== PAYMENT_CURRENCY) ||
-      (qr.status && String(qr.status).toLowerCase() !== 'active')
-    ) {
-      throw new Error('Razorpay returned an unexpected UPI QR code');
-    }
-    // Razorpay can return the raw QR content in `image_content` when the
-    // `qr_image_content` feature is enabled; otherwise decode the QR from
-    // the hosted image.
-    let upiUri = String(qr.image_content || '').trim();
-    if (!upiUri) {
-      upiUri = String(
-        (await fetchAndDecodeUpiQr(String(qr.image_url || ''))) || '',
-      ).trim();
-    }
-    if (
-      !isDirectUpiUri(upiUri) ||
-      !upiUriMatchesAmount(upiUri, params.amountPaise)
-    ) {
-      throw new Error(
-        'Could not decode a direct UPI payment QR matching the fee amount',
-      );
-    }
-    const returnedCloseBy = Number(qr.close_by);
-    return {
-      kind: 'qr',
-      id: qr.id,
-      shortUrl: upiUri,
-      expiresAtSeconds:
-        Number.isFinite(returnedCloseBy) && returnedCloseBy > 0
-          ? returnedCloseBy
-          : params.expireBy,
-      imageUrl: String(qr.image_url || '').trim() || null,
-    };
-  } catch (error) {
-    // A QR we cannot show must not stay payable in the background.
-    try {
-      await closeRazorpayQrCode(qr.id);
-    } catch (_) {
-      // Best effort only; the fallback Payment Link keeps the flow working.
-    }
-    throw error;
-  }
 }
 
 /**
@@ -2868,13 +2780,13 @@ type PaymentLinkCommitPlan =
   | { kind: 'committed'; link: Record<string, any>; context: PayableContext };
 
 /**
- * Creates (or reuses) a payment QR for the platform fee of a booking.
+ * Creates (or reuses) a Payment Link for the platform fee of a booking.
  *
- * It first asks Razorpay for a direct UPI QR Code (`upi_qr`), whose
- * `upi://pay?...` intent is returned in `shortUrl` so the app renders a QR
- * that opens the UPI app's pay screen. Razorpay enables QR Codes on demand;
- * when the account does not have it yet (or the QR cannot be decoded), the
- * callable falls back to a Payment Link with the same automatic settlement.
+ * New payment requests always create a Razorpay Standard Payment Link; the
+ * QR Codes API is never requested. Existing QR payment records created by
+ * older app versions remain payable and settle through the same webhook and
+ * reconciliation paths. The in-app Razorpay Checkout flow is the primary
+ * payer path.
  */
 export const createRazorpayPaymentLink = callableHttps.onCall(
   async (data, context) => {
@@ -2992,10 +2904,12 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
       return paymentLinkResponse(plan.link, plan.context);
     }
 
-    // The Razorpay QR code / Payment Link is created outside Firestore (the
-    // API call must not run inside a transaction). The commit below
-    // re-validates the request and closes/cancels the payment request again
-    // if it cannot be used.
+    // The Razorpay Payment Link is created outside Firestore (the API call
+    // must not run inside a transaction). The commit below re-validates the
+    // request and cancels the payment link again if it cannot be used. New
+    // payments always use a Standard Payment Link; the QR Codes API is never
+    // requested (QR Codes is not available on the account and the payer pays
+    // through Razorpay Checkout instead).
     const ctx = plan.context;
     const amountPaise = ctx.amount * 100;
     const referenceId = buildPaymentLinkReference(ctx.requestId);
@@ -3003,108 +2917,68 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
       Math.floor(Date.now() / 1000) + PAYMENT_LINK_TTL_SECONDS;
     const description = `DormDost platform fee (${ctx.percentage}% of rent)`;
 
-    let created: {
-      kind: 'qr' | 'payment_link';
-      id: string;
-      shortUrl: string;
-      expireBy: number;
-      imageUrl: string | null;
-    } | null = null;
-
-    // Prefer a direct UPI QR Code (upi://pay?...): scanning it opens the UPI
-    // app's pay screen for exactly this fee, with no Razorpay page in
-    // between. QR Codes is an on-demand Razorpay feature, so an account
-    // without it (or an undecodable QR image) falls back to a Payment Link.
+    let link: RazorpayPaymentLink;
     try {
-      const qr = await createDirectUpiQrPayment({
+      link = await createRazorpayPaymentLinkApi({
         amountPaise,
+        currency: PAYMENT_CURRENCY,
+        referenceId,
         description,
         expireBy,
-        requestId: ctx.requestId,
-        referenceId,
+        customer: {
+          name: ctx.callerProfile.name,
+          email: ctx.callerProfile.email,
+          contact: ctx.callerProfile.contact,
+        },
+        businessName: PAYMENT_BUSINESS_NAME,
+        notes: {
+          requestId: ctx.requestId,
+          purpose: 'platform_fee',
+          linkRef: referenceId,
+        },
       });
-      created = {
-        kind: 'qr',
-        id: qr.id,
-        shortUrl: qr.shortUrl,
-        expireBy: qr.expiresAtSeconds,
-        imageUrl: qr.imageUrl,
-      };
-    } catch (qrError) {
-      if (qrError instanceof RazorpayNotConfiguredError) {
+    } catch (error) {
+      console.error('Could not create a Razorpay payment link:', error);
+      if (error instanceof RazorpayNotConfiguredError) {
         throw new functions.https.HttpsError(
           'failed-precondition',
           'Online payments are not available right now. Please try again later.',
         );
       }
-      console.warn(
-        'Direct UPI QR code is unavailable; falling back to a Razorpay payment link:',
-        qrError instanceof Error ? qrError.message : qrError,
+      throw new functions.https.HttpsError(
+        'unavailable',
+        'Could not create the payment link. Please try again.',
       );
-
-      let link: RazorpayPaymentLink;
-      try {
-        link = await createRazorpayPaymentLinkApi({
-          amountPaise,
-          currency: PAYMENT_CURRENCY,
-          referenceId,
-          description,
-          expireBy,
-          customer: {
-            name: ctx.callerProfile.name,
-            email: ctx.callerProfile.email,
-            contact: ctx.callerProfile.contact,
-          },
-          businessName: PAYMENT_BUSINESS_NAME,
-          notes: {
-            requestId: ctx.requestId,
-            purpose: 'platform_fee',
-            linkRef: referenceId,
-          },
-        });
-      } catch (error) {
-        console.error('Could not create a Razorpay payment link:', error);
-        if (error instanceof RazorpayNotConfiguredError) {
-          throw new functions.https.HttpsError(
-            'failed-precondition',
-            'Online payments are not available right now. Please try again later.',
-          );
-        }
-        throw new functions.https.HttpsError(
-          'unavailable',
-          'Could not create the payment QR code. Please try again.',
-        );
-      }
-
-      if (
-        !link ||
-        !link.id ||
-        !String(link.short_url || '').trim() ||
-        Number(link.amount) !== amountPaise ||
-        String(link.currency || '').toUpperCase() !== PAYMENT_CURRENCY
-      ) {
-        console.error('Razorpay returned an unexpected payment link:', link);
-        if (link && link.id && String(link.status || 'created') === 'created') {
-          await cancelPaymentLinkQuietly(link.id);
-        }
-        throw new functions.https.HttpsError(
-          'unavailable',
-          'Could not create the payment QR code. Please try again.',
-        );
-      }
-
-      const returnedExpireBy = Number(link.expire_by);
-      created = {
-        kind: 'payment_link',
-        id: link.id,
-        shortUrl: String(link.short_url).trim(),
-        expireBy:
-          Number.isFinite(returnedExpireBy) && returnedExpireBy > 0
-            ? returnedExpireBy
-            : expireBy,
-        imageUrl: null,
-      };
     }
+
+    if (
+      !link ||
+      !link.id ||
+      !String(link.short_url || '').trim() ||
+      Number(link.amount) !== amountPaise ||
+      String(link.currency || '').toUpperCase() !== PAYMENT_CURRENCY
+    ) {
+      console.error('Razorpay returned an unexpected payment link:', link);
+      if (link && link.id && String(link.status || 'created') === 'created') {
+        await cancelPaymentLinkQuietly(link.id);
+      }
+      throw new functions.https.HttpsError(
+        'unavailable',
+        'Could not create the payment link. Please try again.',
+      );
+    }
+
+    const returnedExpireBy = Number(link.expire_by);
+    const created = {
+      kind: 'payment_link' as const,
+      id: link.id,
+      shortUrl: String(link.short_url).trim(),
+      expireBy:
+        Number.isFinite(returnedExpireBy) && returnedExpireBy > 0
+          ? returnedExpireBy
+          : expireBy,
+      imageUrl: null as string | null,
+    };
 
     const paymentLinkId = created.id;
     const storedExpireBy = created.expireBy;
@@ -3161,7 +3035,7 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
           {
             linkId: paymentLinkId,
             kind: paymentMode,
-            qrCodeId: paymentMode === 'qr' ? paymentLinkId : null,
+            qrCodeId: null,
             imageUrl: createdImageUrl,
             referenceId,
             requestId: fresh.requestId,
@@ -3285,10 +3159,11 @@ export const createRazorpayPaymentLink = callableHttps.onCall(
 );
 
 /**
- * Checks the status of a Payment Link (QR code) for the booking.
+ * Checks the status of a Payment Link (including legacy QR records) for the
+ * booking.
  *
- * The app polls this while the QR code is on screen. When Razorpay reports
- * the link as paid, the booking is settled automatically through the same
+ * Older app versions polled this while a QR code was on screen. When Razorpay
+ * reports the link as paid, the booking is settled automatically through the same
  * transaction as Checkout payments — there is no administrator step.
  */
 export const checkRazorpayPaymentLink = callableHttps.onCall(

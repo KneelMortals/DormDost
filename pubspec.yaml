@@ -1,7 +1,7 @@
 name: dormdost
 description: "DormDost - Room Finder Platform for Students"
 publish_to: 'none'
-version: 1.0.14+15
+version: 1.0.15+16
 
 environment:
   sdk: ^3.12.1
@@ -80,7 +80,6 @@ dependencies:
   razorpay_flutter: 1.4.7
   # Renders the Razorpay Payment Link short url as a scannable QR code.
   # Pure Dart (no native code), so the Android and iOS builds stay unchanged.
-  qr_flutter: ^4.1.0
 
   # Charts
   fl_chart: ^0.68.0

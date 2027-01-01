@@ -1,10 +1,5 @@
-import 'dart:async';
-
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:qr_flutter/qr_flutter.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../../../core/index.dart';
 import '../../../../firebase/payments/payment_repository.dart';
@@ -26,21 +21,11 @@ enum PlatformFeeOutcome {
   dismissed,
 }
 
-/// Which way the payer chose to pay the platform fee.
-enum _PayMethod {
-  /// Scan a Razorpay Payment Link rendered as a QR code (or open its page).
-  qr,
-
-  /// Open Razorpay Checkout inside the app / browser.
-  checkout,
-}
-
 /// Shows the platform-fee sheet for [request].
 ///
 /// The server decides the fee from the agreed terms and settles the booking
-/// automatically as soon as Razorpay reports the payment — either through the
-/// QR code (a Razorpay Payment Link) or through Razorpay Checkout. There is no
-/// admin verification step.
+/// automatically as soon as Razorpay reports the payment through Razorpay
+/// Checkout. There is no admin verification step.
 Future<PlatformFeeOutcome> showPlatformFeeSheet(
   BuildContext context,
   JoinRequestModel request, {
@@ -55,21 +40,16 @@ Future<PlatformFeeOutcome> showPlatformFeeSheet(
   return outcome ?? PlatformFeeOutcome.dismissed;
 }
 
-/// The platform-fee sheet with two ways to pay.
+/// The platform-fee sheet.
 ///
-/// The amount, the currency and the payment sessions are always decided by
+/// The amount, the currency and the payment session are always decided by
 /// the server. The sheet handles the states the server can answer with:
 ///
 ///  * the **fee is waived** (0 %) — the booking is confirmed immediately,
 ///  * the fee has **already been paid** for this booking,
 ///  * the **other party** pays the fee — the payer is shown an explanation,
-///  * **this caller pays** — the sheet offers two options:
-///      * **Scan QR** (default): the server creates a Razorpay Payment Link
-///        for the agreed fee; the sheet renders its `short_url` as a QR code,
-///        offers to open or copy the link, and polls the server until the
-///        payment settles the booking automatically,
-///      * **Checkout**: Razorpay Checkout opens with a server-created order
-///        and the signed result is verified by the server.
+///  * **this caller pays** — Razorpay Checkout opens with a server-created
+///    order and the signed result is verified by the server.
 class PlatformFeeSheet extends ConsumerStatefulWidget {
   final JoinRequestModel request;
   final String title;
@@ -84,15 +64,10 @@ class PlatformFeeSheet extends ConsumerStatefulWidget {
   ConsumerState<PlatformFeeSheet> createState() => _PlatformFeeSheetState();
 }
 
-class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
-    with WidgetsBindingObserver {
-  static const _pollInterval = Duration(seconds: 3);
-
+class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet> {
   RazorpayOrderSession? _session;
   bool _loadingSession = true;
   String? _sessionError;
-
-  _PayMethod _method = _PayMethod.qr;
 
   bool _busy = false;
   String? _error;
@@ -102,45 +77,15 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
   /// the payer can retry the confirmation without paying a second time.
   RazorpayCheckoutResult? _unverifiedResult;
 
-  // Razorpay Payment Link (QR code) state.
-  RazorpayPaymentLinkSession? _linkSession;
-  bool _loadingLink = false;
-  String? _linkError;
-  String? _linkNotice;
-  RazorpayPaymentLinkStatus? _linkStatus;
-  bool _pollInFlight = false;
-  Timer? _pollTimer;
-
   RazorpayVerificationResult? _verification;
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     _loadSession();
   }
 
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _stopPolling();
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    // The payer often leaves the app to scan the QR with another phone or to
-    // pay on the opened payment page. Check immediately when they come back.
-    if (state != AppLifecycleState.resumed || _method != _PayMethod.qr) return;
-    final link = _linkSession;
-    if (link == null || !link.hasLink || _verification != null) return;
-    if (_loadingLink || _isLinkClosed(_linkStatus)) return;
-    _startPolling();
-    _pollLink();
-  }
-
   Future<void> _loadSession() async {
-    _stopPolling();
     setState(() {
       _loadingSession = true;
       _sessionError = null;
@@ -149,11 +94,6 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
       _notice = null;
       _unverifiedResult = null;
       _verification = null;
-      _linkSession = null;
-      _loadingLink = false;
-      _linkError = null;
-      _linkNotice = null;
-      _linkStatus = null;
     });
     try {
       final session = await ref
@@ -164,12 +104,6 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
         _session = session;
         _loadingSession = false;
       });
-      // The QR code is the default way to pay: create (or reuse) the payment
-      // link as soon as the server has confirmed that this caller pays.
-      // Razorpay Checkout is only opened when the payer chooses it.
-      if (session.requiresCheckout && _method == _PayMethod.qr) {
-        await _loadPaymentLink();
-      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -179,121 +113,9 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
     }
   }
 
-  Future<void> _loadPaymentLink() async {
-    if (_loadingLink) return;
-    _stopPolling();
-    setState(() {
-      _loadingLink = true;
-      _linkError = null;
-      _linkNotice = null;
-      _linkStatus = null;
-      _linkSession = null;
-    });
-    try {
-      final link = await ref
-          .read(paymentRepositoryProvider)
-          .createRazorpayPaymentLink(requestId: widget.request.requestId);
-      if (!mounted) return;
-      setState(() {
-        _linkSession = link;
-        _loadingLink = false;
-      });
-      if (link.hasLink) {
-        _startPolling();
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _loadingLink = false;
-        _linkError = readableAuthError(e);
-      });
-    }
-  }
-
-  void _stopPolling() {
-    _pollTimer?.cancel();
-    _pollTimer = null;
-  }
-
-  bool _isLinkClosed(RazorpayPaymentLinkStatus? status) =>
-      status != null && (status.isExpired || status.isCancelled);
-
-  void _startPolling() {
-    _stopPolling();
-    if (!mounted || _method != _PayMethod.qr) return;
-    final link = _linkSession;
-    if (link == null || !link.hasLink || _verification != null) return;
-    if (_isLinkClosed(_linkStatus)) return;
-    _pollTimer = Timer.periodic(_pollInterval, (_) => _pollLink());
-  }
-
-  Future<void> _pollLink() async {
-    if (!mounted || _pollInFlight || _method != _PayMethod.qr) return;
-    final link = _linkSession;
-    if (link == null || !link.hasLink) return;
-    _pollInFlight = true;
-    try {
-      final status = await ref
-          .read(paymentRepositoryProvider)
-          .checkRazorpayPaymentLink(
-            requestId: widget.request.requestId,
-            linkId: link.paymentLinkId,
-          );
-      if (!mounted) return;
-      if (status.isSettled) {
-        _stopPolling();
-        setState(() {
-          _linkStatus = status;
-          _verification = status.toVerification();
-        });
-        return;
-      }
-      if (status.isExpired || status.isCancelled) {
-        _stopPolling();
-        setState(() => _linkStatus = status);
-        return;
-      }
-      // Still waiting. The first pending answer is remembered so a server
-      // reported expiry can be shown without rebuilding on every poll.
-      if (_linkStatus == null && status.expiresAt.isNotEmpty) {
-        setState(() => _linkStatus = status);
-      }
-    } catch (_) {
-      // Transient errors while polling are ignored: the timer keeps trying,
-      // and a webhook or the scheduled reconciliation settles a payment even
-      // if the app is closed.
-    } finally {
-      _pollInFlight = false;
-    }
-  }
-
-  void _selectMethod(_PayMethod method) {
-    if (_method == method) return;
-    setState(() {
-      _method = method;
-      _error = null;
-      _notice = null;
-      _linkNotice = null;
-    });
-    if (method == _PayMethod.qr) {
-      final link = _linkSession;
-      if (link == null) {
-        _loadPaymentLink();
-      } else if (_verification == null &&
-          link.hasLink &&
-          !_isLinkClosed(_linkStatus)) {
-        _startPolling();
-        _pollLink();
-      }
-    } else {
-      _stopPolling();
-    }
-  }
-
   Future<void> _startCheckout() async {
     final session = _session;
     if (session == null || _busy) return;
-    _stopPolling();
 
     setState(() {
       _busy = true;
@@ -365,51 +187,7 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
     }
   }
 
-  Future<void> _openPaymentLink() async {
-    final link = _linkSession;
-    final uri = link == null ? null : Uri.tryParse(link.shortUrl);
-    if (uri == null || !uri.hasScheme) return;
-    final failureNotice = link!.isDirectUpiQr
-        ? 'Could not open a UPI app on this device. Scan the QR code with '
-              'any UPI app on your phone to pay.'
-        : 'Could not open the payment page. Copy the link and open it in '
-              'your browser.';
-    try {
-      final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-      if (!mounted || opened) return;
-      setState(() {
-        _linkNotice = failureNotice;
-      });
-    } catch (_) {
-      if (!mounted) return;
-      setState(() {
-        _linkNotice = failureNotice;
-      });
-    }
-  }
-
-  Future<void> _copyPaymentLink() async {
-    final link = _linkSession;
-    if (link == null || link.shortUrl.isEmpty) return;
-    final directUpi = link.isDirectUpiQr;
-    final payeeVpa = link.upiPayeeVpa;
-    final copyValue = directUpi && payeeVpa.isNotEmpty
-        ? payeeVpa
-        : link.shortUrl;
-    await Clipboard.setData(ClipboardData(text: copyValue));
-    if (!mounted) return;
-    setState(() {
-      _linkNotice = directUpi
-          ? (payeeVpa.isNotEmpty
-                ? 'UPI ID copied. You can also scan the QR code with any UPI '
-                      'app on your phone.'
-                : 'UPI payment details copied.')
-          : 'Payment link copied. Open it in your browser to pay.';
-    });
-  }
-
   void _close(PlatformFeeOutcome outcome) {
-    _stopPolling();
     if (!mounted) return;
     Navigator.pop(context, outcome);
   }
@@ -563,308 +341,8 @@ class _PlatformFeeSheetState extends ConsumerState<PlatformFeeSheet>
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
-        const SizedBox(height: AppSpacing.md),
-        Center(
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: SegmentedButton<_PayMethod>(
-              showSelectedIcon: false,
-              segments: const [
-                ButtonSegment(
-                  value: _PayMethod.qr,
-                  label: Text('Scan QR'),
-                  icon: Icon(Icons.qr_code_2),
-                ),
-                ButtonSegment(
-                  value: _PayMethod.checkout,
-                  label: Text('Checkout'),
-                  icon: Icon(Icons.lock_outline),
-                ),
-              ],
-              selected: {_method},
-              onSelectionChanged: (selection) => _selectMethod(selection.first),
-            ),
-          ),
-        ),
         const SizedBox(height: AppSpacing.lg),
-        if (_method == _PayMethod.qr)
-          _buildQrTab(theme, session)
-        else
-          _buildCheckoutTab(theme, session),
-      ],
-    );
-  }
-
-  Widget _buildQrTab(ThemeData theme, RazorpayOrderSession session) {
-    if (_loadingLink) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.xl),
-        child: Column(
-          children: [
-            const Center(child: CircularProgressIndicator()),
-            const SizedBox(height: AppSpacing.md),
-            Text(
-              'Creating payment QR code…',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-      );
-    }
-
-    if (_linkError != null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            _linkError!,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _loadPaymentLink,
-              child: const Text('Try again'),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton(
-              onPressed: () => _selectMethod(_PayMethod.checkout),
-              child: const Text('Pay with Razorpay Checkout'),
-            ),
-          ),
-        ],
-      );
-    }
-
-    final link = _linkSession;
-    if (link == null) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'The payment QR code is not ready yet.',
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _loadPaymentLink,
-              child: const Text('Create QR code'),
-            ),
-          ),
-        ],
-      );
-    }
-
-    if (link.feeWaived) {
-      return _buildConfirmed(theme, link.message);
-    }
-    if (link.alreadySettled) {
-      return _buildAlreadySettled(theme, link.message);
-    }
-    if (!link.youPay) {
-      return _buildOtherPayerContent(
-        theme,
-        payer: link.payer,
-        message: link.message,
-        amount: link.amount,
-        feePercentage: link.feePercentage,
-      );
-    }
-    if (!link.hasLink) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'The payment QR code could not be created. Please try again.',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.error,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: _loadPaymentLink,
-              child: const Text('Try again'),
-            ),
-          ),
-        ],
-      );
-    }
-
-    final status = _linkStatus;
-    if (_isLinkClosed(status)) {
-      final expired = status!.isExpired;
-      final fallbackMessage = expired
-          ? 'This QR code has expired. Generate a new QR code to pay.'
-          : 'This payment QR code was cancelled. Generate a new QR code to '
-                'pay.';
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _buildNotice(
-            theme,
-            expired ? Icons.timer_off_outlined : Icons.cancel_outlined,
-            status.message.isNotEmpty ? status.message : fallbackMessage,
-          ),
-          const SizedBox(height: AppSpacing.lg),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: _loadPaymentLink,
-              icon: const Icon(Icons.qr_code_2),
-              label: const Text('Generate new QR code'),
-            ),
-          ),
-          const SizedBox(height: AppSpacing.sm),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton(
-              onPressed: () => _selectMethod(_PayMethod.checkout),
-              child: const Text('Pay with Razorpay Checkout'),
-            ),
-          ),
-        ],
-      );
-    }
-
-    final amount = session.amount > 0 ? session.amount : link.amount;
-    final amountLabel = AppFormatters.formatCurrencyWithDecimals(amount);
-    final directUpi = link.isDirectUpiQr;
-    final expiresAt =
-        link.expiresAtDate ??
-        (status != null && status.expiresAt.isNotEmpty
-            ? DateTime.tryParse(status.expiresAt)?.toLocal()
-            : null);
-    final expiresLabel = expiresAt == null
-        ? ''
-        : MaterialLocalizations.of(context).formatTimeOfDay(
-            TimeOfDay.fromDateTime(expiresAt),
-            alwaysUse24HourFormat: MediaQuery.of(context).alwaysUse24HourFormat,
-          );
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Center(
-          child: Container(
-            padding: const EdgeInsets.all(AppSpacing.md),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(AppBorderRadius.md),
-              border: Border.all(color: theme.colorScheme.outlineVariant),
-            ),
-            child: QrImageView(
-              key: const ValueKey('payment-link-qr'),
-              data: link.shortUrl,
-              version: QrVersions.auto,
-              size: 200,
-              backgroundColor: Colors.white,
-              eyeStyle: const QrEyeStyle(
-                eyeShape: QrEyeShape.square,
-                color: Colors.black,
-              ),
-              dataModuleStyle: const QrDataModuleStyle(
-                dataModuleShape: QrDataModuleShape.square,
-                color: Colors.black,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        Center(
-          child: Text(
-            directUpi
-                ? 'Scan this QR code with any UPI app (GPay, PhonePe, Paytm) '
-                      'to pay $amountLabel directly.'
-                : 'Scan this QR code with any UPI app or your phone camera '
-                      'to pay $amountLabel.',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium,
-          ),
-        ),
-        if (expiresLabel.isNotEmpty) ...[
-          const SizedBox(height: AppSpacing.xs),
-          Center(
-            child: Text(
-              'QR code valid until $expiresLabel',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ],
-        const SizedBox(height: AppSpacing.md),
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.icon(
-                onPressed: _openPaymentLink,
-                icon: const Icon(Icons.open_in_new, size: 18),
-                label: Text(directUpi ? 'Open UPI app' : 'Open page'),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.sm),
-            Expanded(
-              child: OutlinedButton.icon(
-                onPressed: _copyPaymentLink,
-                icon: const Icon(Icons.copy_outlined, size: 18),
-                label: Text(directUpi ? 'Copy UPI ID' : 'Copy link'),
-              ),
-            ),
-          ],
-        ),
-        if (_linkNotice != null) ...[
-          const SizedBox(height: AppSpacing.md),
-          _buildNotice(theme, Icons.info_outline, _linkNotice!),
-        ],
-        const SizedBox(height: AppSpacing.md),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(AppSpacing.md),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(AppBorderRadius.md),
-          ),
-          child: Row(
-            children: [
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              const SizedBox(width: AppSpacing.sm),
-              Expanded(
-                child: Text(
-                  'Waiting for payment… Your booking is confirmed '
-                  'automatically as soon as the payment goes through. No admin '
-                  'approval is needed.',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onPrimaryContainer,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.md),
-        SizedBox(
-          width: double.infinity,
-          child: TextButton(
-            onPressed: () => _close(PlatformFeeOutcome.dismissed),
-            child: const Text('Cancel'),
-          ),
-        ),
+        _buildCheckoutTab(theme, session),
       ],
     );
   }

@@ -318,10 +318,10 @@ export async function fetchRazorpayOrder(
  * Creates a Razorpay Payment Link.
  *
  * The link is hosted by Razorpay and is payable through UPI apps, cards,
- * netbanking and wallets. The app renders its `short_url` as a QR code and
- * polls the link (or receives the webhook) before settling the booking. The
- * link is created as a Standard Payment Link (not UPI-only) so it works on
- * every platform, including phones that scan the QR from another device.
+ * netbanking and wallets. It is created as a Standard Payment Link (not
+ * UPI-only) so it works on every platform. The app settles the booking from
+ * the `payment_link.paid` / `payment.captured` webhook or the periodic
+ * reconciliation sweep; the older QR flow also polled the link.
  *
  * `expireBy` is a Unix timestamp in seconds; Razorpay requires it to be at
  * least 15 minutes in the future.
@@ -388,32 +388,6 @@ export async function cancelRazorpayPaymentLink(
     'POST',
     `/payment_links/${encodeURIComponent(linkId)}/cancel`,
   );
-}
-
-/**
- * Creates a single-use, fixed-amount direct UPI QR Code.
- *
- * The QR accepts a payment only through UPI apps and is payable for exactly
- * `amountPaise`; Razorpay closes it automatically once paid (or at
- * `expireBy`). `expireBy` must be between 2 minutes and 2 hours from now.
- */
-export async function createRazorpayQrCode(params: {
-  amountPaise: number;
-  description: string;
-  name?: string;
-  expireBy: number;
-  notes?: Record<string, string>;
-}): Promise<RazorpayQrCode> {
-  return razorpayRequest<RazorpayQrCode>('POST', '/payments/qr_codes', {
-    type: 'upi_qr',
-    name: params.name || 'DormDost platform fee',
-    usage: 'single_use',
-    fixed_amount: true,
-    payment_amount: params.amountPaise,
-    description: params.description,
-    close_by: params.expireBy,
-    notes: params.notes || {},
-  });
 }
 
 export async function fetchRazorpayQrCode(

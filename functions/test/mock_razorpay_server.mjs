@@ -634,6 +634,42 @@ export async function startMockRazorpay() {
     return link;
   }
 
+  // Seeds a legacy direct-UPI QR Code record in the mock provider state.
+  // New app versions never request QR Codes; tests use this to cover the
+  // settlement of QR records created by older clients.
+  function seedQrCode({
+    amountPaise,
+    description = 'DormDost platform fee',
+    name = 'DormDost',
+    notes = {},
+    closeBy,
+  } = {}) {
+    const now = Math.floor(Date.now() / 1000);
+    const id = `qr_MOCK${String(state.nextQr++).padStart(6, '0')}`;
+    const qr = {
+      id,
+      entity: 'qr_code',
+      created_at: now,
+      name,
+      usage: 'single_use',
+      type: 'upi_qr',
+      image_url: `${baseUrl}/mock-qr-image/${id}.png`,
+      payment_amount: amountPaise,
+      status: 'active',
+      description,
+      fixed_amount: true,
+      payments_amount_received: 0,
+      payments_count_received: 0,
+      notes,
+      customer_id: null,
+      close_by: closeBy || now + 1800,
+      closed_at: null,
+      close_reason: null,
+    };
+    state.qrCodes.set(id, qr);
+    return qr;
+  }
+
   function payQrCode(qrId, options = {}) {
     const qr = state.qrCodes.get(qrId);
     if (!qr) throw new Error(`Unknown mock QR code ${qrId}`);
@@ -725,6 +761,7 @@ export async function startMockRazorpay() {
     issuePayment,
     payPaymentLink,
     expirePaymentLink,
+    seedQrCode,
     payQrCode,
     expireQrCode,
     signCheckout,
