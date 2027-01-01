@@ -17,6 +17,7 @@ import {
 } from './accounts';
 import {
   ACTIVE_BOOKING_STATUSES,
+  bookingAccountStateFromSnapshot,
   canActAsRoomOwner,
   paymentAlreadyMade,
   TERMINAL_BOOKING_STATUSES,
@@ -1029,14 +1030,7 @@ export const setRoomListingAvailability = callableHttps.onCall(
       const ownerProfile = await transaction.get(
         db.collection('users').doc(uid),
       );
-      if (
-        !canActAsRoomOwner({
-          exists: ownerProfile.exists,
-          registrationCompleted: ownerProfile.get('registrationCompleted'),
-          isActive: ownerProfile.get('isActive'),
-          role: ownerProfile.get('role'),
-        })
-      ) {
+      if (!canActAsRoomOwner(bookingAccountStateFromSnapshot(ownerProfile))) {
         throw new functions.https.HttpsError(
           'permission-denied',
           'Only a live owner account can change this listing.',
@@ -1332,14 +1326,7 @@ export const publishRoomListing = callableHttps.onCall(
       const ownerProfile = await transaction.get(
         db.collection('users').doc(uid),
       );
-      if (
-        !canActAsRoomOwner({
-          exists: ownerProfile.exists,
-          registrationCompleted: ownerProfile.get('registrationCompleted'),
-          isActive: ownerProfile.get('isActive'),
-          role: ownerProfile.get('role'),
-        })
-      ) {
+      if (!canActAsRoomOwner(bookingAccountStateFromSnapshot(ownerProfile))) {
         throw new functions.https.HttpsError(
           'permission-denied',
           'Only a live owner account can publish this listing.',
@@ -1536,18 +1523,9 @@ function assertRoomDeletionActorAuthority(
   const role = String(callerSnapshot.get('role') || '')
     .trim()
     .toLowerCase();
-  const isAdmin = canActAsAdmin({
-    exists: callerSnapshot.exists,
-    registrationCompleted: callerSnapshot.get('registrationCompleted'),
-    isActive: callerSnapshot.get('isActive'),
-    role,
-  });
-  const isOwner = canActAsRoomOwner({
-    exists: callerSnapshot.exists,
-    registrationCompleted: callerSnapshot.get('registrationCompleted'),
-    isActive: callerSnapshot.get('isActive'),
-    role,
-  });
+  const callerState = bookingAccountStateFromSnapshot(callerSnapshot);
+  const isAdmin = canActAsAdmin(callerState);
+  const isOwner = canActAsRoomOwner(callerState);
 
   if (!isAdmin && (!isOwner || ownerId !== uid)) {
     throw new functions.https.HttpsError(

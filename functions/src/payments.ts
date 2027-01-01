@@ -25,6 +25,7 @@ import {
 } from './accounts';
 import {
   AWAITING_PAYMENT_STATUSES,
+  bookingAccountStateFromSnapshot,
   canActAsRoomOwner,
   canBookAsStudent,
   hasValidBookingParties,
@@ -379,27 +380,13 @@ async function inspectPayableRequest(
     input.expectedPeerRole,
     'The other party on this booking changed. Please try again.',
   );
-  if (
-    !canBookAsStudent({
-      exists: studentSnapshot.exists,
-      registrationCompleted: studentSnapshot.get('registrationCompleted'),
-      isActive: studentSnapshot.get('isActive'),
-      role: studentSnapshot.get('role'),
-    })
-  ) {
+  if (!canBookAsStudent(bookingAccountStateFromSnapshot(studentSnapshot))) {
     throw new functions.https.HttpsError(
       'permission-denied',
       'The student can no longer pay for this booking.',
     );
   }
-  if (
-    !canActAsRoomOwner({
-      exists: ownerSnapshot.exists,
-      registrationCompleted: ownerSnapshot.get('registrationCompleted'),
-      isActive: ownerSnapshot.get('isActive'),
-      role: ownerSnapshot.get('role'),
-    })
-  ) {
+  if (!canActAsRoomOwner(bookingAccountStateFromSnapshot(ownerSnapshot))) {
     throw new functions.https.HttpsError(
       'permission-denied',
       'The room owner can no longer take payment for this booking.',
@@ -1352,18 +1339,8 @@ async function settleCapturedPayment(
         db.collection('users').doc(ownerId),
       );
       if (
-        !canBookAsStudent({
-          exists: studentSnapshot.exists,
-          registrationCompleted: studentSnapshot.get('registrationCompleted'),
-          isActive: studentSnapshot.get('isActive'),
-          role: studentSnapshot.get('role'),
-        }) ||
-        !canActAsRoomOwner({
-          exists: ownerSnapshot.exists,
-          registrationCompleted: ownerSnapshot.get('registrationCompleted'),
-          isActive: ownerSnapshot.get('isActive'),
-          role: ownerSnapshot.get('role'),
-        })
+        !canBookAsStudent(bookingAccountStateFromSnapshot(studentSnapshot)) ||
+        !canActAsRoomOwner(bookingAccountStateFromSnapshot(ownerSnapshot))
       ) {
         return refundResult({
           reason: 'account_inactive',

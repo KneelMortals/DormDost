@@ -45,15 +45,22 @@ class _FakeStudentRepository extends StudentRepository {
   bool saved = false;
   int toggleCalls = 0;
   final List<String> toggledRoomIds = [];
+  Completer<bool>? pendingIsRoomSaved;
 
   @override
-  Future<bool> isRoomSaved(String roomId) async => saved;
+  Future<bool> isRoomSaved(String roomId) async {
+    if (pendingIsRoomSaved != null) {
+      return pendingIsRoomSaved!.future;
+    }
+    return saved;
+  }
 
   @override
-  Future<void> toggleSavedRoom(String roomId) async {
+  Future<bool> toggleSavedRoom(String roomId) async {
     toggleCalls++;
     toggledRoomIds.add(roomId);
     saved = !saved;
+    return saved;
   }
 }
 
@@ -630,6 +637,65 @@ void main() {
       expect(repository.toggleCalls, 2);
       expect(find.text('Removed from saved'), findsOneWidget);
     });
+
+    testWidgets(
+      'tapping the heart before isRoomSaved resolves uses the authoritative server result and ignores stale reads',
+      (tester) async {
+        final user = MockUser(uid: 'student-1', email: 'student@example.com');
+        final initialLoad = Completer<bool>();
+        final repository = _FakeStudentRepository()
+          ..saved = true
+          ..pendingIsRoomSaved = initialLoad;
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              currentUserProvider.overrideWithValue(user),
+              currentUserRoleProvider.overrideWithValue(UserRole.student),
+              authStateProvider.overrideWith((ref) => Stream.value(user)),
+              roomProvider.overrideWith((ref, roomId) => Stream.value(_room())),
+              myJoinRequestsProvider.overrideWith(
+                (ref) => Stream.value(const []),
+              ),
+              roomContactDetailsProvider.overrideWith(
+                (ref, roomId) async => const RoomContactDetails(
+                  roomId: 'room-1',
+                  roomTitle: 'Test room',
+                  ownerId: 'owner-1',
+                  ownerName: 'Meera Nair',
+                ),
+              ),
+              userLocationProvider.overrideWith(_FakeLocationNotifier.new),
+              studentRepositoryProvider.overrideWithValue(repository),
+            ],
+            child: const MaterialApp(home: RoomDetailScreen(roomId: 'room-1')),
+          ),
+        );
+        await tester.pump();
+
+        // Tap before isRoomSaved completes: the room was already saved on the
+        // server, so toggleSavedRoom removes it and returns false.
+        await tester.tap(find.byType(LiquidHeart));
+        await tester.pumpAndSettle();
+
+        expect(repository.toggleCalls, 1);
+        expect(find.text('Removed from saved'), findsOneWidget);
+        expect(find.text('Added in saved'), findsNothing);
+        expect(
+          tester.widget<LiquidHeart>(find.byType(LiquidHeart)).filled,
+          isFalse,
+        );
+
+        // Now complete the stale initial read (`true`) — it must not clobber
+        // the newer toggle result (`false`).
+        initialLoad.complete(true);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<LiquidHeart>(find.byType(LiquidHeart)).filled,
+          isFalse,
+        );
+      },
+    );
   });
 
   group('the back button', () {

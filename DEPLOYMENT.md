@@ -404,9 +404,9 @@ before login:
 
 | Parameter | Example | Meaning |
 |---|---|---|
-| `min_app_version` | `1.0.16` | Plain dotted version (`x.y.z`). The update dialog appears when the installed app is older than this. |
+| `min_app_version` | `1.0.17` | Plain dotted version (`x.y.z`). The update dialog appears when the installed app is older than this. |
 | `force_update` | `true` | With `min_app_version`, turns the dialog into a non-dismissible **Update Required** gate (barrier tap and Android system back are blocked). |
-| `latest_version` | `1.0.16` | Informational latest version. |
+| `latest_version` | `1.0.17` | Informational latest version. |
 | `update_message` | `Please update…` | Text shown in the update dialog. |
 | `update_url_android` | `https://github.com/KneelMortals/DormDost/releases/latest` | Opened by **Update Now** on Android only. Never used on iOS. Switch to the Play Store URL once the Play listing exists. |
 | `update_url_ios` | `https://apps.apple.com/app/id…` | Opened by **Update Now** on iOS only. Never used on Android. |
@@ -419,13 +419,13 @@ crashing or locking users out. If `update_url_android` or `update_url_ios`
 is empty, the app shows a message naming the right store and does **not**
 open the other platform's link.
 
-**Active production setting (2027-01-01):** `min_app_version=1.0.16`,
-`latest_version=1.0.16`, `force_update=true`,
+**Active production setting (2027-01-01):** `min_app_version=1.0.17`,
+`latest_version=1.0.17`, `force_update=true`,
 `update_url_android=https://github.com/KneelMortals/DormDost/releases/latest`
 (the GitHub release page — switch it to the Play Store URL once that listing
 exists), `update_url_ios` empty until an iOS build is distributed, and
-`MIN_APP_VERSION=1.0.16` in `functions/.env`. The 1.0.16 client passes both
-gates; 1.0.15 and older clients get the forced-update dialog and their
+`MIN_APP_VERSION=1.0.17` in `functions/.env`. The 1.0.17 client passes both
+gates; 1.0.16 and older clients get the forced-update dialog and their
 callables are rejected with `failed-precondition`.
 
 **Turn a forced update on (client-side gate):**
@@ -433,7 +433,7 @@ callables are rejected with `failed-precondition`.
 1. Publish the new release first — users must have somewhere to download it.
 2. Edit Firebase Console → Remote Config (or `remoteconfig.json` and
    `firebase deploy --only remoteconfig`). Use a **plain dotted version**
-   such as `1.0.16`, not `v1.0.16` and not `1.0.16+17`.
+   such as `1.0.17`, not `v1.0.17` and not `1.0.17+18`.
 3. Set `min_app_version` to the new version, `force_update` to `true`,
    fill `update_url_android` (and `update_url_ios` once the iOS listing
    exists), and update `update_message`.
@@ -452,7 +452,7 @@ redeploy the functions:
 
 ```dotenv
 # functions/.env — only after the new version is downloadable
-MIN_APP_VERSION=1.0.16
+MIN_APP_VERSION=1.0.17
 ```
 
 Older versions — and raw callers with no version metadata — then receive
@@ -1443,16 +1443,16 @@ holds nothing else:
 ```bash
 cd build/app/outputs/flutter-apk
 rm -f ./*.sha1
-mv app-arm64-v8a-release.apk DormDost-1.0.16-arm64-v8a.apk
-mv app-armeabi-v7a-release.apk DormDost-1.0.16-armeabi-v7a.apk
-mv app-x86_64-release.apk DormDost-1.0.16-x86_64.apk
+mv app-arm64-v8a-release.apk DormDost-1.0.17-arm64-v8a.apk
+mv app-armeabi-v7a-release.apk DormDost-1.0.17-armeabi-v7a.apk
+mv app-x86_64-release.apk DormDost-1.0.17-x86_64.apk
 ```
 
 | File | Size | For |
 |---|---|---|
-| `DormDost-1.0.16-arm64-v8a.apk` | ~27.7 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
-| `DormDost-1.0.16-armeabi-v7a.apk` | ~26.0 MB | old phones (before ~2017) |
-| `DormDost-1.0.16-x86_64.apk` | ~29.1 MB | only the Android emulator on a computer with an Intel/AMD processor |
+| `DormDost-1.0.17-arm64-v8a.apk` | ~27.7 MB | **almost every phone** (Samsung, Xiaomi, OnePlus, Google, Realme — every phone of the last years) |
+| `DormDost-1.0.17-armeabi-v7a.apk` | ~26.0 MB | old phones (before ~2017) |
+| `DormDost-1.0.17-x86_64.apk` | ~29.1 MB | only the Android emulator on a computer with an Intel/AMD processor |
 
 Every one of them is below the limit of **40 MB per device**. A **universal**
 APK (one file for every processor) would be about 70 MB — it carries the
@@ -1463,7 +1463,7 @@ runs only its own part, so the space it takes on the phone is the same.
 phone: it is the file for Google Play (the Play Console splits it into the
 right file for every phone itself).
 
-The package name is `com.dormdost.dormdost`, the version is `1.0.16+17`, and
+The package name is `com.dormdost.dormdost`, the version is `1.0.17+18`, and
 the name on the home screen is **DormDost**.
 
 The application id is now `com.dormdost.dormdost`, so a phone with a

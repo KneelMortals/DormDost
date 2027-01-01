@@ -8,7 +8,10 @@ import './firebase';
 
 import { callableHttps } from './appCheck';
 import { assertLiveOwner } from './accounts';
-import { canActAsRoomOwner } from './bookingAccess';
+import {
+  bookingAccountStateFromSnapshot,
+  canActAsRoomOwner,
+} from './bookingAccess';
 import {
   ROOM_DRAFTS_COLLECTION,
   ROOM_LISTINGS_COLLECTION,
@@ -378,14 +381,7 @@ export const updateRoomListing = callableHttps.onCall(
       // The live owner role is checked inside the same transaction as the
       // edit. A concurrent demotion or ban cannot edit a listing with a
       // stale claim.
-      if (
-        !canActAsRoomOwner({
-          exists: ownerSnapshot.exists,
-          registrationCompleted: ownerSnapshot.get('registrationCompleted'),
-          isActive: ownerSnapshot.get('isActive'),
-          role: ownerSnapshot.get('role'),
-        })
-      ) {
+      if (!canActAsRoomOwner(bookingAccountStateFromSnapshot(ownerSnapshot))) {
         throw new functions.https.HttpsError(
           'permission-denied',
           'Only a live owner account can edit this listing.',

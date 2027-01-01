@@ -8,6 +8,7 @@ import {
   canActAsAdmin,
 } from './accounts';
 import {
+  bookingAccountStateFromSnapshot,
   canActAsRoomOwner,
   canBookAsStudent,
 } from './bookingAccess';
@@ -106,13 +107,7 @@ export function adminConversationId(adminUid: string, targetUid: string): string
 
 /** Whether a live profile may receive an administrator support message. */
 function canReceiveAdminMessage(profile: firestore.DocumentSnapshot): boolean {
-  const state = {
-    exists: profile.exists,
-    registrationCompleted: profile.get('registrationCompleted'),
-    isActive: profile.get('isActive'),
-    role: profile.get('role'),
-    phoneVerified: profile.get('phoneVerified'),
-  };
+  const state = bookingAccountStateFromSnapshot(profile);
   return canBookAsStudent(state) || canActAsRoomOwner(state);
 }
 

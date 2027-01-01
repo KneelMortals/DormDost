@@ -554,6 +554,7 @@ export const revokeUserTokens = callableHttps.onCall(async (data, context) => {
       // account which was just disabled.
       if (accountDeletionIsPending(targetSnapshot, jobSnapshot)) {
         targetPatch.deletionPreviousIsActive = false;
+        targetPatch.deletionRetainableByLogin = firestore.FieldValue.delete();
         const jobStatus = jobSnapshot.exists
           ? String(jobSnapshot.get('status') || '')
           : '';
@@ -568,6 +569,7 @@ export const revokeUserTokens = callableHttps.onCall(async (data, context) => {
                 ? { status: 'scheduled' }
                 : {}),
             previousIsActive: false,
+            retainableByLogin: firestore.FieldValue.delete(),
             authEnablePending: false,
             authDisablePending: true,
             authRevokePending: true,
@@ -988,6 +990,7 @@ export const banUser = callableHttps.onCall(async (data, context) => {
       // Auth disable.
       if (deletionPending) {
         targetPatch.deletionPreviousIsActive = false;
+        targetPatch.deletionRetainableByLogin = firestore.FieldValue.delete();
         transaction.set(
           jobRef,
           {
@@ -999,6 +1002,7 @@ export const banUser = callableHttps.onCall(async (data, context) => {
                 ? { status: 'scheduled' }
                 : {}),
             previousIsActive: false,
+            retainableByLogin: firestore.FieldValue.delete(),
             authEnablePending: false,
             authDisablePending: true,
             authRevokePending: true,

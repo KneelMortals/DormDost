@@ -17206,16 +17206,56 @@ async function testSelfServiceDeletionRetainedOnLogin() {
     );
 
     await reset();
+    await seedUser('owner-1', 'owner');
     await seedUser('student-1', 'student');
-    const scheduled = await invoke(deleteMyAccount, {}, 'student-1');
+    await seedUser('student-2', 'student');
+    await seedRoom('RM-RETAIN-FENCE', 'owner-1');
+    await seedRequest('JRQ-RETAIN-PAY', {
+      roomId: 'RM-RETAIN-FENCE',
+      status: 'ownerConfirmed',
+      platformFeePayer: 'student',
+    });
+    const scheduled = await invoke(deleteMyAccount, {}, 'owner-1');
     check('the self-service deletion is scheduled first', scheduled.scheduled, true);
-    const retained = await invoke(retainMyAccount, {}, 'student-1');
+
+    await expectDenied(
+      'a room owned by an owner in the 7-day deletion grace period cannot receive new booking requests',
+      () =>
+        invoke(
+          createJoinRequest,
+          { roomId: 'RM-RETAIN-FENCE' },
+          'student-2',
+        ),
+      'permission-denied',
+    );
+    await expectDenied(
+      'a student cannot pay via Razorpay while the owner is in the 7-day deletion grace period',
+      () =>
+        invoke(
+          createRazorpayOrder,
+          { joinRequestId: 'JRQ-RETAIN-PAY' },
+          'student-1',
+        ),
+      'permission-denied',
+    );
+
+    const retained = await invoke(retainMyAccount, {}, 'owner-1');
     check('signing in retains the scheduled account', retained.retained, true);
     check('signing in marks the deletion cancelled', retained.cancelled, true);
-    const profile = await db.collection('users').doc('student-1').get();
+    const resumedOrder = await invoke(
+      createRazorpayOrder,
+      { joinRequestId: 'JRQ-RETAIN-PAY' },
+      'student-1',
+    );
+    check(
+      'retaining the owner account immediately restores Razorpay checkout eligibility',
+      resumedOrder.youPay,
+      true,
+    );
+    const profile = await db.collection('users').doc('owner-1').get();
     const job = await db
       .collection('accountDeletionJobs')
-      .doc(accountDeletionJobId('student-1'))
+      .doc(accountDeletionJobId('owner-1'))
       .get();
     check('the retained profile is active', profile.get('isActive'), true);
     check('the retained profile is no longer scheduled', profile.get('deletionScheduled'), false);

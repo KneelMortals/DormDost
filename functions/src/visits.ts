@@ -8,6 +8,7 @@ import './firebase';
 
 import {
   ACTIVE_BOOKING_STATUSES,
+  bookingAccountStateFromSnapshot,
   canBookAsStudent,
   displayNameOf,
 } from './bookingAccess';
@@ -128,15 +129,7 @@ export const getRoomVisitDetails = callableHttps.onCall(async (data, context) =>
       transaction.get(privacyConfigRef),
     ]);
 
-    if (
-      !canBookAsStudent({
-        exists: studentSnapshot.exists,
-        registrationCompleted: studentSnapshot.get('registrationCompleted'),
-        isActive: studentSnapshot.get('isActive'),
-        role: studentSnapshot.get('role'),
-        phoneVerified: studentSnapshot.get('phoneVerified'),
-      })
-    ) {
+    if (!canBookAsStudent(bookingAccountStateFromSnapshot(studentSnapshot))) {
       throw new functions.https.HttpsError(
         'permission-denied',
         'Only active student accounts can view visit details.',

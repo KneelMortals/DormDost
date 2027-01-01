@@ -301,17 +301,18 @@ class StudentRepository {
     });
   }
 
-  /// Adds or removes a room from the student's saved list.
+  /// Adds or removes a room from the student's saved list, returning `true`
+  /// when the room is now saved and `false` when it was removed.
   ///
   /// The toggle runs inside a transaction so that two quick taps (or the
   /// same account on two devices) cannot both read the pre-toggle state and
   /// then write it back — which used to silently drop one of the saves.
-  Future<void> toggleSavedRoom(String roomId) async {
+  Future<bool> toggleSavedRoom(String roomId) async {
     final uid = _uid;
     if (uid == null) throw Exception('User not logged in');
 
     final ref = _firestore.collection('users').doc(uid);
-    await _firestore.runTransaction((transaction) async {
+    return _firestore.runTransaction<bool>((transaction) async {
       final snapshot = await transaction.get(ref);
       final saved = savedRoomIdsFromProfile(snapshot.data()?['savedRooms']);
 
@@ -320,11 +321,13 @@ class StudentRepository {
           'savedRooms': FieldValue.arrayRemove([roomId]),
           'updatedAt': FieldValue.serverTimestamp(),
         });
+        return false;
       } else {
         transaction.update(ref, {
           'savedRooms': FieldValue.arrayUnion([roomId]),
           'updatedAt': FieldValue.serverTimestamp(),
         });
+        return true;
       }
     });
   }

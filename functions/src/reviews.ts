@@ -9,6 +9,7 @@ import './firebase';
 
 import {
   ACTIVE_BOOKING_STATUSES,
+  bookingAccountStateFromSnapshot,
   canActAsRoomOwner,
   canBookAsStudent,
 } from './bookingAccess';
@@ -170,13 +171,7 @@ function timestampMillis(value: unknown): number {
 
 /** The live fields used to decide whether an account may read room reviews. */
 function reviewViewerState(snapshot: firestore.DocumentSnapshot) {
-  return {
-    exists: snapshot.exists,
-    registrationCompleted: snapshot.get('registrationCompleted'),
-    isActive: snapshot.get('isActive'),
-    role: snapshot.get('role'),
-    phoneVerified: snapshot.get('phoneVerified'),
-  };
+  return bookingAccountStateFromSnapshot(snapshot);
 }
 
 /**
@@ -370,15 +365,7 @@ async function writeReviewNotification(options: {
       return false;
     }
     if (!notificationRecipientAllows(ownerSnapshot, 'review')) return false;
-    if (
-      !canBookAsStudent({
-        exists: studentSnapshot.exists,
-        registrationCompleted: studentSnapshot.get('registrationCompleted'),
-        isActive: studentSnapshot.get('isActive'),
-        role: studentSnapshot.get('role'),
-        phoneVerified: studentSnapshot.get('phoneVerified'),
-      })
-    ) {
+    if (!canBookAsStudent(bookingAccountStateFromSnapshot(studentSnapshot))) {
       return false;
     }
 
@@ -516,15 +503,7 @@ export const submitRoomReview = callableHttps.onCall(async (data, context) => {
     const studentSnapshot = await transaction.get(
       db.collection('users').doc(uid),
     );
-    if (
-      !canBookAsStudent({
-        exists: studentSnapshot.exists,
-        registrationCompleted: studentSnapshot.get('registrationCompleted'),
-        isActive: studentSnapshot.get('isActive'),
-        role: studentSnapshot.get('role'),
-        phoneVerified: studentSnapshot.get('phoneVerified'),
-      })
-    ) {
+    if (!canBookAsStudent(bookingAccountStateFromSnapshot(studentSnapshot))) {
       throw new functions.https.HttpsError(
         'permission-denied',
         'Only an active student account can review a room.',
@@ -682,15 +661,7 @@ export const deleteRoomReview = callableHttps.onCall(async (data, context) => {
     const studentSnapshot = await transaction.get(
       db.collection('users').doc(uid),
     );
-    if (
-      !canBookAsStudent({
-        exists: studentSnapshot.exists,
-        registrationCompleted: studentSnapshot.get('registrationCompleted'),
-        isActive: studentSnapshot.get('isActive'),
-        role: studentSnapshot.get('role'),
-        phoneVerified: studentSnapshot.get('phoneVerified'),
-      })
-    ) {
+    if (!canBookAsStudent(bookingAccountStateFromSnapshot(studentSnapshot))) {
       throw new functions.https.HttpsError(
         'permission-denied',
         'Only an active student account can change a review.',

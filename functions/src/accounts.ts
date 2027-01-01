@@ -7,6 +7,7 @@ import {
   revokeStaleVerifiedPhone,
 } from './phoneVerification';
 import { claimedVerifiedPhone } from './verifiedPhone';
+import { hasPendingAccountDeletion } from './bookingAccess';
 
 // Creates the default Firebase app before this module opens Firestore —
 // see the comment in `./firebase.ts`.
@@ -249,6 +250,8 @@ export interface LiveAccountState {
   registrationCompleted: unknown;
   isActive: unknown;
   role: unknown;
+  deletionScheduled?: unknown;
+  deletionState?: unknown;
 }
 
 /** Whether a live profile may act as an administrator. */
@@ -257,6 +260,7 @@ export function canActAsAdmin(profile: LiveAccountState): boolean {
     profile.exists &&
     profile.registrationCompleted === true &&
     profile.isActive === true &&
+    !hasPendingAccountDeletion(profile) &&
     String(profile.role ?? '').trim().toLowerCase() === 'admin'
   );
 }
@@ -335,6 +339,18 @@ export async function assertActiveAccount(uid: string): Promise<void> {
     );
   }
 
+  if (
+    hasPendingAccountDeletion({
+      deletionScheduled: snapshot.get('deletionScheduled'),
+      deletionState: snapshot.get('deletionState'),
+    })
+  ) {
+    throw new functions.https.HttpsError(
+      'permission-denied',
+      'This account is scheduled for deletion. Sign in again to keep your account.',
+    );
+  }
+
   // Administrators operate the platform and are not tenants. Every student
   // and owner, on the other hand, has to prove control of a phone number
   // before the account may use the booking, payment or messaging services.
@@ -349,6 +365,8 @@ export async function assertActiveAccount(uid: string): Promise<void> {
     registrationCompleted: snapshot.get('registrationCompleted'),
     isActive: snapshot.get('isActive'),
     role,
+    deletionScheduled: snapshot.get('deletionScheduled'),
+    deletionState: snapshot.get('deletionState'),
   })) {
     return;
   }
@@ -397,6 +415,18 @@ export async function assertLiveStudent(uid: string): Promise<void> {
     throw new functions.https.HttpsError(
       'permission-denied',
       'This account has been disabled. Please contact support.',
+    );
+  }
+
+  if (
+    hasPendingAccountDeletion({
+      deletionScheduled: snapshot.get('deletionScheduled'),
+      deletionState: snapshot.get('deletionState'),
+    })
+  ) {
+    throw new functions.https.HttpsError(
+      'permission-denied',
+      'This account is scheduled for deletion. Sign in again to keep your account.',
     );
   }
 
@@ -453,6 +483,8 @@ export async function assertLiveAdmin(uid: string): Promise<void> {
     registrationCompleted: snapshot.get('registrationCompleted'),
     isActive: snapshot.get('isActive'),
     role: snapshot.get('role'),
+    deletionScheduled: snapshot.get('deletionScheduled'),
+    deletionState: snapshot.get('deletionState'),
   })) {
     throw new functions.https.HttpsError(
       'permission-denied',
@@ -481,6 +513,10 @@ export function assertLiveOwnerProfileSnapshot(
     !snapshot.exists ||
     snapshot.get('registrationCompleted') !== true ||
     snapshot.get('isActive') !== true ||
+    hasPendingAccountDeletion({
+      deletionScheduled: snapshot.get('deletionScheduled'),
+      deletionState: snapshot.get('deletionState'),
+    }) ||
     role !== 'owner'
   ) {
     throw new functions.https.HttpsError(
@@ -546,11 +582,17 @@ export async function assertLiveOwnerOrAdmin(
     registrationCompleted: snapshot.get('registrationCompleted'),
     isActive: snapshot.get('isActive'),
     role,
+    deletionScheduled: snapshot.get('deletionScheduled'),
+    deletionState: snapshot.get('deletionState'),
   });
   const callerIsLiveOwner =
     snapshot.exists &&
     snapshot.get('registrationCompleted') === true &&
     snapshot.get('isActive') === true &&
+    !hasPendingAccountDeletion({
+      deletionScheduled: snapshot.get('deletionScheduled'),
+      deletionState: snapshot.get('deletionState'),
+    }) &&
     role === 'owner';
   if (!callerIsAdmin && !callerIsLiveOwner) {
     throw new functions.https.HttpsError(

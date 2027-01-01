@@ -56,14 +56,49 @@ export interface BookingAccountState {
   registrationCompleted: unknown;
   isActive: unknown;
   role: unknown;
+  deletionScheduled?: unknown;
+  deletionState?: unknown;
+}
+
+/**
+ * Whether a profile is scheduled for deletion or inside the deletion/restore
+ * state machine.
+ *
+ * Self-service scheduled deletions intentionally keep `isActive === true` so
+ * the owner of the account can sign back in and invoke `retainMyAccount`.
+ * Until they do, however, the account must not participate in new bookings,
+ * approvals, payments, conversations, listings or reviews.
+ */
+export function hasPendingAccountDeletion(profile: {
+  deletionScheduled?: unknown;
+  deletionState?: unknown;
+}): boolean {
+  if (profile.deletionScheduled === true) return true;
+  const state = String(profile.deletionState ?? '').trim();
+  return state.length > 0;
+}
+
+/** Extracts the booking-eligibility fields from a live profile snapshot. */
+export function bookingAccountStateFromSnapshot(
+  snapshot: firestore.DocumentSnapshot,
+): BookingAccountState {
+  return {
+    exists: snapshot.exists,
+    registrationCompleted: snapshot.get('registrationCompleted'),
+    isActive: snapshot.get('isActive'),
+    role: snapshot.get('role'),
+    deletionScheduled: snapshot.get('deletionScheduled'),
+    deletionState: snapshot.get('deletionState'),
+  };
 }
 
 /**
  * Whether a live profile may act as the student in a booking.
  *
  * This is deliberately stricter than checking the role alone. The account
- * must also have completed registration and must still be active; otherwise
- * a banned or half-registered account could pass the student-role check.
+ * must also have completed registration, must still be active, and must not
+ * be scheduled for deletion; otherwise a banned, half-registered or
+ * pending-deletion account could pass the student-role check.
  *
  * The live Firebase Auth phone is deliberately not part of this pure
  * Firestore-state decision. Callers authorize the phone separately before
@@ -78,6 +113,7 @@ export function canBookAsStudent<T extends BookingAccountState>(
     profile.exists &&
     profile.registrationCompleted === true &&
     profile.isActive === true &&
+    !hasPendingAccountDeletion(profile) &&
     canCreateBookingForRole(profile.role)
   );
 }
@@ -87,10 +123,9 @@ export function canBookAsStudent<T extends BookingAccountState>(
  *
  * Owner approval and cancellation are owner-only operations. The role is
  * checked in Firestore (the live source of truth), together with the
- * registration and activation state, so a demoted or banned owner cannot
- * keep using an already-issued owner token. The verified phone is checked
- * separately against live Firebase Auth for the same reason described on
- * [canBookAsStudent].
+ * registration, activation and scheduled-deletion state, so a demoted,
+ * banned or pending-deletion owner cannot keep using an already-issued owner
+ * token or receive new bookings/payments while scheduled for deletion.
  */
 export function canActAsRoomOwner<T extends BookingAccountState>(
   profile: T,
@@ -99,6 +134,7 @@ export function canActAsRoomOwner<T extends BookingAccountState>(
     profile.exists &&
     profile.registrationCompleted === true &&
     profile.isActive === true &&
+    !hasPendingAccountDeletion(profile) &&
     String(profile.role ?? '').trim().toLowerCase() === 'owner'
   );
 }

@@ -3,12 +3,12 @@
   "parameters": {
     "min_app_version": {
       "defaultValue": {
-        "value": "1.0.16"
+        "value": "1.0.17"
       }
     },
     "latest_version": {
       "defaultValue": {
-        "value": "1.0.16"
+        "value": "1.0.17"
       }
     },
     "force_update": {
@@ -18,7 +18,7 @@
     },
     "update_message": {
       "defaultValue": {
-        "value": "DormDost 1.0.16 adds a confirmation popup when you save a room and makes account deletion a 7-day scheduled deletion you can cancel by signing in again. Please update to continue."
+        "value": "DormDost 1.0.17 hardens 7-day retainable account deletion, multi-device sign-out, and saved-room heart confirmations, with Razorpay Checkout payments. Please update to continue."
       }
     },
     "update_url_android": {

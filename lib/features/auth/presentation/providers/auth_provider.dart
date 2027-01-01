@@ -241,6 +241,17 @@ final authSessionProvider = StreamProvider<AuthSession?>((ref) {
   /// server removed the account.
   String? knownProfileUid;
 
+  /// Whether this session observed the profile in an active, unscheduled
+  /// state before any deletion was scheduled.
+  ///
+  /// A fresh sign-in on an account scheduled for 7-day deletion observes
+  /// `deletionScheduled == true` on its very first snapshot while
+  /// `retainMyAccount` is running, so it must keep the session alive. By
+  /// contrast, an already-open session on a second device that transitions
+  /// from `deletionScheduled == false` to `true` was just scheduled for
+  /// deletion elsewhere and must end its session immediately.
+  var sawUnscheduledActiveProfile = false;
+
   /// Monotonically increasing generation of the Auth session.
   ///
   /// Every asynchronous auth task is tied to the generation which started
@@ -294,6 +305,7 @@ final authSessionProvider = StreamProvider<AuthSession?>((ref) {
     cancelProfileSubscription();
     activeUid = user?.uid;
     knownProfileUid = null;
+    sawUnscheduledActiveProfile = false;
     tracker.switchTo(user?.uid);
 
     if (user == null) {
@@ -349,13 +361,29 @@ final authSessionProvider = StreamProvider<AuthSession?>((ref) {
             activeUid != user.uid) {
           return;
         }
-        if (profile != null) knownProfileUid = user.uid;
+        if (profile != null) {
+          knownProfileUid = user.uid;
+          if (profile.isActive && !profile.deletionScheduled) {
+            sawUnscheduledActiveProfile = true;
+          }
+        }
         emitSession(user, profile);
 
         // The server disables an account when it is banned and when its
         // deletion starts. The session has to end here — the identity token
         // on the device stays valid for up to an hour.
         if (profile != null && !profile.isActive) {
+          unawaited(endRemovedSession(user.uid));
+          return;
+        }
+
+        // Another open device/tab scheduled a 7-day self-service deletion
+        // while this session was active. End this session immediately so it
+        // cannot stay signed in without explicitly retaining the account.
+        if (profile != null &&
+            profile.deletionScheduled &&
+            sawUnscheduledActiveProfile &&
+            !ref.read(signingOutProvider)) {
           unawaited(endRemovedSession(user.uid));
           return;
         }
@@ -727,18 +755,21 @@ Future<void> confirmAndDeleteAccount(
     return;
   }
 
+  const scheduledNotice =
+      'Your account is scheduled for deletion in 7 days. '
+      'Sign in again before then to keep your account.';
+  ref.read(accountRetentionNoticeProvider.notifier).state = scheduledNotice;
   router.go('/login');
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      const SnackBar(
-        content: Text(
-          'Your account is scheduled for deletion in 7 days. '
-          'Sign in again before then to keep your account.',
+  if (messenger.mounted) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text(scheduledNotice),
+          backgroundColor: Colors.green,
         ),
-        backgroundColor: Colors.green,
-      ),
-    );
+      );
+  }
 }
 
 class AuthController extends AsyncNotifier<void> {

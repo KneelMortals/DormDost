@@ -425,6 +425,55 @@ void main() {
         expect(repository.signedOutUids, isEmpty);
       },
     );
+
+    test(
+      'an already-open session on a second device signs out when deletion is scheduled remotely',
+      () async {
+        final authEvents = StreamController<User?>.broadcast();
+        final profile = StreamController<UserModel?>.broadcast();
+        final user = MockUser(uid: 'user-5', email: 'user-5@example.com');
+        final repository = _ControllableAuthRepository(
+          authEvents.stream,
+          user: user,
+        );
+
+        final container = ProviderContainer(
+          overrides: [
+            authRepositoryProvider.overrideWithValue(repository),
+            userProfileStreamProvider.overrideWithValue((_) => profile.stream),
+            authSessionUserChangedProvider.overrideWithValue((_) async {}),
+            pushNotificationRegistrarProvider.overrideWithValue(
+              _NoopRegistrar(),
+            ),
+          ],
+        );
+        addTearDown(() async {
+          container.dispose();
+          await authEvents.close();
+          await profile.close();
+        });
+
+        final subscription = container.listen(
+          authSessionProvider,
+          (previous, next) {},
+          fireImmediately: true,
+        );
+        addTearDown(subscription.close);
+
+        authEvents.add(user);
+        await pumpEventQueue();
+        // Device B starts as an active, unscheduled session.
+        profile.add(_profile(user.uid, deletionScheduled: false));
+        await pumpEventQueue();
+        expect(repository.signedOutUids, isEmpty);
+
+        // Device A schedules a 7-day deletion; Device B sees false -> true and
+        // ends its session immediately.
+        profile.add(_profile(user.uid, deletionScheduled: true));
+        await pumpEventQueue();
+        expect(repository.signedOutUids, ['user-5']);
+      },
+    );
   });
 
   group('the profile picture', () {

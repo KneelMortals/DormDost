@@ -9,6 +9,7 @@ import {
   readLiveParticipantProfile,
 } from './accounts';
 import {
+  bookingAccountStateFromSnapshot,
   canActAsRoomOwner,
   canBookAsStudent,
 } from './bookingAccess';
@@ -151,22 +152,12 @@ export function safeRoomTitle(value: unknown): string {
 
 /** Whether the live profile may act as a student. */
 function isLiveStudentAccount(snapshot: firestore.DocumentSnapshot): boolean {
-  return canBookAsStudent({
-    exists: snapshot.exists,
-    registrationCompleted: snapshot.get('registrationCompleted'),
-    isActive: snapshot.get('isActive'),
-    role: snapshot.get('role'),
-  });
+  return canBookAsStudent(bookingAccountStateFromSnapshot(snapshot));
 }
 
 /** Whether the live profile may act as a room owner. */
 function isLiveOwnerAccount(snapshot: firestore.DocumentSnapshot): boolean {
-  return canActAsRoomOwner({
-    exists: snapshot.exists,
-    registrationCompleted: snapshot.get('registrationCompleted'),
-    isActive: snapshot.get('isActive'),
-    role: snapshot.get('role'),
-  });
+  return canActAsRoomOwner(bookingAccountStateFromSnapshot(snapshot));
 }
 
 /** Whether the live profile may take part in a student-owner interaction. */

@@ -15,6 +15,7 @@ import {
   resolveAgreedTermsFromData,
 } from './platform';
 import {
+  bookingAccountStateFromSnapshot,
   canActAsRoomOwner,
   canBookAsStudent,
   canStudentCancelBooking,
@@ -359,14 +360,7 @@ export const createJoinRequest = callableHttps.onCall(async (data, context) => {
     // request. This is the authoritative student-only check: a role change
     // and a booking request cannot both commit from contradictory profile
     // versions.
-    if (
-      !canBookAsStudent({
-        exists: studentSnapshot.exists,
-        registrationCompleted: studentSnapshot.get('registrationCompleted'),
-        isActive: studentSnapshot.get('isActive'),
-        role: studentSnapshot.get('role'),
-      })
-    ) {
+    if (!canBookAsStudent(bookingAccountStateFromSnapshot(studentSnapshot))) {
       throw new functions.https.HttpsError(
         'permission-denied',
         'Only active student accounts can book rooms.',
@@ -423,14 +417,7 @@ export const createJoinRequest = callableHttps.onCall(async (data, context) => {
       expectedOwnerRole,
       'The owner of this listing changed. Please try again.',
     );
-    if (
-      !canActAsRoomOwner({
-        exists: ownerSnapshot.exists,
-        registrationCompleted: ownerSnapshot.get('registrationCompleted'),
-        isActive: ownerSnapshot.get('isActive'),
-        role: ownerSnapshot.get('role'),
-      })
-    ) {
+    if (!canActAsRoomOwner(bookingAccountStateFromSnapshot(ownerSnapshot))) {
       throw new functions.https.HttpsError(
         'permission-denied',
         'This room is not available for booking.',
@@ -691,14 +678,7 @@ export const respondToJoinRequest = callableHttps.onCall(async (data, context) =
       );
     }
 
-    if (
-      !canActAsRoomOwner({
-        exists: ownerSnapshot.exists,
-        registrationCompleted: ownerSnapshot.get('registrationCompleted'),
-        isActive: ownerSnapshot.get('isActive'),
-        role: ownerSnapshot.get('role'),
-      })
-    ) {
+    if (!canActAsRoomOwner(bookingAccountStateFromSnapshot(ownerSnapshot))) {
       throw new functions.https.HttpsError(
         'permission-denied',
         'Only a live owner account can approve or decline this request.',
@@ -816,12 +796,7 @@ export const respondToJoinRequest = callableHttps.onCall(async (data, context) =
         'The student on this request changed. Please try again.',
       );
       if (
-        !canBookAsStudent({
-          exists: tenantSnapshot!.exists,
-          registrationCompleted: tenantSnapshot!.get('registrationCompleted'),
-          isActive: tenantSnapshot!.get('isActive'),
-          role: tenantSnapshot!.get('role'),
-        })
+        !canBookAsStudent(bookingAccountStateFromSnapshot(tenantSnapshot!))
       ) {
         throw new functions.https.HttpsError(
           'permission-denied',
@@ -1049,14 +1024,7 @@ export const confirmJoinAsStudent = callableHttps.onCall(async (data, context) =
       );
     }
 
-    if (
-      !canBookAsStudent({
-        exists: tenantSnapshot.exists,
-        registrationCompleted: tenantSnapshot.get('registrationCompleted'),
-        isActive: tenantSnapshot.get('isActive'),
-        role: tenantSnapshot.get('role'),
-      })
-    ) {
+    if (!canBookAsStudent(bookingAccountStateFromSnapshot(tenantSnapshot))) {
       throw new functions.https.HttpsError(
         'permission-denied',
         'Only active student accounts can confirm bookings.',
@@ -1129,14 +1097,7 @@ export const confirmJoinAsStudent = callableHttps.onCall(async (data, context) =
       expectedOwnerRole,
       'The room owner on this request changed. Please try again.',
     );
-    if (
-      !canActAsRoomOwner({
-        exists: ownerSnapshot.exists,
-        registrationCompleted: ownerSnapshot.get('registrationCompleted'),
-        isActive: ownerSnapshot.get('isActive'),
-        role: ownerSnapshot.get('role'),
-      })
-    ) {
+    if (!canActAsRoomOwner(bookingAccountStateFromSnapshot(ownerSnapshot))) {
       throw new functions.https.HttpsError(
         'permission-denied',
         'The room owner can no longer accept this booking.',
@@ -1297,21 +1258,12 @@ export const cancelJoinRequest = callableHttps.onCall(async (data, context) => {
     // is cancelling. In particular, an owner whose role was changed may not
     // cancel an owner-side request with an old token. Administrators are
     // authorized by their live platform role instead of a tenant role.
+    const callerState = bookingAccountStateFromSnapshot(callerSnapshot);
     const callerMayCancel = callerIsAdmin
       ? true
       : callerIsOwner
-      ? canActAsRoomOwner({
-          exists: callerSnapshot.exists,
-          registrationCompleted: callerSnapshot.get('registrationCompleted'),
-          isActive: callerSnapshot.get('isActive'),
-          role: callerSnapshot.get('role'),
-        })
-      : canBookAsStudent({
-          exists: callerSnapshot.exists,
-          registrationCompleted: callerSnapshot.get('registrationCompleted'),
-          isActive: callerSnapshot.get('isActive'),
-          role: callerSnapshot.get('role'),
-        });
+      ? canActAsRoomOwner(callerState)
+      : canBookAsStudent(callerState);
     if (!callerMayCancel) {
       throw new functions.https.HttpsError(
         'permission-denied',
@@ -1668,30 +1620,13 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
       (error) => ({ ok: false as const, error }),
     ),
   ]);
-  const callerIsStudent = canBookAsStudent({
-    exists: preliminaryCaller.exists,
-    registrationCompleted: preliminaryCaller.get('registrationCompleted'),
-    isActive: preliminaryCaller.get('isActive'),
-    role: preliminaryCaller.get('role'),
-  });
-  const callerIsOwner = canActAsRoomOwner({
-    exists: preliminaryCaller.exists,
-    registrationCompleted: preliminaryCaller.get('registrationCompleted'),
-    isActive: preliminaryCaller.get('isActive'),
-    role: preliminaryCaller.get('role'),
-  });
-  const peerIsStudent = canBookAsStudent({
-    exists: preliminaryPeer.exists,
-    registrationCompleted: preliminaryPeer.get('registrationCompleted'),
-    isActive: preliminaryPeer.get('isActive'),
-    role: preliminaryPeer.get('role'),
-  });
-  const peerIsOwner = canActAsRoomOwner({
-    exists: preliminaryPeer.exists,
-    registrationCompleted: preliminaryPeer.get('registrationCompleted'),
-    isActive: preliminaryPeer.get('isActive'),
-    role: preliminaryPeer.get('role'),
-  });
+  const preliminaryCallerState =
+    bookingAccountStateFromSnapshot(preliminaryCaller);
+  const preliminaryPeerState = bookingAccountStateFromSnapshot(preliminaryPeer);
+  const callerIsStudent = canBookAsStudent(preliminaryCallerState);
+  const callerIsOwner = canActAsRoomOwner(preliminaryCallerState);
+  const peerIsStudent = canBookAsStudent(preliminaryPeerState);
+  const peerIsOwner = canActAsRoomOwner(preliminaryPeerState);
   if (!callerIsStudent && !callerIsOwner) {
     throw new functions.https.HttpsError(
       'permission-denied',
@@ -1859,30 +1794,12 @@ export const openConversation = callableHttps.onCall(async (data, context) => {
       );
     }
 
-    const callerIsStudent = canBookAsStudent({
-      exists: callerSnapshot.exists,
-      registrationCompleted: callerSnapshot.get('registrationCompleted'),
-      isActive: callerSnapshot.get('isActive'),
-      role: callerSnapshot.get('role'),
-    });
-    const callerIsOwner = canActAsRoomOwner({
-      exists: callerSnapshot.exists,
-      registrationCompleted: callerSnapshot.get('registrationCompleted'),
-      isActive: callerSnapshot.get('isActive'),
-      role: callerSnapshot.get('role'),
-    });
-    const peerIsStudent = canBookAsStudent({
-      exists: peerSnapshot.exists,
-      registrationCompleted: peerSnapshot.get('registrationCompleted'),
-      isActive: peerSnapshot.get('isActive'),
-      role: peerSnapshot.get('role'),
-    });
-    const peerIsOwner = canActAsRoomOwner({
-      exists: peerSnapshot.exists,
-      registrationCompleted: peerSnapshot.get('registrationCompleted'),
-      isActive: peerSnapshot.get('isActive'),
-      role: peerSnapshot.get('role'),
-    });
+    const callerState = bookingAccountStateFromSnapshot(callerSnapshot);
+    const peerState = bookingAccountStateFromSnapshot(peerSnapshot);
+    const callerIsStudent = canBookAsStudent(callerState);
+    const callerIsOwner = canActAsRoomOwner(callerState);
+    const peerIsStudent = canBookAsStudent(peerState);
+    const peerIsOwner = canActAsRoomOwner(peerState);
 
     if (requestSnapshot) {
       // The request route is symmetric: either the student or the owner may
@@ -2377,12 +2294,7 @@ export const notifyUser = callableHttps.onCall(async (data, context) => {
       blockedUserRef(sortedPair[1], sortedPair[0]),
     );
     notificationRecipientSnapshot = recipientSnapshot;
-    const actorState = {
-      exists: actorSnapshot.exists,
-      registrationCompleted: actorSnapshot.get('registrationCompleted'),
-      isActive: actorSnapshot.get('isActive'),
-      role: actorSnapshot.get('role'),
-    };
+    const actorState = bookingAccountStateFromSnapshot(actorSnapshot);
     const actorIsAdmin = canActAsAdmin(actorState);
     const actorIsTenant =
       canBookAsStudent(actorState) || canActAsRoomOwner(actorState);

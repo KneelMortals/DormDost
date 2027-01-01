@@ -53,6 +53,8 @@ class _RoomDetailContent extends ConsumerStatefulWidget {
 
 class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
   bool _isSaved = false;
+  int _saveStateRevision = 0;
+  bool _togglingSaved = false;
 
   /// The gallery of the room photos.
   ///
@@ -79,12 +81,34 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
   @override
   void initState() {
     super.initState();
+    final sessionSaved = ref
+        .read(authSessionProvider)
+        .valueOrNull
+        ?.profile
+        ?.savedRooms
+        .contains(widget.room.roomId);
+    if (sessionSaved != null) {
+      _isSaved = sessionSaved;
+    }
     _loadSavedState();
   }
 
   @override
   void didUpdateWidget(covariant _RoomDetailContent oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    if (oldWidget.room.roomId != widget.room.roomId) {
+      _saveStateRevision++;
+      _isSaved =
+          ref
+              .read(authSessionProvider)
+              .valueOrNull
+              ?.profile
+              ?.savedRooms
+              .contains(widget.room.roomId) ??
+          false;
+      _loadSavedState();
+    }
 
     // The owner may add or remove photos while the student is looking at
     // the listing. Keep the gallery on a valid image after that update.
@@ -109,47 +133,70 @@ class _RoomDetailContentState extends ConsumerState<_RoomDetailContent> {
   }
 
   Future<void> _loadSavedState() async {
+    final roomId = widget.room.roomId;
+    final observedRevision = _saveStateRevision;
     try {
       final saved = await ref
           .read(studentRepositoryProvider)
-          .isRoomSaved(widget.room.roomId);
-      if (mounted) setState(() => _isSaved = saved);
+          .isRoomSaved(roomId);
+      if (mounted &&
+          widget.room.roomId == roomId &&
+          _saveStateRevision == observedRevision) {
+        setState(() => _isSaved = saved);
+      }
     } catch (_) {
       // Not being able to read the saved state must not block the screen.
     }
   }
 
   Future<void> _toggleSaved() async {
+    if (_togglingSaved) return;
     final previous = _isSaved;
-    final saving = !previous;
-    setState(() => _isSaved = saving);
+    final optimistic = !previous;
+    final roomId = widget.room.roomId;
+    _saveStateRevision++;
+    setState(() {
+      _togglingSaved = true;
+      _isSaved = optimistic;
+    });
 
     try {
-      await ref
+      final nowSaved = await ref
           .read(studentRepositoryProvider)
-          .toggleSavedRoom(widget.room.roomId);
+          .toggleSavedRoom(roomId);
       // The widget may have been closed while the write was in flight.
       if (!mounted) return;
+      setState(() {
+        _togglingSaved = false;
+        if (widget.room.roomId == roomId) {
+          _isSaved = nowSaved;
+        }
+      });
       ref.invalidate(savedRoomsProvider);
       ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
+        ..clearSnackBars()
         ..showSnackBar(
           SnackBar(
-            content: Text(saving ? 'Added in saved' : 'Removed from saved'),
+            content: Text(nowSaved ? 'Added in saved' : 'Removed from saved'),
             duration: const Duration(seconds: 2),
           ),
         );
     } catch (e) {
       if (!mounted) return;
-      // Roll back the optimistic update unless a newer tap already changed
-      // the state again.
-      if (_isSaved == saving) setState(() => _isSaved = previous);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(readableAuthError(e)),
-          backgroundColor: Theme.of(context).colorScheme.error,
-        ),
-      );
+      setState(() {
+        _togglingSaved = false;
+        if (widget.room.roomId == roomId && _isSaved == optimistic) {
+          _isSaved = previous;
+        }
+      });
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(readableAuthError(e)),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
     }
   }
 

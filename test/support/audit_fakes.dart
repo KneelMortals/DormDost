@@ -120,7 +120,7 @@ class FakeStudentRepository extends StudentRepository {
     : super(firestore: FakeFirestore(), auth: MockFirebaseAuth());
 
   @override
-  Future<void> toggleSavedRoom(String roomId) async {}
+  Future<bool> toggleSavedRoom(String roomId) async => true;
 
   @override
   Future<bool> isRoomSaved(String roomId) async => false;
